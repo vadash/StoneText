@@ -155,7 +155,7 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     private readonly Action<string> _copyToClipboard;
     private readonly object _gate = new();
     private ActivityRun? _currentRun;
-    private bool _problemsOnly;
+    private bool _problemsOnly = true;
     private bool _isExpanded = true;
     private double _height = DefaultHeight;
     private bool _isFollowing = true;
@@ -209,7 +209,7 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     /// </summary>
     public ObservableCollection<ActivityLineViewModel> Lines { get; } = [];
 
-    /// <summary>True trims the groups to warning and error rows with their boundaries.</summary>
+    /// <summary>True trims the groups to warning and error rows with their boundaries; on by default.</summary>
     public bool ProblemsOnly
     {
         get => _problemsOnly;

@@ -192,6 +192,7 @@ public sealed class ShellScreenTests
     public async Task Rail_commands_move_the_active_screen_and_keep_one_dock_history()
     {
         GatedConversion gated = GatedModel(WorkPaths.NewCaseDirectory("shell-rail"));
+        gated.Model.Activity.ProblemsOnly = false;
         gated.Model.StartConversionCommand.Execute(null);
         await gated.Entered.Task.WaitAsync(Wait);
         try
@@ -349,6 +350,7 @@ public sealed class ShellScreenTests
         Assert.True(model.Activity.IsExpanded);
         Assert.Equal(200, model.Activity.Height);
         Assert.True(model.Activity.IsFollowing);
+        Assert.True(model.Activity.ProblemsOnly);
     }
 
     [Fact]
@@ -392,6 +394,7 @@ public sealed class ShellScreenTests
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-dock-copy")));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        model.Activity.ProblemsOnly = false;
         model.Activity.BeginRun(ActivityScope.Book, "Import");
         model.Activity.Note(ActivityKind.Note, ActivityScope.Book, "Imported a book with 2 chapters.");
 

@@ -9,8 +9,9 @@ namespace StoneText.App.Logging;
 /// <summary>
 /// The one place that knows how the application's log file is configured: a daily file under
 /// <c>&lt;data&gt;/logs</c> with the retention window and output template fixed here (ADR-0030,
-/// ADR-0031). The bootstrap installs it for the whole process lifetime, and the one shutdown seam
-/// flushes it on the way out, including out of a fatal exit.
+/// ADR-0031). The file always keeps information and above; the configured level only adds
+/// debug verbosity. The bootstrap installs it for the whole process lifetime, and the one
+/// shutdown seam flushes it on the way out, including out of a fatal exit.
 /// </summary>
 internal static class AppLog
 {
@@ -30,7 +31,7 @@ internal static class AppLog
     {
         EnsureSelfLog();
         return new LoggerConfiguration()
-            .MinimumLevel.Is(ToEventLevel(config.LogLevel))
+            .MinimumLevel.Is(FloorFor(config.LogLevel))
             .WriteTo.File(
                 Path.Combine(dataRoot, "logs", "stonetext-.log"),
                 rollingInterval: RollingInterval.Day,
@@ -112,4 +113,9 @@ internal static class AppLog
         LogLevelSetting.Debug => LogEventLevel.Debug,
         _ => throw new ArgumentOutOfRangeException(nameof(level), level, "Unsupported log level."),
     };
+
+    /// <summary>The file floor: information and above always land on disk, so a quiet
+    /// configuration still leaves a forensic trace; the setting only adds debug verbosity.</summary>
+    private static LogEventLevel FloorFor(LogLevelSetting level) =>
+        (LogEventLevel)Math.Min((int)ToEventLevel(level), (int)LogEventLevel.Information);
 }

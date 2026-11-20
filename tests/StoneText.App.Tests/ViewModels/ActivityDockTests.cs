@@ -79,9 +79,18 @@ public sealed partial class ActivityDockTests
     }
 
     [Fact]
+    public void The_dock_opens_on_the_problems_filter()
+    {
+        ActivityDockViewModel dock = Dock();
+
+        Assert.True(dock.ProblemsOnly);
+    }
+
+    [Fact]
     public void Flat_lines_order_each_group_as_a_header_then_its_rows()
     {
         ActivityDockViewModel dock = Dock();
+        dock.ProblemsOnly = false;
         dock.BeginRun(ActivityScope.Book, "Import");
         dock.Note(ActivityKind.Note, ActivityScope.Book, "first book");
         dock.Note(ActivityKind.Error, ActivityScope.Book, "broken chapter");
@@ -124,6 +133,7 @@ public sealed partial class ActivityDockTests
     public void Appending_a_row_raises_the_lines_binding()
     {
         ActivityDockViewModel dock = Dock();
+        dock.ProblemsOnly = false;
         var raised = new List<string?>();
         dock.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
 
@@ -137,6 +147,7 @@ public sealed partial class ActivityDockTests
     public void Retention_drops_the_oldest_facts_first()
     {
         ActivityDockViewModel dock = Dock();
+        dock.ProblemsOnly = false;
         dock.BeginRun(ActivityScope.Book, "Import");
         for (int i = 0; i <= ActivityLog.Capacity; i++)
             dock.Note(ActivityKind.Note, ActivityScope.Book, $"fact {i}");
@@ -151,6 +162,7 @@ public sealed partial class ActivityDockTests
     public void Notes_without_a_run_open_an_app_group_and_each_begin_starts_one()
     {
         ActivityDockViewModel dock = Dock();
+        dock.ProblemsOnly = false;
         dock.Note(ActivityKind.Note, ActivityScope.Book, "before");
         dock.BeginRun(ActivityScope.Book, "Import");
         dock.Note(ActivityKind.Note, ActivityScope.Book, "in import");
@@ -163,6 +175,7 @@ public sealed partial class ActivityDockTests
     public void A_new_book_adds_a_divider_and_keeps_the_prior_group()
     {
         ActivityDockViewModel dock = Dock();
+        dock.ProblemsOnly = false;
         dock.BeginRun(ActivityScope.Book, "Import");
         dock.Note(ActivityKind.Note, ActivityScope.Book, "first book");
         dock.Divider("second.epub");
@@ -201,9 +214,6 @@ public sealed partial class ActivityDockTests
         dock.BeginRun(ActivityScope.Book, "Import");
         dock.Note(ActivityKind.Note, ActivityScope.Book, "plain");
         dock.Note(ActivityKind.Error, ActivityScope.Book, "broken");
-        int full = dock.Groups.Sum(group => group.Rows.Count);
-
-        dock.ToggleProblemsCommand.Execute(null);
 
         Assert.True(dock.ProblemsOnly);
         Assert.Equal(1, dock.Groups.Sum(group => group.Rows.Count));
@@ -211,7 +221,12 @@ public sealed partial class ActivityDockTests
         dock.ToggleProblemsCommand.Execute(null);
 
         Assert.False(dock.ProblemsOnly);
-        Assert.Equal(full, dock.Groups.Sum(group => group.Rows.Count));
+        Assert.Equal(2, dock.Groups.Sum(group => group.Rows.Count));
+
+        dock.ToggleProblemsCommand.Execute(null);
+
+        Assert.True(dock.ProblemsOnly);
+        Assert.Equal(1, dock.Groups.Sum(group => group.Rows.Count));
     }
 
     [Fact]
@@ -238,6 +253,7 @@ public sealed partial class ActivityDockTests
             WorkPaths.NewCaseDirectory("activity-dock-copy-command"),
             () => FixedAt,
             copyToClipboard: text => written = text);
+        dock.ProblemsOnly = false;
         dock.BeginRun(ActivityScope.Book, "Import");
         dock.Note(ActivityKind.Note, ActivityScope.Book, "Imported book with 2 chapters.");
 
@@ -251,6 +267,7 @@ public sealed partial class ActivityDockTests
     public void Selected_copy_text_keeps_selection_order_and_indents_the_detail_line()
     {
         ActivityDockViewModel dock = Dock(WorkPaths.NewCaseDirectory("activity-dock-selected-copy"));
+        dock.ProblemsOnly = false;
         dock.BeginRun(ActivityScope.Book, "Import");
         dock.Note(ActivityKind.Note, ActivityScope.Book, "first fact");
         dock.Note(ActivityKind.Note, ActivityScope.Book, "second fact", "the detail");
@@ -266,6 +283,7 @@ public sealed partial class ActivityDockTests
     public void Selected_copy_text_falls_back_to_the_visible_log_when_no_entry_is_selected()
     {
         ActivityDockViewModel dock = Dock(WorkPaths.NewCaseDirectory("activity-dock-selected-boundaries"));
+        dock.ProblemsOnly = false;
         dock.BeginRun(ActivityScope.Book, "Import");
         dock.Note(ActivityKind.Note, ActivityScope.Book, "Imported book with 2 chapters.");
         dock.Divider("second.epub");
@@ -394,6 +412,7 @@ public sealed partial class ActivityDockTests
             .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
             .Build(caseDirectory, "book.epub");
         MainWindowViewModel model = Model(dataRoot);
+        model.Activity.ProblemsOnly = false;
 
         await model.RequestImportAsync(epub);
 
@@ -411,6 +430,7 @@ public sealed partial class ActivityDockTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         MainWindowViewModel model = Model(dataRoot);
+        model.Activity.ProblemsOnly = false;
         string first = EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "One")
             .SetSpineOrder("Text/ch01.xhtml")
@@ -450,6 +470,7 @@ public sealed partial class ActivityDockTests
             return AnalysisResult.FromJson(json, "activity");
         };
         MainWindowViewModel model = Model(dataRoot, analyze);
+        model.Activity.ProblemsOnly = false;
         await model.RequestImportAsync(epub);
 
         SynchronizationContext? previous = SynchronizationContext.Current;
@@ -588,6 +609,7 @@ public sealed partial class ActivityDockTests
               {"character_id":"3","display_name":"Bea","passage_count":1}]}
             """;
         MainWindowViewModel model = Model(dataRoot, (_, _, _, _) => AnalysisResult.FromJson(json, "activity"));
+        model.Activity.ProblemsOnly = false;
         await model.RequestImportAsync(epub);
         await model.AnalyzeAsync();
         Assert.True(string.IsNullOrEmpty(model.BookFailureText), model.BookFailureText);
@@ -626,6 +648,7 @@ public sealed partial class ActivityDockTests
             TestSettings.For(ready.Workflow.DataRoot),
             new ScriptedPreviewPlayer(),
             TestSettings.Document(ready.Workflow.DataRoot));
+        model.Activity.ProblemsOnly = false;
 
         await model.Casting.RefreshAsync();
 
@@ -652,6 +675,7 @@ public sealed partial class ActivityDockTests
             TestSettings.For(ready.Workflow.DataRoot),
             new ScriptedPreviewPlayer(),
             TestSettings.Document(ready.Workflow.DataRoot));
+        model.Activity.ProblemsOnly = false;
         BookSnapshot snapshot = ready.Workflow.ReadSnapshot();
         ready.Workflow.AssignVoice(snapshot.Cast.Roles.Single(role => role.Kind == CastRoleKind.Narrator), new VoiceReference(EdgeProvider.ProviderId, ReadyBook.NarratorVoice), CastingChoices.None);
         ready.Workflow.AssignVoice(snapshot.Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker), new VoiceReference(EdgeProvider.ProviderId, ReadyBook.UnknownVoice), CastingChoices.None);
@@ -684,6 +708,7 @@ public sealed partial class ActivityDockTests
             TestSettings.For(ready.Workflow.DataRoot),
             new ScriptedPreviewPlayer(),
             TestSettings.Document(ready.Workflow.DataRoot));
+        model.Activity.ProblemsOnly = false;
 
         await model.StartConversionAsync();
 

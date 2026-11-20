@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using Serilog;
 using StoneText.App.Speech;
 using StoneText.App.Stt;
 using StoneText.App.Voice;
@@ -38,6 +39,8 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     /// </summary>
     public static string AudioFileFilter { get; } =
         "Chapter audio (*.mp3;*.wav;*.m4a;*.ogg;*.flac)|*.mp3;*.wav;*.m4a;*.ogg;*.flac|All files (*.*)|*.*";
+
+    private static readonly ILogger Log = Serilog.Log.ForContext<VoiceViewModel>();
 
     private readonly Func<string, CancellationToken, Task<IReadOnlyList<SttProtocol.SttWord>>> _transcribe;
     private readonly Func<IReadOnlyList<string>, CancellationToken, Task<VoiceSourcePool>>? _merge;
@@ -269,6 +272,7 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         DisposePool();
         VoiceSourcePath = null;
         _sourcePaths = paths;
+        Log.Information("Voice review accepted {Count} file(s): {Files}.", paths.Count, string.Join(", ", paths));
         VoiceFailureText = "";
         ClearRows();
         int generation = ++_generation;
@@ -282,11 +286,13 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
                 VoiceSourcePool pool = await _merge(paths, _disposal.Token).ConfigureAwait(true);
                 if (generation != _generation)
                 {
+                    Log.Debug("Voice review superseded after merge; discarding {Merged}.", pool.MergedPath);
                     pool.Dispose();
                     return;
                 }
                 _pool = pool;
                 path = pool.MergedPath;
+            Log.Information("Voice review merged {Count} file(s) to {Merged}.", paths.Count, pool.MergedPath);
             }
             else if (paths.Count > 1)
             {
@@ -298,7 +304,11 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
             VoiceStageText = "Transcribing chapter audio.";
             IReadOnlyList<SttProtocol.SttWord> words = await _transcribe(path, _disposal.Token).ConfigureAwait(true);
             if (generation != _generation)
+            {
+                Log.Debug("Voice review superseded after transcription; discarding {Words} word(s).", words.Count);
                 return;
+            }
+            Log.Information("Voice transcription returned {Words} word(s) for {File}.", words.Count, path);
             VoiceStageText = "Packing speaker clips.";
             VoicePackingResult packed = VoiceClipPacker.Pack(words, _packing);
             if (generation != _generation)
@@ -309,11 +319,13 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
                 return;
             }
             _review.SetPacking(packed);
+            Log.Information("Voice packing kept {Groups} of {Speakers} speaker(s), {Hidden} hidden.", packed.Groups.Count, packed.TotalSpeakers, packed.HiddenSpeakers);
             PublishGroups();
             VoiceStageText = "";
         }
         catch (OperationCanceledException)
         {
+            Log.Information("Voice review cancelled for {Files}.", string.Join(", ", _sourcePaths));
             VoiceStageText = "";
         }
         catch (Exception failure)
@@ -538,6 +550,7 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     {
         ClearRows();
         VoiceStageText = "";
+        Log.Error("Voice review failed: {Message}", message);
         Refuse(message);
     }
 

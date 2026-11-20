@@ -30,7 +30,7 @@ public sealed class AppLogTests
     }
 
     [Fact]
-    public void Create_At_Error_Drops_Information_And_Keeps_Error()
+    public void Create_At_Error_Still_Keeps_Information_On_Disk()
     {
         string dataRoot = WorkPaths.NewCaseDirectory("applog");
 
@@ -41,8 +41,38 @@ public sealed class AppLogTests
         }
 
         string text = ReadOnlyLog(dataRoot);
-        Assert.DoesNotContain("information probe", text, StringComparison.Ordinal);
+        Assert.Contains("information probe", text, StringComparison.Ordinal);
         Assert.Contains("error probe", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Create_At_Error_Drops_Debug()
+    {
+        string dataRoot = WorkPaths.NewCaseDirectory("applog");
+
+        using (Logger logger = AppLog.Create(Config(dataRoot, LogLevelSetting.Error), dataRoot))
+        {
+            logger.Error("error probe");
+            logger.Debug("debug probe");
+        }
+
+        string text = ReadOnlyLog(dataRoot);
+        Assert.Contains("error probe", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("debug probe", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Create_At_Debug_Keeps_Debug()
+    {
+        string dataRoot = WorkPaths.NewCaseDirectory("applog");
+
+        using (Logger logger = AppLog.Create(Config(dataRoot, LogLevelSetting.Debug), dataRoot))
+        {
+            logger.Debug("debug probe");
+        }
+
+        string text = ReadOnlyLog(dataRoot);
+        Assert.Contains("debug probe", text, StringComparison.Ordinal);
     }
 
     [Fact]

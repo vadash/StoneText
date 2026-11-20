@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Serilog;
 using StoneText.App.Audio;
 using StoneText.App.Bootstrap;
 using StoneText.App.Persistence;
@@ -18,6 +19,8 @@ namespace StoneText.App.Voice;
 /// </summary>
 internal sealed class VoiceLifecycle
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<VoiceLifecycle>();
+
     private readonly string _dataRoot;
     private readonly ConfigDocument _document;
     private readonly Action<string> _noteFailure;
@@ -169,6 +172,7 @@ internal sealed class VoiceLifecycle
     {
         using var job = ProcessControl.JobObject.CreateKillOnClose();
         var client = new Stt.SttWorkerClient(job);
+        Log.Information("Voice transcription started for {File} (batch {Batch}).", path, batchSize);
         string correlationId = Guid.NewGuid().ToString("D");
         var options = new Stt.SttWorkerRunOptions
         {
@@ -184,6 +188,7 @@ internal sealed class VoiceLifecycle
         };
         Stt.SttWorkerOutcome outcome = await Task.Run(
             () => client.Run(options, cancellation), cancellation).ConfigureAwait(false);
+        Log.Information("Voice worker returned {Words} word(s) for {File}.", outcome.Words.Count, path);
         return outcome.Words;
     }
 

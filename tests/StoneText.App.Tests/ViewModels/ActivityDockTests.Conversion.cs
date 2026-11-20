@@ -46,6 +46,7 @@ public sealed partial class ActivityDockTests
             TestSettings.For(ready.Workflow.DataRoot),
             new ScriptedPreviewPlayer(),
             TestSettings.Document(ready.Workflow.DataRoot));
+        model.Activity.ProblemsOnly = false;
 
         await model.StartConversionAsync();
 
