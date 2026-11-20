@@ -60,7 +60,7 @@ public sealed class ClipReviewWorkflowTests
         Assert.Equal(0, model.KeptCount);
         Assert.All(model.ClipRows, row => Assert.False(row.IsKept));
         Assert.False(model.HasGolden);
-        Assert.Equal(6.09, model.ClipRows[0].Duration, precision: 6);
+        Assert.Equal(6.69, model.ClipRows[0].Duration, precision: 6);
         Assert.Equal(20.0, model.ClipRows[2].Start, precision: 6);
     }
 

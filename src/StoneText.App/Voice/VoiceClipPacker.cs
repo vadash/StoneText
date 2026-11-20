@@ -31,15 +31,16 @@ internal sealed record VoicePiece(string Speaker, double Start, double End, stri
 }
 
 /// One packed reference clip: the pieces in timeline order. The duration includes one 300 ms
-/// join between neighbours, so the 5-9 second gate is the file length the save builds.
-/// Transcripts skip pieces whose text normalized to empty, so joins never gain stray spaces.
+/// join between neighbours plus a 300 ms lead-in and lead-out, so the built file stays within
+/// the 5-9 second gate. Transcripts skip pieces whose text normalized to empty, so joins never
+/// gain stray spaces.
 /// </summary>
 internal sealed record VoicePackedClip(int Index, IReadOnlyList<VoicePiece> Pieces)
 {
     public double Start => Pieces[0].Start;
 
     public double Duration =>
-        Pieces.Sum(piece => piece.Duration) + VoiceClipPacker.JoinSeconds * (Pieces.Count - 1);
+        Pieces.Sum(piece => piece.Duration) + VoiceClipPacker.JoinSeconds * (Pieces.Count + 1);
 
     public string Transcript => string.Join(
         " ", Pieces.Select(piece => piece.Transcript).Where(text => text.Length > 0));
@@ -67,12 +68,14 @@ internal sealed record VoicePackingResult(
 /// because measured trailing phones decay past the whisper boundary; ranking still uses the
 /// unpadded speech seconds. Pieces cut on sentence punctuation or a pause over the configured
 /// threshold, and their transcripts normalize to lowercase with dash-likes as single spaces and
-/// no trailing punctuation. A lone single-word piece under 0.8 seconds is a bare interjection
-/// ("Oh", "Yes") with no voiceprint, so it never becomes clip material. Pieces pack per speaker
-/// in timeline order toward a 6-7 second optimal band: the earliest unused piece starts a clip,
-/// then the earliest piece that still fits joins while the clip is under five seconds or stays
-/// within seven, never past nine. A clip shorter than five seconds is a short tail and is
-/// discarded, a single piece over nine seconds is skipped, and each speaker keeps at most the
+/// no trailing punctuation except a question mark. A lone single-word piece under 0.8 seconds
+/// is a bare interjection ("Oh", "Yes") with no voiceprint, so it never becomes clip material.
+/// Pieces pack per speaker in timeline order toward a 6-7 second optimal band: the earliest
+/// unused piece starts a clip, then the earliest piece that still fits joins while the clip is
+/// under five seconds or stays within seven. The nine-second cap applies to the built file, so
+/// it counts the 300 ms joins and the 300 ms lead-in and lead-out the save adds to every clip.
+/// A clip shorter than five seconds is a short tail and is
+/// discarded, a lone piece that would build past nine seconds is skipped, and each speaker keeps at most the
 /// configured number of clips, oldest first. Speakers rank by speech seconds only; the top-N
 /// filter then drops speakers below the minimum clip count, and the hidden count feeds the one
 /// review note line. Same input, same groups.
@@ -199,7 +202,8 @@ internal static class VoiceClipPacker
 
     /// <summary>
     /// Normalizes a piece transcript for reference use: lowercase, dash-likes as single spaces
-    /// with runs collapsed, and no trailing punctuation, so the text ends on a letter or digit.
+    /// with runs collapsed, and no trailing punctuation except a question mark, so the text ends
+    /// on a letter, a digit, or a question mark.
     /// </summary>
     private static string NormalizeTranscript(string text)
     {
@@ -209,7 +213,7 @@ internal static class VoiceClipPacker
         string collapsed = string.Join(
             " ", builder.ToString().Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries));
         int end = collapsed.Length;
-        while (end > 0 && !char.IsLetterOrDigit(collapsed[end - 1]))
+        while (end > 0 && !char.IsLetterOrDigit(collapsed[end - 1]) && collapsed[end - 1] != '?')
             end--;
         return collapsed.Substring(0, end);
     }
@@ -286,7 +290,7 @@ internal static class VoiceClipPacker
                 continue;
             double seedDuration = pieces[seed].Duration;
             used[seed] = true;
-            if (seedDuration > MaxClipSeconds)
+            if (seedDuration + 2 * JoinSeconds > MaxClipSeconds + Epsilon)
                 continue;
 
             var selected = new List<int> { seed };
@@ -303,7 +307,7 @@ internal static class VoiceClipPacker
                         continue;
                     double duration = pieces[candidate].Duration;
                     if (duration > MaxClipSeconds + Epsilon ||
-                        total + JoinSeconds + duration > MaxClipSeconds + Epsilon)
+                        total + JoinSeconds + duration + 2 * JoinSeconds > MaxClipSeconds + Epsilon)
                         continue;
                     best = candidate;
                     break;

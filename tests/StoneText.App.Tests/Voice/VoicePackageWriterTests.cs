@@ -136,7 +136,7 @@ public sealed class VoicePackageWriterTests
                 FlagValues(call.Arguments, "-i").SequenceEqual([assembled]));
             RecordedCall encode = fixture.Runner.Encodes.Single(call =>
                 FlagValues(call.Arguments, "-i").SequenceEqual([assembled]));
-            Assert.Equal(2 * clip.Pieces!.Count - 1, CountOf(
+            Assert.Equal(2 * clip.Pieces!.Count + 1, CountOf(
                 ArgumentAfter(
                     fixture.Runner.Assemblies.Single(call =>
                         string.Equals(call.Arguments[^1], assembled, StringComparison.Ordinal)).Arguments,
@@ -147,7 +147,7 @@ public sealed class VoicePackageWriterTests
     }
 
     [Fact]
-    public void Assembly_cuts_every_piece_span_and_joins_with_exactly_300ms_of_silence()
+    public void Assembly_cuts_every_piece_span_and_pads_both_edges_with_exactly_300ms_of_silence()
     {
         string area = WorkPaths.NewCaseDirectory("voice-assembly");
         Fixture fixture = Fixture.Create(area);
@@ -181,18 +181,21 @@ public sealed class VoicePackageWriterTests
         Assert.Contains("atrim=start=1:end=2", graph);
         Assert.Contains("atrim=start=2.5:end=3.5", graph);
         Assert.Contains("atrim=start=4:end=5", graph);
-        Assert.Equal(2, CountOf(graph, "anullsrc"));
-        Assert.Equal(2, CountOf(graph, "atrim=start=0:end=0.3"));
+        Assert.Equal(4, CountOf(graph, "anullsrc"));
+        Assert.Equal(4, CountOf(graph, "atrim=start=0:end=0.3"));
         Assert.Contains("detection=peak", graph);
         Assert.Contains("-40dB", graph);
-        Assert.Contains("concat=n=5:v=0:a=1", graph);
+        Assert.Contains("concat=n=7:v=0:a=1", graph);
         string chain = graph[graph.LastIndexOf(';')..];
+        int lead = chain.IndexOf("[j0]", StringComparison.Ordinal);
         int first = chain.IndexOf("[p0]", StringComparison.Ordinal);
-        int firstJoin = chain.IndexOf("[j0]", StringComparison.Ordinal);
+        int firstJoin = chain.IndexOf("[j1]", StringComparison.Ordinal);
         int second = chain.IndexOf("[p1]", StringComparison.Ordinal);
-        int secondJoin = chain.IndexOf("[j1]", StringComparison.Ordinal);
+        int secondJoin = chain.IndexOf("[j2]", StringComparison.Ordinal);
         int third = chain.IndexOf("[p2]", StringComparison.Ordinal);
-        Assert.True(first < firstJoin && firstJoin < second && second < secondJoin && secondJoin < third);
+        int trail = chain.IndexOf("[j3]", StringComparison.Ordinal);
+        Assert.True(lead < first && first < firstJoin && firstJoin < second && second < secondJoin
+            && secondJoin < third && third < trail);
         Assert.Equal(["[out]"], FlagValues(assembly.Arguments, "-map"));
         Assert.Equal(
             [assembled],

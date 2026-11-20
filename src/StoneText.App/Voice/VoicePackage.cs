@@ -4,8 +4,8 @@ namespace StoneText.App.Voice;
 
 /// <summary>One kept review row the save encodes: its order, source window, verbatim transcript,
 /// golden flag, and, for a slice-B save, the ordered pieces it assembles. Slice C cuts each piece
-/// from the merged source and joins them with 300 ms silence; Start and Duration are the summary
-/// of that assembly.</summary>
+/// from the merged source and joins them with 300 ms silence between neighbours plus a 300 ms
+/// lead-in and lead-out; Start and Duration are the summary of that assembly.</summary>
 internal sealed record VoicePackageClip(
     int Index,
     double Start,

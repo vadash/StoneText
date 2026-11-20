@@ -201,9 +201,10 @@ internal sealed class BundledVoicePackageWriter(
     /// <summary>
     /// Cuts each piece span from the merged source, trims quiet at the cut edges at the -40 dBFS
     /// peak threshold, and joins the pieces in the list's timeline order with exactly 300 ms of
-    /// digital silence. Trimming before the timestamp reset keeps the join from landing on top of
-    /// near-silence the span already carried, so the seam is always 300 ms. The assembled file is
-    /// mono 24 kHz 16-bit PCM, the shape the loudness scan and the encoder read.
+    /// digital silence between neighbours plus a 300 ms lead-in and lead-out, so every file
+    /// starts and ends on the same silence. Trimming before the timestamp reset keeps each seam
+    /// at exactly 300 ms. The assembled file is mono 24 kHz 16-bit PCM, the shape the loudness
+    /// scan and the encoder read.
     /// </summary>
     private void AssembleClip(
         VoicePackageClip clip,
@@ -226,7 +227,7 @@ internal sealed class BundledVoicePackageWriter(
                 .Append("areverse,silenceremove=detection=peak:start_periods=1:start_threshold=-40dB,areverse")
                 .Append($"[p{index}];");
         }
-        for (int join = 0; join + 1 < pieces.Count; join++)
+        for (int join = 0; join <= pieces.Count; join++)
         {
             graph.Append("anullsrc=r=24000:cl=mono,atrim=start=0:end=0.3,asetpts=PTS-STARTPTS,")
                 .Append("aformat=sample_fmts=s16:sample_rates=24000:channel_layouts=mono")
@@ -235,11 +236,11 @@ internal sealed class BundledVoicePackageWriter(
         var labels = new StringBuilder();
         for (int index = 0; index < pieces.Count; index++)
         {
-            if (index > 0)
-                labels.Append($"[j{index - 1}]");
+            labels.Append($"[j{index}]");
             labels.Append($"[p{index}]");
         }
-        graph.Append(labels).Append($"concat=n={2 * pieces.Count - 1}:v=0:a=1[out]");
+        labels.Append($"[j{pieces.Count}]");
+        graph.Append(labels).Append($"concat=n={2 * pieces.Count + 1}:v=0:a=1[out]");
         List<string> arguments =
         [
             "-hide_banner",

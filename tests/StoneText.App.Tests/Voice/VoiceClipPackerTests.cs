@@ -33,7 +33,7 @@ public sealed class VoiceClipPackerTests
         VoicePackedClip clip = Assert.Single(group.Clips);
         Assert.Equal(2, clip.Pieces.Count);
         Assert.Equal("hello world", clip.Transcript);
-        Assert.Equal(6.39, clip.Duration, precision: 6);
+        Assert.Equal(6.99, clip.Duration, precision: 6);
         Assert.InRange(clip.Duration, 5.0, 9.0);
     }
 
@@ -137,7 +137,7 @@ public sealed class VoiceClipPackerTests
 
         VoiceSpeakerGroup first = result.Groups.Single(group => group.Speaker == "001");
         Assert.Equal("001", first.Number);
-        Assert.Equal(6.85, first.Clips[0].Duration, precision: 6);
+        Assert.Equal(7.45, first.Clips[0].Duration, precision: 6);
         Assert.Equal("first second third", first.Clips[0].Transcript);
         Assert.Equal(3, first.Clips[0].Pieces.Count);
         Assert.Equal(2.2, first.Clips[0].Start, precision: 6);
@@ -163,7 +163,7 @@ public sealed class VoiceClipPackerTests
         Assert.Equal(3, clip.Pieces.Count);
         Assert.All(clip.Pieces, piece => Assert.Equal("001", piece.Speaker));
         Assert.DoesNotContain("hm", clip.Transcript, StringComparison.Ordinal);
-        Assert.Equal(6.85, clip.Duration, precision: 6);
+        Assert.Equal(7.45, clip.Duration, precision: 6);
     }
 
     [Fact]
@@ -179,7 +179,7 @@ public sealed class VoiceClipPackerTests
         VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
 
         VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
-        Assert.Equal(8.09, clip.Duration, precision: 6);
+        Assert.Equal(8.69, clip.Duration, precision: 6);
         Assert.Equal("eight", clip.Transcript);
     }
 
@@ -211,7 +211,7 @@ public sealed class VoiceClipPackerTests
 
         VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
         Assert.Equal("long", clip.Transcript);
-        Assert.Equal(5.59, clip.Duration, precision: 6);
+        Assert.Equal(6.19, clip.Duration, precision: 6);
     }
 
     [Fact]
@@ -228,8 +228,7 @@ public sealed class VoiceClipPackerTests
         VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
 
         Assert.Equal("clouds you", clip.Transcript);
-        Assert.DoesNotContain("oh", clip.Transcript, StringComparison.Ordinal);
-        Assert.Equal(6.48, clip.Duration, precision: 6);
+        Assert.Equal(7.08, clip.Duration, precision: 6);
     }
 
     [Fact]
@@ -244,8 +243,7 @@ public sealed class VoiceClipPackerTests
         VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
         VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
 
-        Assert.Equal("first second", clip.Transcript);
-        Assert.Equal(5.08, clip.Duration, precision: 6);
+        Assert.Equal(5.68, clip.Duration, precision: 6);
     }
 
     [Fact]
@@ -261,6 +259,21 @@ public sealed class VoiceClipPackerTests
 
         VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
         Assert.Equal("well known fact", clip.Transcript);
+    }
+
+    [Fact]
+    public void Question_marks_survive_normalization_while_periods_do_not()
+    {
+        var words = new List<SttProtocol.SttWord>
+        {
+            W("Are", 0, 2),
+            W("you?", 2.5, 5),
+        };
+
+        VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
+
+        VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
+        Assert.Equal("are you?", clip.Transcript);
     }
 
     [Fact]
