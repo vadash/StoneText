@@ -16,6 +16,19 @@ winget install Microsoft.PowerShell      # 7.4 or later, as pwsh
 - The CUDA toolkit, `nvcc`, Rust and Visual Studio are not needed: the pinned component ships its own executable and runtime DLLs.
 - `build/tools/Set-GitHooks.ps1` needs no pinned tool; it writes the hook files and sets `core.hooksPath`.
 
+First fetch cheatsheet, in the shell that will run Fetch (`User`-scope variables reach only processes started after the set):
+
+```powershell
+$env:HF_TOKEN  # must print the token; empty means this shell predates the set
+# Accept terms as the token owner, then expect 200:
+# https://huggingface.co/pyannote/speaker-diarization-3.1
+# https://huggingface.co/pyannote/segmentation-3.0
+curl.exe -H "Authorization: Bearer $env:HF_TOKEN" -o NUL -w "%{http_code}`n" https://huggingface.co/pyannote/speaker-diarization-3.1/resolve/main/config.yaml
+build/Invoke-Fetch.ps1      # resumes after ready units; a 403 aborts the unit, fix the token/terms and rerun
+build/Invoke-Assemble.ps1   # relinks and publishes; run alone for app-only changes
+# A 403 followed by "adopting the existing cache" leaves a lying marker: Remove-Item .work/cache/.state/<unit>.ready, then Fetch again.
+```
+
 ## Entry points
 
 Run them from the repository root under `pwsh` (PowerShell 7.4 or later). Every one dot-sources `build/BuildKit.ps1` before its first child; that load refuses a Windows PowerShell host by name.
