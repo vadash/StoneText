@@ -16,7 +16,9 @@ paths share the offline bundle snapshots. Heavy imports happen after the ``start
 so the handshake stays timely. A machine without an engine or its weights answers a named error.
 """
 
+import contextlib
 import gc
+import importlib
 import inspect
 import json
 import os
@@ -71,6 +73,10 @@ os.environ["HF_HOME"] = os.path.join(
 # HF_HUB_CACHE outranks HF_HOME, and a parent shell (the build harness) may carry one; pin it
 # to the same cache or an inherited value silently points the worker off the bundle.
 os.environ["HF_HUB_CACHE"] = os.path.join(os.environ["HF_HOME"], "hub")
+# PYANNOTE_CACHE is read once at pyannote import and passed as hf_hub_download's cache_dir,
+# bypassing HF_HOME entirely: without this pin the diarizer resolves against the user's own
+# cache (~/.cache/torch/pyannote) and the staged snapshot is never found, even offline.
+os.environ["PYANNOTE_CACHE"] = os.environ["HF_HUB_CACHE"]
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
@@ -207,6 +213,63 @@ def load_engine(model_name):
     return load_cpu_engine(model_name), CPU_DEVICE
 
 
+def resolve_lazy_shell_files():
+    """Gives speechbrain's lazy redirect shells a file so stack walks terminate.
+
+    speechbrain gates optional dependencies behind lazy shells without a __file__.
+    pytorch_lightning's checkpoint wrapper walks the stack on every load, and the
+    stack walk's module lookup re-enters the lazy importer forever. Pointing each
+    shell at its target's file (or its target name when the optional dependency is
+    absent) ends the lookup; nothing else reads these attributes.
+    """
+    try:
+        from speechbrain.utils.importutils import LazyModule
+    except ImportError:
+        return
+    for module in list(sys.modules.values()):
+        if not isinstance(module, LazyModule) or "__file__" in module.__dict__:
+            continue
+        target = getattr(module, "target", None)
+        resolved = target
+        if target is not None:
+            try:
+                package = getattr(module, "package", None)
+                name = target if package is None else package + "." + target
+                resolved = getattr(importlib.import_module(name), "__file__", None) or target
+            except Exception:
+                pass
+        try:
+            module.__file__ = resolved
+        except Exception:
+            pass
+
+
+@contextlib.contextmanager
+def trusted_snapshot_load():
+    """Yields with torch.load defaulting to full unpickling for the staged snapshots.
+
+    torch>=2.6 defaults torch.load to weights_only=True, which rejects the pinned
+    pyannote checkpoints' pickled metadata. The snapshots are the build's own staged
+    bytes, so the diarization load runs with the historical default inside this block
+    only; the default is restored on exit. weights_only is keyword-only on torch.load,
+    so defaulting the missing-or-None keyword covers every caller.
+    """
+    import torch
+
+    real_load = torch.load
+
+    def trusted_load(*args, **kwargs):
+        if kwargs.get("weights_only") is None:
+            kwargs["weights_only"] = False
+        return real_load(*args, **kwargs)
+
+    torch.load = trusted_load
+    try:
+        yield
+    finally:
+        torch.load = real_load
+
+
 def diarization_pipeline():
     """Builds the diarization pipeline from the offline cache, or raises the named engine failure."""
     try:
@@ -215,8 +278,10 @@ def diarization_pipeline():
         raise TranscriptionFailure(
             "engine_unavailable", "pyannote.audio is not installed: %s" % error
         ) from None
+    resolve_lazy_shell_files()
     try:
-        pipeline = Pipeline.from_pretrained(DIARIZATION_MODEL)
+        with trusted_snapshot_load():
+            pipeline = Pipeline.from_pretrained(DIARIZATION_MODEL)
     except Exception as error:
         raise TranscriptionFailure(
             "engine_unavailable",
