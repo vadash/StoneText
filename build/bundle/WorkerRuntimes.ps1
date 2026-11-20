@@ -205,7 +205,11 @@ function Get-WorkerRuntimeSpecs {
             PthLines                     = @('python312.zip', '.', 'packages', '../../workers/stt')
             Resolve                      = @(
                 @{
-                    Arguments       = @('-m', 'pip', 'install', '--no-index', '--find-links', '{{Downloads}}',
+                    # docopt ships as an sdist, and pip never forwards --find-links into its
+                    # isolated build env, so it builds with the invoking interpreter, whose
+                    # setuptools the build unit seeds from the same cache. Wheels are unaffected.
+                    Arguments       = @('-m', 'pip', 'install', '--no-index', '--no-build-isolation',
+                        '--find-links', '{{Downloads}}',
                         '--target', '{{ScratchVendor}}', '-r', '{{ConstraintsFile}}')
                     DeadlineSeconds = 900
                     LogName         = 'pip-stt'
