@@ -35,10 +35,11 @@ public static partial class ConfigStore
         "voices",
         "remembered_voices",
         "llm",
+        "stt",
     };
 
     private const string SchemaEightShape =
-        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "qa_enabled": true, "streaming_enabled": false } }""";
+        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "qa_enabled": true, "streaming_enabled": false }, "stt": { "batch_size": 4, "pause_split_ms": 800, "top_speakers": 5, "min_clips_per_speaker": 5, "max_clips_per_speaker": 50 } }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -217,6 +218,31 @@ public static partial class ConfigStore
             current.OnlineStreamingEnabled,
             ref applied,
             ref kept);
+        int sttBatchSize = Read(
+            () => RequireSttInteger(root, path, "batch_size", 1, 8),
+            current.SttBatchSize,
+            ref applied,
+            ref kept);
+        int speakerPauseSplitMs = Read(
+            () => RequireSttInteger(root, path, "pause_split_ms", 300, 1500),
+            current.SpeakerPauseSplitMs,
+            ref applied,
+            ref kept);
+        int topSpeakers = Read(
+            () => RequireSttInteger(root, path, "top_speakers", 1, 20),
+            current.TopSpeakers,
+            ref applied,
+            ref kept);
+        int minClipsPerSpeaker = Read(
+            () => RequireSttInteger(root, path, "min_clips_per_speaker", 1, 50),
+            current.MinClipsPerSpeaker,
+            ref applied,
+            ref kept);
+        int maxClipsPerSpeaker = Read(
+            () => RequireSttInteger(root, path, "max_clips_per_speaker", 1, 200),
+            current.MaxClipsPerSpeaker,
+            ref applied,
+            ref kept);
 
         return new ConfigImport(
             new AppConfig(
@@ -243,7 +269,12 @@ public static partial class ConfigStore
                 llmConcurrency,
                 onlineQaEnabled,
                 onlineStreamingEnabled,
-                chapterGapMs),
+                chapterGapMs,
+                sttBatchSize,
+                speakerPauseSplitMs,
+                topSpeakers,
+                minClipsPerSpeaker,
+                maxClipsPerSpeaker),
             applied,
             kept,
             ignored);
@@ -284,6 +315,14 @@ public static partial class ConfigStore
                 concurrency = config.LlmConcurrency,
                 qa_enabled = config.OnlineQaEnabled,
                 streaming_enabled = config.OnlineStreamingEnabled,
+            },
+            ["stt"] = new
+            {
+                batch_size = config.SttBatchSize,
+                pause_split_ms = config.SpeakerPauseSplitMs,
+                top_speakers = config.TopSpeakers,
+                min_clips_per_speaker = config.MinClipsPerSpeaker,
+                max_clips_per_speaker = config.MaxClipsPerSpeaker,
             },
         };
         if (config.Voices.Count > 0)
@@ -355,7 +394,12 @@ public static partial class ConfigStore
             OptionalLlmConcurrency(root, path),
             OptionalLlmFlag(root, path, "qa_enabled", true),
             OptionalLlmFlag(root, path, "streaming_enabled", false),
-            OptionalChapterGapMs(root, path));
+            OptionalChapterGapMs(root, path),
+            OptionalSttInteger(root, path, "batch_size", 4, 1, 8),
+            OptionalSttInteger(root, path, "pause_split_ms", 800, 300, 1500),
+            OptionalSttInteger(root, path, "top_speakers", 5, 1, 20),
+            OptionalSttInteger(root, path, "min_clips_per_speaker", 5, 1, 50),
+            OptionalSttInteger(root, path, "max_clips_per_speaker", 50, 1, 200));
     }
     private static int OptionalLlmConcurrency(JsonElement root, string path)
     {
@@ -422,6 +466,41 @@ public static partial class ConfigStore
             throw new BootstrapFailedException($"{path}: export.chapter_gap_ms must be an integer between 0 and 10000.");
         if (number < 0 || number > 10000)
             throw new BootstrapFailedException($"{path}: export.chapter_gap_ms must be an integer between 0 and 10000.");
+        return number;
+    }
+
+    private static int OptionalSttInteger(
+        JsonElement root, string path, string field, int fallback, int minimum, int maximum)
+    {
+        if (!root.TryGetProperty("stt", out JsonElement section))
+            return fallback;
+        if (section.ValueKind != JsonValueKind.Object)
+            throw new BootstrapFailedException($"{path}: section 'stt' must be an object.");
+        if (!section.TryGetProperty(field, out JsonElement value))
+            return fallback;
+        return SttInteger(value, path, field, minimum, maximum);
+    }
+
+    private static int RequireSttInteger(
+        JsonElement root, string path, string field, int minimum, int maximum)
+    {
+        JsonElement section = Section(root, path, "stt");
+        if (!section.TryGetProperty(field, out JsonElement value))
+            throw new BootstrapFailedException(
+                $"{path}: stt.{field} is missing and keeps the current value.");
+        return SttInteger(value, path, field, minimum, maximum);
+    }
+
+    private static int SttInteger(JsonElement value, string path, string field, int minimum, int maximum)
+    {
+        if (value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt32(out int number)
+            || number < minimum
+            || number > maximum)
+        {
+            throw new BootstrapFailedException(
+                $"{path}: stt.{field} must be an integer between {minimum} and {maximum}.");
+        }
         return number;
     }
 

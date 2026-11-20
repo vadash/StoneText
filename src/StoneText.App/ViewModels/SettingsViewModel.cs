@@ -8,7 +8,7 @@ using StoneText.App.ProcessControl;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The Settings screen: the nine tunable config values edited as text, the six audio chain
+/// The Settings screen: the fourteen tunable config values edited as text, the six audio chain
 /// toggles, the automatic CPU budget resolved through the same launch plan the app uses, a
 /// processed-audio preview through the injected slice-2 entry, a one-request LLM probe through the
 /// injected probe runner, and a commit that writes the validated document through
@@ -41,6 +41,11 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     private string _sentenceGapMs;
     private string _paragraphGapMs;
     private string _chapterGapMs;
+    private string _sttBatchSize;
+    private string _speakerPauseSplitMs;
+    private string _topSpeakers;
+    private string _minClipsPerSpeaker;
+    private string _maxClipsPerSpeaker;
     private bool _isCpuAuto;
     private bool _equalizerEnabled;
     private bool _deEsserEnabled;
@@ -80,6 +85,11 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _sentenceGapMs = Text(config.SentenceGapMs);
         _paragraphGapMs = Text(config.ParagraphGapMs);
         _chapterGapMs = Text(config.ChapterGapMs);
+        _sttBatchSize = Text(config.SttBatchSize);
+        _speakerPauseSplitMs = Text(config.SpeakerPauseSplitMs);
+        _topSpeakers = Text(config.TopSpeakers);
+        _minClipsPerSpeaker = Text(config.MinClipsPerSpeaker);
+        _maxClipsPerSpeaker = Text(config.MaxClipsPerSpeaker);
         ImportConfigCommand = new RelayCommand(ImportConfig);
         ExportConfigCommand = new RelayCommand(ExportConfig);
         PreviewAudioProcessingCommand = new RelayCommand(
@@ -185,6 +195,36 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     {
         get => _chapterGapMs;
         set => Set(ref _chapterGapMs, value);
+    }
+
+    public string SttBatchSize
+    {
+        get => _sttBatchSize;
+        set => Set(ref _sttBatchSize, value);
+    }
+
+    public string SpeakerPauseSplitMs
+    {
+        get => _speakerPauseSplitMs;
+        set => Set(ref _speakerPauseSplitMs, value);
+    }
+
+    public string TopSpeakers
+    {
+        get => _topSpeakers;
+        set => Set(ref _topSpeakers, value);
+    }
+
+    public string MinClipsPerSpeaker
+    {
+        get => _minClipsPerSpeaker;
+        set => Set(ref _minClipsPerSpeaker, value);
+    }
+
+    public string MaxClipsPerSpeaker
+    {
+        get => _maxClipsPerSpeaker;
+        set => Set(ref _maxClipsPerSpeaker, value);
     }
 
     /// <summary>Each chain toggle commits at once: a check change is already a whole value.</summary>
@@ -470,6 +510,11 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _sentenceGapMs = Text(config.SentenceGapMs);
         _paragraphGapMs = Text(config.ParagraphGapMs);
         _chapterGapMs = Text(config.ChapterGapMs);
+        _sttBatchSize = Text(config.SttBatchSize);
+        _speakerPauseSplitMs = Text(config.SpeakerPauseSplitMs);
+        _topSpeakers = Text(config.TopSpeakers);
+        _minClipsPerSpeaker = Text(config.MinClipsPerSpeaker);
+        _maxClipsPerSpeaker = Text(config.MaxClipsPerSpeaker);
         _equalizerEnabled = config.EqualizerEnabled;
         _deEsserEnabled = config.DeEsserEnabled;
         _compressorEnabled = config.CompressorEnabled;
@@ -490,6 +535,11 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         Raise(nameof(SentenceGapMs));
         Raise(nameof(ParagraphGapMs));
         Raise(nameof(ChapterGapMs));
+        Raise(nameof(SttBatchSize));
+        Raise(nameof(SpeakerPauseSplitMs));
+        Raise(nameof(TopSpeakers));
+        Raise(nameof(MinClipsPerSpeaker));
+        Raise(nameof(MaxClipsPerSpeaker));
         Raise(nameof(EqualizerEnabled));
         Raise(nameof(DeEsserEnabled));
         Raise(nameof(CompressorEnabled));
@@ -521,7 +571,12 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             || !TryRead(LlmConcurrency, "LLM concurrency", out int llm)
             || !TryRead(SentenceGapMs, "Sentence gap (ms)", out int sentenceGap)
             || !TryRead(ParagraphGapMs, "Paragraph gap (ms)", out int paragraphGap)
-            || !TryRead(ChapterGapMs, "Chapter gap (ms)", out int chapterGap))
+            || !TryRead(ChapterGapMs, "Chapter gap (ms)", out int chapterGap)
+            || !TryRead(SttBatchSize, "STT batch size", out int sttBatchSize)
+            || !TryRead(SpeakerPauseSplitMs, "Speaker pause split (ms)", out int pauseSplit)
+            || !TryRead(TopSpeakers, "Top speakers", out int topSpeakers)
+            || !TryRead(MinClipsPerSpeaker, "Minimum clips per speaker", out int minClips)
+            || !TryRead(MaxClipsPerSpeaker, "Maximum clips per speaker", out int maxClips))
         {
             return false;
         }
@@ -544,6 +599,11 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             SentenceGapMs = sentenceGap,
             ParagraphGapMs = paragraphGap,
             ChapterGapMs = chapterGap,
+            SttBatchSize = sttBatchSize,
+            SpeakerPauseSplitMs = pauseSplit,
+            TopSpeakers = topSpeakers,
+            MinClipsPerSpeaker = minClips,
+            MaxClipsPerSpeaker = maxClips,
             EqualizerEnabled = _equalizerEnabled,
             DeEsserEnabled = _deEsserEnabled,
             CompressorEnabled = _compressorEnabled,

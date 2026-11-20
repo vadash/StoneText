@@ -1,16 +1,23 @@
 """StoneText isolated speech-to-text worker.
 
-Serves one op, ``transcribe``, over the shared JSON-lines protocol v1: one request line names
-one chapter audio file, and the worker answers one ``done`` event carrying ordered words
-{text, start, end} with punctuation, or one ``error`` event with a named category.
+Serves one op, ``transcribe``, over the shared JSON-lines protocol: one request line names one
+merged audio file and the batch size, and the worker answers one ``done`` event carrying ordered
+words ``{text, start, end, speaker}``, or one ``error`` event with a named category.
 
-CUDA first: the engine loads on the visible CUDA device with float16 compute, so a chapter
-transcribes at GPU speed. A machine with no usable device, or a CUDA build that cannot load,
-falls back to CPU int8, so the helper still works. The two paths share one pinned snapshot.
-Heavy engine imports happen after the ``started`` handshake, so the handshake stays timely.
-Machines without the engine or weights still behave: they answer a named error event.
+The engine is staged so the two models never hold the device together: faster-whisper
+large-v3-turbo transcribes the file with word timestamps and is unloaded, then pyannote
+speaker-diarization-3.1 diarizes it, then the CPU merges every word onto the turn it overlaps
+most. English is forced because the helper serves English audiobooks only. Speaker count is
+auto-detected; no hint reaches the diarizer.
+
+CUDA first: both stages run float16 on the visible CUDA device. A machine with no usable device,
+or a CUDA build that cannot load, falls back to CPU int8, so the helper still works. The two
+paths share the offline bundle snapshots. Heavy imports happen after the ``started`` handshake,
+so the handshake stays timely. A machine without an engine or its weights answers a named error.
 """
 
+import gc
+import inspect
 import json
 import os
 import sys
@@ -22,10 +29,21 @@ from protocol import ProtocolError, ProtocolStream, parse_request, redirect_stdo
 # The one op this worker serves.
 OPS = ("transcribe",)
 
-# The default engine and the smaller fallback; their weights ship as pinned snapshots in the
-# bundle's models/huggingface cache and both devices load the same files.
-DEFAULT_MODEL = "distil-small.en"
-FALLBACK_MODEL = "tiny"
+# The pinned transcription model: the CTranslate2 large-v3-turbo snapshot faster-whisper
+# resolves from the bundle's offline cache. There is no smaller fallback; a missing snapshot is
+# a named engine error.
+DEFAULT_MODEL = "large-v3-turbo"
+
+# The pinned diarization pipeline: pyannote speaker-diarization-3.1, loaded from the same offline
+# cache. The speaker count is never passed, so it is auto-detected.
+DIARIZATION_MODEL = "pyannote/speaker-diarization-3.1"
+
+# English only: the helper serves English audiobooks, so language detection never runs.
+LANGUAGE = "en"
+
+DEFAULT_BATCH_SIZE = 4
+MIN_BATCH_SIZE = 1
+MAX_BATCH_SIZE = 8
 
 # The device policy: CUDA float16 is the intended path, and CPU int8 is the fallback for a
 # machine without a usable device or a CUDA runtime that cannot load.
@@ -112,6 +130,23 @@ def read_audio_duration(path):
         ) from None
 
 
+def read_batch_size(request):
+    """Returns the request's batch size, or raises a named invalid-request failure."""
+    value = request.get("batch_size", DEFAULT_BATCH_SIZE)
+    # bool is an int subclass, so it must be excluded explicitly.
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TranscriptionFailure(
+            "invalid_request",
+            "batch_size must be an integer between %d and %d" % (MIN_BATCH_SIZE, MAX_BATCH_SIZE),
+        )
+    if value < MIN_BATCH_SIZE or value > MAX_BATCH_SIZE:
+        raise TranscriptionFailure(
+            "invalid_request",
+            "batch_size must be an integer between %d and %d" % (MIN_BATCH_SIZE, MAX_BATCH_SIZE),
+        )
+    return value
+
+
 def available_cuda_devices():
     """Returns the visible CUDA device count; an absent or broken runtime is zero."""
     try:
@@ -120,6 +155,18 @@ def available_cuda_devices():
         return int(ctranslate2.get_cuda_device_count())
     except Exception:
         return 0
+
+
+def release_device_memory():
+    """Collects waiters and asks torch to drop its CUDA cache; a missing torch is fine."""
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
 
 
 def faster_whisper_class():
@@ -160,6 +207,72 @@ def load_engine(model_name):
     return load_cpu_engine(model_name), CPU_DEVICE
 
 
+def diarization_pipeline():
+    """Builds the diarization pipeline from the offline cache, or raises the named engine failure."""
+    try:
+        from pyannote.audio import Pipeline
+    except ImportError as error:
+        raise TranscriptionFailure(
+            "engine_unavailable", "pyannote.audio is not installed: %s" % error
+        ) from None
+    try:
+        pipeline = Pipeline.from_pretrained(DIARIZATION_MODEL)
+    except Exception as error:
+        raise TranscriptionFailure(
+            "engine_unavailable",
+            "cannot load diarization model %s: %s" % (DIARIZATION_MODEL, error),
+        ) from None
+    if pipeline is None:
+        raise TranscriptionFailure(
+            "engine_unavailable",
+            "cannot load diarization model %s: the pipeline is unavailable" % DIARIZATION_MODEL,
+        )
+    return pipeline
+
+
+def load_diarization_engine(device):
+    """Moves the diarization pipeline onto the engine's device and returns (pipeline, device)."""
+    pipeline = diarization_pipeline()
+    if device == CUDA_DEVICE:
+        try:
+            import torch
+
+            pipeline.to(torch.device(CUDA_DEVICE))
+            return pipeline, CUDA_DEVICE
+        except Exception as error:
+            print("stt: CUDA diarization unavailable, falling back to CPU: %s" % error, file=sys.stderr)
+    try:
+        import torch
+
+        pipeline.to(torch.device(CPU_DEVICE))
+    except Exception as error:
+        raise TranscriptionFailure(
+            "engine_unavailable", "cannot move diarization model to the CPU: %s" % error
+        ) from None
+    return pipeline, CPU_DEVICE
+
+
+def transcribe_on(model, path, batch_size):
+    """Runs the batched engine over the file and returns its raw word objects."""
+    try:
+        from faster_whisper import BatchedInferencePipeline
+    except ImportError:
+        # An older faster-whisper has no batched pipeline; the plain engine still transcribes
+        # and the batch-size setting simply does not apply.
+        segments, _info = model.transcribe(path, language=LANGUAGE, word_timestamps=True)
+    else:
+        segments, _info = BatchedInferencePipeline(model).transcribe(
+            path,
+            language=LANGUAGE,
+            batch_size=batch_size,
+            word_timestamps=True,
+        )
+    raw_words = []
+    for segment in segments:
+        raw_words.extend(getattr(segment, "words", None) or [])
+    return raw_words
+
+
 def order_words(raw_words):
     """Returns ordered word dicts with text, start, and end, or raises a named failure."""
     words = []
@@ -179,79 +292,147 @@ def order_words(raw_words):
     return words
 
 
-def transcribe_on(model, path):
-    """Runs one engine over the file and returns its raw word objects."""
-    segments, _info = model.transcribe(path, word_timestamps=True)
-    raw_words = []
-    for segment in segments:
-        raw_words.extend(getattr(segment, "words", None) or [])
-    return raw_words
-
-
-def transcribe_file(model_name, path):
-    """Transcribes one chapter file and returns (ordered word dicts, device that ran it).
+def transcribe_file(model_name, path, batch_size):
+    """Transcribes one file and returns (ordered word dicts, device that ran it).
 
     A CUDA run that fails after the model loaded is retried once on CPU: a broken runtime
     library or an exhausted card must not lose the chapter, and the retry is the only silent
-    degradation. A second failure is the real one.
+    degradation. The model is unloaded before the return so the diarizer loads alone.
     """
     read_audio_duration(path)
     model, device = load_engine(model_name)
     try:
-        raw_words = transcribe_on(model, path)
-    except TranscriptionFailure:
-        raise
-    except Exception as error:
-        if device == CPU_DEVICE:
-            raise TranscriptionFailure("transcription_failed", str(error)) from None
-        print("stt: CUDA transcription failed, retrying on CPU: %s" % error, file=sys.stderr)
-        model, device = load_cpu_engine(model_name), CPU_DEVICE
         try:
-            raw_words = transcribe_on(model, path)
-        except Exception as cpu_error:
-            raise TranscriptionFailure(
-                "transcription_failed", "%s (CPU fallback: %s)" % (error, cpu_error)
-            ) from None
+            raw_words = transcribe_on(model, path, batch_size)
+        except TranscriptionFailure:
+            raise
+        except Exception as error:
+            if device == CPU_DEVICE:
+                raise TranscriptionFailure("transcription_failed", str(error)) from None
+            print("stt: CUDA transcription failed, retrying on CPU: %s" % error, file=sys.stderr)
+            model = None
+            release_device_memory()
+            model, device = load_cpu_engine(model_name), CPU_DEVICE
+            try:
+                raw_words = transcribe_on(model, path, batch_size)
+            except Exception as cpu_error:
+                raise TranscriptionFailure(
+                    "transcription_failed", "%s (CPU fallback: %s)" % (error, cpu_error)
+                ) from None
+    finally:
+        model = None
+        release_device_memory()
     return order_words(raw_words), device
 
 
+def diarize_on(pipeline, path, batch_size):
+    """Runs the diarization pipeline, passing the batch size when its callable accepts one."""
+    kwargs = {}
+    try:
+        if "batch_size" in inspect.signature(pipeline.__call__).parameters:
+            kwargs["batch_size"] = batch_size
+    except (TypeError, ValueError):
+        pass
+    return pipeline(path, **kwargs)
+
+
+def diarization_turns(output):
+    """Returns the diarization's speaker turns, or raises a named failure."""
+    # pyannote 3.1 wraps the annotation in DiarizeOutput; older releases return it directly.
+    annotation = getattr(output, "speaker_diarization", output)
+    if not hasattr(annotation, "itertracks"):
+        raise TranscriptionFailure("transcription_failed", "diarization returned no speaker turns")
+    turns = []
+    for segment, _track, label in annotation.itertracks(yield_label=True):
+        start = float(segment.start)
+        end = float(segment.end)
+        if end < start:
+            continue
+        turns.append({"start": start, "end": end, "speaker": str(label)})
+    turns.sort(key=lambda turn: (turn["start"], turn["end"], turn["speaker"]))
+    if not turns:
+        raise TranscriptionFailure("transcription_failed", "diarization returned no speaker turns")
+    return turns
+
+
+def interval_gap(word, turn):
+    """Returns the silent seconds between a word and a turn; zero when they touch or overlap."""
+    return max(0.0, turn["start"] - word["end"], word["start"] - turn["end"])
+
+
+def speaker_for_word(word, turns):
+    """Returns the speaker of the turn the word overlaps most, else of the nearest turn."""
+    best = None
+    best_overlap = 0.0
+    for turn in turns:
+        overlap = min(word["end"], turn["end"]) - max(word["start"], turn["start"])
+        if overlap > best_overlap:
+            best = turn
+            best_overlap = overlap
+    if best is not None:
+        return best["speaker"]
+    nearest = turns[0]
+    nearest_gap = interval_gap(word, nearest)
+    for turn in turns[1:]:
+        gap = interval_gap(word, turn)
+        if gap < nearest_gap:
+            nearest = turn
+            nearest_gap = gap
+    return nearest["speaker"]
+
+
+def merge_words(words, turns):
+    """Returns the words with the speaker of their overlapping or nearest turn."""
+    if not turns:
+        raise TranscriptionFailure("transcription_failed", "diarization returned no speaker turns")
+    merged = []
+    for word in words:
+        if not isinstance(word.get("text"), str):
+            raise TranscriptionFailure("transcription_failed", "a word carries no text")
+        merged.append(dict(word, speaker=speaker_for_word(word, turns)))
+    return merged
+
+
+def run_pipeline(path, batch_size):
+    """Transcribes, unloads, diarizes, then merges on the CPU; returns (words, device)."""
+    words, device = transcribe_file(DEFAULT_MODEL, path, batch_size)
+    pipeline, diarize_device = load_diarization_engine(device)
+    try:
+        turns = diarization_turns(diarize_on(pipeline, path, batch_size))
+    except TranscriptionFailure:
+        raise
+    except Exception as error:
+        raise TranscriptionFailure("transcription_failed", "diarization failed: %s" % error) from None
+    finally:
+        pipeline = None
+        release_device_memory()
+    merged = merge_words(words, turns)
+    used_device = CUDA_DEVICE if device == CUDA_DEVICE and diarize_device == CUDA_DEVICE else CPU_DEVICE
+    return merged, used_device
+
+
 def transcribe_request(protocol_stream, request):
-    correlation_id = request["id"]
     audio = request.get("audio")
     if not isinstance(audio, str) or not audio:
-        protocol_stream.send(
-            "error", correlation_id, category="invalid_request",
-            message="transcribe needs an audio file path",
-        )
-        return
-    for model_name in (DEFAULT_MODEL, FALLBACK_MODEL):
-        try:
-            words, device = transcribe_file(model_name, audio)
-        except TranscriptionFailure as failure:
-            if failure.category == "audio_unreadable" or model_name == FALLBACK_MODEL:
-                protocol_stream.send(
-                    "error", correlation_id, category=failure.category, message=failure.reason
-                )
-                return
-            continue
-        protocol_stream.send("done", correlation_id, words=words, device=device)
-        return
+        raise TranscriptionFailure("invalid_request", "transcribe needs an audio file path")
+    batch_size = read_batch_size(request)
+    words, device = run_pipeline(audio, batch_size)
+    protocol_stream.send("done", request["id"], words=words, device=device)
 
 
 def self_check():
-    """Transcribes the vendored fixture and asserts ordered punctuated words plus the malformed path."""
-    fixture = os.path.join(os.path.dirname(os.path.abspath(__file__)), FIXTURE_NAME)
+    """Runs the staged engine over the vendored fixture and asserts its done-event shape."""
+    fixture_directory = os.path.dirname(os.path.abspath(__file__))
+    fixture = os.path.join(fixture_directory, FIXTURE_NAME)
     duration = read_audio_duration(fixture)
     if duration <= 0:
         raise AssertionError("fixture carries no audio")
-    container_fixture = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), CONTAINER_FIXTURE_NAME
-    )
+    container_fixture = os.path.join(fixture_directory, CONTAINER_FIXTURE_NAME)
     container_duration = read_audio_duration(container_fixture)
     if container_duration <= 0:
         raise AssertionError("m4a fixture carries no audio")
     try:
-        words, device = transcribe_file(DEFAULT_MODEL, fixture)
+        words, device = run_pipeline(fixture, DEFAULT_BATCH_SIZE)
     except TranscriptionFailure as failure:
         if failure.category != "engine_unavailable":
             raise
@@ -271,13 +452,15 @@ def self_check():
             raise AssertionError("self-check word out of order: %r" % (word,))
         if word["start"] < previous_end:
             raise AssertionError("self-check words out of spoken order")
+        if not word.get("speaker"):
+            raise AssertionError("self-check word carries no speaker: %r" % (word,))
         previous_end = word["end"]
         if any(mark in word["text"] for mark in (".", ",", "?", "!")):
             punctuated = True
     if not punctuated:
         raise AssertionError("self-check words carry no punctuation")
     try:
-        read_audio_duration(os.path.join(os.path.dirname(os.path.abspath(__file__)), "missing.wav"))
+        read_audio_duration(os.path.join(fixture_directory, "missing.wav"))
     except TranscriptionFailure as failure:
         if failure.category != "audio_unreadable":
             raise AssertionError("malformed path must be audio_unreadable")
@@ -323,8 +506,8 @@ if __name__ == "__main__":
     # protocol lines would land on the wrong stream.
     stream = ProtocolStream()
     # Spawn handshake: the application waits for "started" before sending any request. Heavy
-    # engine imports (faster-whisper) happen later, inside the operation, so the handshake
-    # stays timely.
+    # engine imports (faster-whisper, pyannote) happen later, inside the operation, so the
+    # handshake stays timely.
     stream.send("started", "")
     redirect_stdout_to_stderr()
     # A library can leave a non-daemon thread alive on Windows, which hangs interpreter

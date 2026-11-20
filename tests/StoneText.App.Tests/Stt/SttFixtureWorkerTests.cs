@@ -44,6 +44,8 @@ public sealed class SttFixtureWorkerTests
         Assert.Equal("world.", words[1].Text);
         Assert.True(words[0].Start < words[0].End, "each word carries a forward time span");
         Assert.True(words[0].End <= words[1].Start, "words arrive in spoken order");
+        Assert.Equal("SPEAKER_00", words[0].Speaker);
+        Assert.Equal("SPEAKER_00", words[1].Speaker);
     }
 
     [Fact]

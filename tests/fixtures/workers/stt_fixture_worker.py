@@ -1,9 +1,10 @@
 """Controlled fixture worker for the STT provider-seam tests.
 
-Mirrors the real STT protocol exactly: one transcribe request line names one chapter audio
-file, and the worker answers one done event carrying ordered words with start and end times,
-or one error event with a named category. The malformed-audio mode answers the audio_unreadable
-category instead of canned words, so the seam test proves the named failure over real IPC.
+Mirrors the real STT protocol exactly: one transcribe request line names one merged audio
+file, and the worker answers one done event carrying ordered, speaker-labeled words with start
+and end times, or one error event with a named category. The malformed-audio mode answers the
+audio_unreadable category instead of canned words, so the seam test proves the named failure
+over real IPC.
 """
 
 import json
@@ -17,8 +18,8 @@ from protocol import ProtocolError, ProtocolStream, parse_request, redirect_stdo
 OPS = ("transcribe",)
 
 WORDS = [
-    {"text": "Hello,", "start": 0.0, "end": 0.42},
-    {"text": "world.", "start": 0.42, "end": 0.9},
+    {"text": "Hello,", "start": 0.0, "end": 0.42, "speaker": "SPEAKER_00"},
+    {"text": "world.", "start": 0.42, "end": 0.9, "speaker": "SPEAKER_00"},
 ]
 
 

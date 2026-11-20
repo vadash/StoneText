@@ -7,6 +7,11 @@ public static class SttProtocol
 {
     public const int Version = 1;
 
+    /// <summary>The worker's default transcription batch size and the range the setting accepts.</summary>
+    public const int DefaultBatchSize = 4;
+    public const int MinBatchSize = 1;
+    public const int MaxBatchSize = 8;
+
     /// <summary>Worker error-event categories, mapped one-to-one onto <see cref="SttFailureCategory"/>.</summary>
     public const string CategoryAudioUnreadable = "audio_unreadable";
     public const string CategoryInvalidRequest = "invalid_request";
@@ -20,7 +25,12 @@ public static class SttProtocol
         PropertyNameCaseInsensitive = true,
     };
 
-    public sealed record SttWord(string Text, double Start, double End);
+    /// <summary>
+    /// One transcribed word on the merged timeline. <paramref name="Speaker"/> is the diarization
+    /// label the worker merged onto the word; a worker from before the diarized pipeline carries
+    /// none, so older fixtures still decode.
+    /// </summary>
+    public sealed record SttWord(string Text, double Start, double End, string? Speaker = null);
 
     public sealed record SttWorkerEvent(
         int Protocol,
@@ -60,7 +70,7 @@ public static class SttProtocol
                     throw new SttFailedException(
                         $"STT worker reported a word with a backwards time span: '{text}'.",
                         SttFailureKind.MalformedResponse);
-                decoded.Add(new SttWord(text, start.Value, end.Value));
+                decoded.Add(new SttWord(text, start.Value, end.Value, OptionalString(word, "speaker")));
             }
             return decoded;
         }
@@ -101,15 +111,24 @@ public static class SttProtocol
         return parsed;
     }
 
-    /// <summary>One transcribe request line naming the one chapter audio file to transcribe.</summary>
-    public static string TranscribeRequest(string correlationId, string audioPath) =>
-        JsonSerializer.Serialize(new
+    /// <summary>
+    /// One transcribe request line naming the one merged audio file to transcribe and the
+    /// transcription batch size the worker runs with.
+    /// </summary>
+    public static string TranscribeRequest(
+        string correlationId, string audioPath, int batchSize = DefaultBatchSize)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, MinBatchSize);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(batchSize, MaxBatchSize);
+        return JsonSerializer.Serialize(new
         {
             protocol = Version,
             id = correlationId,
             op = "transcribe",
             audio = audioPath,
+            batch_size = batchSize,
         });
+    }
 
     private static string Truncate(string text) => text.Length <= 2000 ? text : text[..2000] + "…";
 }

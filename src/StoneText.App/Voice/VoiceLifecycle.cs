@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+using StoneText.App.Audio;
 using StoneText.App.Bootstrap;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
@@ -5,12 +8,13 @@ using StoneText.App.Speech;
 namespace StoneText.App.Voice;
 
 /// <summary>
-/// The voice lifecycle: the one place that computes the custom voice area root, runs the
-/// production transcription and save, moves voice files through the exchange, and tracks the
-/// most recently saved package with its configuration note seed. The Voice screen keeps its
-/// bindable state and row commands while the shell keeps its drop gate, pickers, and commands;
-/// both delegate the lifecycle steps here. Clip entries are never parsed here: the exchange and
-/// the catalog read them through VoicePackageClips, so a package reads the same in every seam.
+/// The voice lifecycle: the one place that computes the custom voice area root, merges a drop
+/// into the one review source, runs the production transcription and save, moves voice files
+/// through the exchange, and tracks the most recently saved package with its configuration note
+/// seed. The Voice screen keeps its bindable state and row commands while the shell keeps its
+/// drop gate, pickers, and commands; both delegate the lifecycle steps here. Clip entries are
+/// never parsed here: the exchange and the catalog read them through VoicePackageClips, so a
+/// package reads the same in every seam.
 /// </summary>
 internal sealed class VoiceLifecycle
 {
@@ -51,15 +55,35 @@ internal sealed class VoiceLifecycle
     /// <summary>
     /// The production transcription delegate for one launch, for the Voice screen to transcribe
     /// through: one STT worker run inside its own kill-on-close job under the shared worker
-    /// deadlines, reporting its words. Cancellation abandons the run; every failure carries the
-    /// worker's own message so the Voice line names the cause.
+    /// deadlines, reporting its speaker-labeled words. The batch size is the configured
+    /// transcription width. Cancellation abandons the run; every failure carries the worker's own
+    /// message so the Voice line names the cause.
     /// </summary>
     public static Func<string, CancellationToken, Task<IReadOnlyList<Stt.SttProtocol.SttWord>>> TranscriberFor(
-        ViewModels.VoiceSttLaunch? launch) =>
+        ViewModels.VoiceSttLaunch? launch, int batchSize = Stt.SttProtocol.DefaultBatchSize) =>
         (path, cancellation) => RunVoiceTranscription(
             launch ?? throw new InvalidOperationException(
                 "Voice transcription needs its launch facts from the composition root."),
             path,
+            batchSize,
+            cancellation);
+
+    /// <summary>
+    /// The production merge delegate for one launch, for the Voice screen to turn a drop into the
+    /// one merged source the review rows reference. The bundled FFmpeg pair resolves at drop time,
+    /// so a missing binary is an in-window line and never a startup failure; the returned pool
+    /// owns the temporary merged wav until it is disposed.
+    /// </summary>
+    public static Func<IReadOnlyList<string>, CancellationToken, Task<VoiceSourcePool>> PoolFor(
+        ViewModels.VoiceSttLaunch? launch) =>
+        (paths, cancellation) => Task.Run(
+            () =>
+            {
+                ViewModels.VoiceSttLaunch facts = launch ?? throw new InvalidOperationException(
+                    "Voice merging needs its launch facts from the composition root.");
+                FfmpegTools tools = FfmpegTools.Resolve(facts.AppRoot);
+                return new BundledVoiceSourceMerger(tools).Merge(paths, cancellation);
+            },
             cancellation);
 
     /// <summary>
@@ -141,7 +165,7 @@ internal sealed class VoiceLifecycle
     }
 
     private static async Task<IReadOnlyList<Stt.SttProtocol.SttWord>> RunVoiceTranscription(
-        ViewModels.VoiceSttLaunch launch, string path, CancellationToken cancellation)
+        ViewModels.VoiceSttLaunch launch, string path, int batchSize, CancellationToken cancellation)
     {
         using var job = ProcessControl.JobObject.CreateKillOnClose();
         var client = new Stt.SttWorkerClient(job);
@@ -151,7 +175,7 @@ internal sealed class VoiceLifecycle
             PythonExecutable = launch.PythonExecutable,
             WorkerScript = launch.WorkerScript,
             WorkingDirectory = launch.WorkingDirectory,
-            RequestLine = Stt.SttProtocol.TranscribeRequest(correlationId, path),
+            RequestLine = Stt.SttProtocol.TranscribeRequest(correlationId, path, batchSize),
             CorrelationId = correlationId,
             HandshakeTimeout = WorkerClient.WorkerClientRun.DefaultHandshakeTimeout,
             TotalTimeout = WorkerClient.WorkerClientRun.DefaultTotalTimeout,
@@ -170,5 +194,192 @@ internal sealed class VoiceLifecycle
         VoicePackageRequest request = BuildSaveRequest(dataRoot, arguments);
         return Task.Run(
             () => new BundledVoicePackageWriter(tools).Save(request, cancellation), cancellation);
+    }
+}
+
+/// <summary>
+/// One merged voice source: the temporary merged wav the review rows reference and the dropped
+/// source paths in drop order. Disposing the pool discards the temporary folder, which is how a
+/// new drop replaces the pool and how leaving the Voice screen discards it.
+/// </summary>
+internal sealed class VoiceSourcePool(string mergedPath, string directory, IReadOnlyList<string> sourcePaths) : IDisposable
+{
+    private bool _disposed;
+
+    /// <summary>The one merged wav whose timeline every review row references.</summary>
+    public string MergedPath { get; } = mergedPath;
+
+    /// <summary>The dropped files in drop order.</summary>
+    public IReadOnlyList<string> SourcePaths { get; } = sourcePaths;
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        try
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // The temporary folder is disposable by definition; a handle still open must not
+            // turn leaving the screen into a failure line.
+        }
+    }
+}
+
+/// <summary>A merge failure that names the dropped file; the Voice line shows its message.</summary>
+internal sealed class VoiceMergeException(string message, Exception? innerException = null)
+    : Exception(message, innerException);
+
+/// <summary>
+/// Builds the one merged review source from the dropped files: each input is normalized to
+/// 24 kHz mono 16-bit PCM, a 300 ms digital-silence wav is generated once when there are two or
+/// more inputs, and the concat demuxer joins them in drop order with one silence seam between
+/// neighbours and none at either edge. The runner is the production process boundary: production
+/// binds the bundled ToolProcess habit and tests bind a recorder.
+/// </summary>
+internal sealed class BundledVoiceSourceMerger(
+    FfmpegTools tools,
+    Func<string, IReadOnlyList<string>, string, TimeSpan, CancellationToken, ToolRunResult>? run = null)
+{
+    /// <summary>The digital-silence seam between dropped files, and the pool's canonical format.</summary>
+    public const int SeamMs = 300;
+    public const int SampleRateHz = 24_000;
+
+    public static readonly TimeSpan MergeDeadline = TimeSpan.FromMinutes(10);
+
+    private static readonly string SampleRate = SampleRateHz.ToString(CultureInfo.InvariantCulture);
+    private static readonly string SeamSeconds = (SeamMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture);
+    private static readonly string SilenceSource = $"anullsrc=r={SampleRate}:cl=mono";
+
+    public VoiceSourcePool Merge(IReadOnlyList<string> sources, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        if (sources.Count == 0)
+            throw new VoiceMergeException("Drop at least one chapter audio file before reviewing.");
+        var files = new List<string>(sources.Count);
+        foreach (string source in sources)
+        {
+            if (string.IsNullOrWhiteSpace(source) || !File.Exists(source))
+                throw new VoiceMergeException(
+                    $"The dropped audio file is missing: {source ?? ""}. Drop it again.");
+            files.Add(Path.GetFullPath(source));
+        }
+        EnsureToolsReadable();
+
+        string folder = Path.Combine(Path.GetTempPath(), "stonetext-voice", Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var segments = new List<string>(files.Count);
+            for (int index = 0; index < files.Count; index++)
+            {
+                string name = $"{index:D4}.wav";
+                Run(
+                    [
+                        "-hide_banner", "-nostdin", "-v", "error", "-y",
+                        "-i", files[index],
+                        "-vn", "-ac", "1", "-ar", SampleRate, "-c:a", "pcm_s16le",
+                        name,
+                    ],
+                    folder,
+                    $"The audio file {files[index]} could not be prepared for review",
+                    cancellation);
+                segments.Add(name);
+            }
+
+            string? silence = null;
+            if (segments.Count > 1)
+            {
+                silence = "silence.wav";
+                Run(
+                    [
+                        "-hide_banner", "-nostdin", "-v", "error", "-y",
+                        "-f", "lavfi", "-t", SeamSeconds,
+                        "-i", SilenceSource,
+                        "-ac", "1", "-ar", SampleRate, "-c:a", "pcm_s16le",
+                        silence,
+                    ],
+                    folder,
+                    "The 300 ms silence seam could not be prepared",
+                    cancellation);
+            }
+
+            var list = new StringBuilder("ffconcat version 1.0\n");
+            for (int index = 0; index < segments.Count; index++)
+            {
+                if (index > 0 && silence is not null)
+                    list.Append("file '").Append(silence).Append("'\n");
+                list.Append("file '").Append(segments[index]).Append("'\n");
+            }
+            File.WriteAllText(Path.Combine(folder, "concat.txt"), list.ToString(), new UTF8Encoding(false));
+
+            const string mergedName = "merged.wav";
+            Run(
+                [
+                    "-hide_banner", "-nostdin", "-v", "error", "-y",
+                    "-f", "concat", "-safe", "0", "-i", "concat.txt",
+                    "-c", "copy", mergedName,
+                ],
+                folder,
+                "The dropped files could not be merged for review",
+                cancellation);
+            string merged = Path.Combine(folder, mergedName);
+            if (!File.Exists(merged))
+                throw new VoiceMergeException("FFmpeg wrote no merged audio for the dropped files.");
+            return new VoiceSourcePool(merged, folder, files);
+        }
+        catch
+        {
+            TryDelete(folder);
+            throw;
+        }
+    }
+
+    private void EnsureToolsReadable()
+    {
+        var missing = new List<string>();
+        if (!File.Exists(tools.FfmpegPath))
+            missing.Add(tools.FfmpegPath);
+        if (!File.Exists(tools.FfprobePath))
+            missing.Add(tools.FfprobePath);
+        if (missing.Count > 0)
+            throw new VoiceMergeException(
+                "The bundled FFmpeg tools are missing: " + string.Join(", ", missing)
+                + ". Reinstall the application folder with its runtime/ffmpeg pair.");
+    }
+
+    private void Run(
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        string failureSentence,
+        CancellationToken cancellation)
+    {
+        ToolRunResult result = run is not null
+            ? run(tools.FfmpegPath, arguments, workingDirectory, MergeDeadline, cancellation)
+            : RunTool(arguments, workingDirectory, cancellation);
+        if (result.ExitCode != 0)
+            throw new VoiceMergeException(ToolErrorText.Append(failureSentence, result.StandardError));
+    }
+
+    private ToolRunResult RunTool(
+        IReadOnlyList<string> arguments, string workingDirectory, CancellationToken cancellation)
+    {
+        using var process = new ToolProcess();
+        return process.Run(tools.FfmpegPath, arguments, workingDirectory, MergeDeadline, cancellation);
+    }
+
+    private static void TryDelete(string folder)
+    {
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // A failed merge already reports its own failure; the leftover temp folder is noise.
+        }
     }
 }

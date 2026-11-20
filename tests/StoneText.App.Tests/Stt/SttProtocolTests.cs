@@ -34,8 +34,8 @@ public sealed class SttProtocolTests
             @event = "done",
             words = new[]
             {
-                new { text = "Hello,", start = 0.0, end = 0.42 },
-                new { text = "world.", start = 0.42, end = 0.9 },
+                new { text = "Hello,", start = 0.0, end = 0.42, speaker = "SPEAKER_00" },
+                new { text = "world.", start = 0.42, end = 0.9, speaker = "SPEAKER_00" },
             },
         });
 
@@ -47,9 +47,29 @@ public sealed class SttProtocolTests
         Assert.Equal("Hello,", words[0].Text);
         Assert.Equal(0.0, words[0].Start);
         Assert.Equal(0.42, words[0].End);
+        Assert.Equal("SPEAKER_00", words[0].Speaker);
         Assert.Equal("world.", words[1].Text);
         Assert.Equal(0.42, words[1].Start);
         Assert.Equal(0.9, words[1].End);
+        Assert.Equal("SPEAKER_00", words[1].Speaker);
+    }
+
+    [Fact]
+    public void Transcribe_request_carries_the_batch_size()
+    {
+        string line = SttProtocol.TranscribeRequest("corr-6", @"C:\audio\chapter.wav", batchSize: 6);
+
+        using JsonDocument document = JsonDocument.Parse(line);
+        Assert.Equal(6, document.RootElement.GetProperty("batch_size").GetInt32());
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(9)]
+    public void Transcribe_request_refuses_a_batch_size_outside_the_worker_range(int batchSize)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => SttProtocol.TranscribeRequest("corr-7", @"C:\audio\chapter.wav", batchSize));
     }
 
     [Fact]

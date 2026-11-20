@@ -511,7 +511,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(8, imported.Applied);
-        Assert.Equal(15, imported.Kept);
+        Assert.Equal(20, imported.Kept);
         Assert.Equal(3, imported.Ignored);
         Assert.Equal(9, imported.Config.EdgeConcurrency);
         Assert.Equal(4, imported.Config.PhononCpuThreads);
@@ -556,7 +556,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(13, imported.Applied);
-        Assert.Equal(10, imported.Kept);
+        Assert.Equal(15, imported.Kept);
         Assert.Equal(2, imported.Ignored);
         Assert.Equal(current.DataRoot, imported.Config.DataRoot);
         Assert.Equal(150, imported.Config.SentenceGapMs);
@@ -602,13 +602,15 @@ public sealed partial class ConfigStoreTests
         string? log = """{ "level": "error" }""",
         string? voices = null,
         string? remembered = null,
-        string? llm = null)
+        string? llm = null,
+        string? stt = null)
     {
         string directory = WorkPaths.NewCaseDirectory("config-store");
         string logSuffix = log is null ? "" : $",\n  \"log\": {log}";
         string voicesSuffix = voices is null ? "" : $",\n  \"voices\": {voices}";
         string rememberedSuffix = remembered is null ? "" : $",\n  \"remembered_voices\": {remembered}";
         string llmSuffix = llm is null ? "" : $",\n  \"llm\": {llm}";
+        string sttSuffix = stt is null ? "" : $",\n  \"stt\": {stt}";
         File.WriteAllText(
             Path.Combine(directory, "config.json"),
             $$"""
@@ -618,7 +620,7 @@ public sealed partial class ConfigStoreTests
               "edge": {{edge}},
               "phonon": {{phonon}},
               "omnivoice": {{omniVoice}},
-              "export": {{export}}{{logSuffix}}{{voicesSuffix}}{{rememberedSuffix}}{{llmSuffix}}
+              "export": {{export}}{{logSuffix}}{{voicesSuffix}}{{rememberedSuffix}}{{llmSuffix}}{{sttSuffix}}
             }
             """);
         return directory;
