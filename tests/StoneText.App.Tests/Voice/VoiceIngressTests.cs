@@ -135,6 +135,41 @@ public sealed class VoiceIngressTests
         Assert.Null(workflow.ReadSnapshot().Import);
     }
 
+    [Fact]
+    public async Task A_second_drop_with_the_same_speaker_labels_replaces_the_rows()
+    {
+        string directory = WorkPaths.NewCaseDirectory("voice-ingress-redrop-source");
+        int calls = 0;
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("voice-ingress-redrop")));
+        var model = new MainWindowViewModel(
+            workflow,
+            TtsProviderRegistry.Empty,
+            MarshalInline,
+            TestSettings.For(workflow.DataRoot),
+            new ScriptedPreviewPlayer(),
+            TestSettings.Document(workflow.DataRoot),
+            transcribe: (_, _) =>
+            {
+                calls++;
+                string text = calls == 1 ? "first run here." : "second run here.";
+                return Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(
+                    [new(text, 0.0, 6.0, "S")]);
+            },
+            packing: new VoicePackingSettings(MinClipsPerSpeaker: 1));
+        model.ShowVoiceCommand.Execute(null);
+
+        await model.DropAsync([Path.Combine(directory, "a.mp3")]);
+        await model.VoiceTranscription;
+        Assert.Contains(model.Voice.ClipRows, row => row.Transcript.Contains("first run here.", StringComparison.Ordinal));
+
+        await model.DropAsync([Path.Combine(directory, "b.mp3")]);
+        await model.VoiceTranscription;
+
+        Assert.Equal(2, calls);
+        Assert.NotEmpty(model.Voice.ClipRows);
+        Assert.All(model.Voice.ClipRows, row => Assert.Contains("second run here.", row.Transcript, StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("clip.mp4")]
     [InlineData("movie.mkv")]
