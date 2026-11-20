@@ -80,6 +80,7 @@ function Install-WorkerBuildPython {
         -StdoutFile (Join-Path $Paths.Temp 'seed-setuptools.out') -StderrFile (Join-Path $Paths.Temp 'seed-setuptools.err')
     if ($seed.ExitCode -ne 0) { throw "build setuptools seed failed (exit $($seed.ExitCode)): $($seed.StdErr)" }
     Get-Content (Join-Path $Paths.Temp 'seed-setuptools.out') -Tail 1 | Write-Host
+}
 
 <#
 .SYNOPSIS
