@@ -76,7 +76,11 @@ public sealed class VoicePackageEdgeSaveTests
     private static VoicePackageRequest Request(string area, double durationSeconds) =>
         new(
             Path.Combine(area, "chapter.wav"),
-            [new VoicePackageClip(0, 0, durationSeconds, "the only clip.", true)],
+            [
+                new VoicePackageClip(
+                    0, 0, durationSeconds, "the only clip.", true,
+                    [new VoicePiece("001", 0, durationSeconds, "the only clip.")]),
+            ],
             "Edge Voice",
             VoiceGender.Female,
             VoiceAccent.Us,

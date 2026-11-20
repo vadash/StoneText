@@ -99,24 +99,24 @@ public sealed class VoicePackageWriterTests
         new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run).Save(request, CancellationToken.None);
 
         List<VoicePackageClip> ordered = request.KeptClips.OrderBy(clip => clip.Index).ToList();
+        List<RecordedCall> assemblies = fixture.Runner.Assemblies;
         List<RecordedCall> measures = fixture.Runner.Measures;
+        Assert.Equal(1 + ordered.Count, assemblies.Count);
         Assert.Equal(1 + ordered.Count, measures.Count);
-        Assert.Equal(
-            [ordered[0].Start.ToString(System.Globalization.CultureInfo.InvariantCulture)],
-            FlagValues(measures[0].Arguments, "-ss"));
-        Assert.Equal(
-            [ordered[0].Duration.ToString(System.Globalization.CultureInfo.InvariantCulture)],
-            FlagValues(measures[0].Arguments, "-t"));
-        for (int index = 0; index < ordered.Count; index++)
+        Assert.Equal(ordered.Count, fixture.Runner.Encodes.Count);
+        Assert.True(fixture.Runner.Calls.IndexOf(assemblies[0]) < fixture.Runner.Calls.IndexOf(measures[0]));
+        Assert.True(fixture.Runner.Calls.IndexOf(measures[0]) < fixture.Runner.Calls.IndexOf(assemblies[1]));
+        foreach (RecordedCall call in measures.Concat(fixture.Runner.Encodes))
         {
-            Assert.Equal(
-                [ordered[index].Start.ToString(System.Globalization.CultureInfo.InvariantCulture)],
-                FlagValues(measures[index + 1].Arguments, "-ss"));
-            Assert.Equal(
-                [ordered[index].Duration.ToString(System.Globalization.CultureInfo.InvariantCulture)],
-                FlagValues(measures[index + 1].Arguments, "-t"));
+            Assert.Empty(FlagValues(call.Arguments, "-ss"));
+            Assert.Empty(FlagValues(call.Arguments, "-t"));
         }
-        Assert.Equal(3, fixture.Runner.Encodes.Count);
+        Assert.Equal(
+            ["assembly-golden.wav"],
+            [.. assemblies
+                .Select(call => Path.GetFileName(call.Arguments[^1]))
+                .Where(name => name.StartsWith("assembly-", StringComparison.Ordinal))
+                .Take(1)]);
         foreach (RecordedCall encode in fixture.Runner.Encodes)
         {
             string graph = FlagValues(encode.Arguments, "-af").Single();
@@ -131,13 +131,94 @@ public sealed class VoicePackageWriterTests
         }
         foreach (VoicePackageClip clip in ordered)
         {
-            string start = clip.Start.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            RecordedCall measure = fixture.Runner.Measures.First(call =>
-                FlagValues(call.Arguments, "-ss").SequenceEqual([start]));
+            string assembled = Path.Combine(area, "golden-match", $"assembly-{clip.Index:D6}.wav");
+            RecordedCall measure = measures.Single(call =>
+                FlagValues(call.Arguments, "-i").SequenceEqual([assembled]));
             RecordedCall encode = fixture.Runner.Encodes.Single(call =>
-                FlagValues(call.Arguments, "-ss").SequenceEqual([start]));
+                FlagValues(call.Arguments, "-i").SequenceEqual([assembled]));
+            Assert.Equal(2 * clip.Pieces!.Count - 1, CountOf(
+                ArgumentAfter(
+                    fixture.Runner.Assemblies.Single(call =>
+                        string.Equals(call.Arguments[^1], assembled, StringComparison.Ordinal)).Arguments,
+                    "-filter_complex"),
+                "atrim=start="));
             Assert.True(fixture.Runner.Calls.IndexOf(measure) < fixture.Runner.Calls.IndexOf(encode));
         }
+    }
+
+    [Fact]
+    public void Assembly_cuts_every_piece_span_and_joins_with_exactly_300ms_of_silence()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-assembly");
+        Fixture fixture = Fixture.Create(area);
+        var clip = new VoicePackageClip(
+            0,
+            1.0,
+            5.1,
+            "one, two, three.",
+            true,
+            [
+                new VoicePiece("001", 1.0, 2.0, "one,"),
+                new VoicePiece("001", 2.5, 3.5, "two,"),
+                new VoicePiece("001", 4.0, 5.0, "three."),
+            ]);
+        VoicePackageRequest request = fixture.Request("Assembly Voice", "") with
+        {
+            KeptClips = [clip],
+        };
+
+        VoicePackageSaveResult result = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+            .Save(request, CancellationToken.None);
+
+        RecordedCall encode = fixture.Runner.Encodes.Single();
+        string assembled = ArgumentAfter(encode.Arguments, "-i");
+        Assert.Equal("assembly-000000.wav", Path.GetFileName(assembled));
+        RecordedCall assembly = fixture.Runner.Calls.Single(call =>
+            call.Arguments.Contains("-filter_complex")
+            && string.Equals(call.Arguments[^1], assembled, StringComparison.Ordinal));
+        string graph = ArgumentAfter(assembly.Arguments, "-filter_complex");
+
+        Assert.Contains("atrim=start=1:end=2", graph);
+        Assert.Contains("atrim=start=2.5:end=3.5", graph);
+        Assert.Contains("atrim=start=4:end=5", graph);
+        Assert.Equal(2, CountOf(graph, "anullsrc"));
+        Assert.Equal(2, CountOf(graph, "atrim=start=0:end=0.3"));
+        Assert.Contains("detection=peak", graph);
+        Assert.Contains("-40dB", graph);
+        Assert.Contains("concat=n=5:v=0:a=1", graph);
+        string chain = graph[graph.LastIndexOf(';')..];
+        int first = chain.IndexOf("[p0]", StringComparison.Ordinal);
+        int firstJoin = chain.IndexOf("[j0]", StringComparison.Ordinal);
+        int second = chain.IndexOf("[p1]", StringComparison.Ordinal);
+        int secondJoin = chain.IndexOf("[j1]", StringComparison.Ordinal);
+        int third = chain.IndexOf("[p2]", StringComparison.Ordinal);
+        Assert.True(first < firstJoin && firstJoin < second && second < secondJoin && secondJoin < third);
+        Assert.Equal(["[out]"], FlagValues(assembly.Arguments, "-map"));
+        Assert.Equal(
+            [assembled],
+            FlagValues(
+                fixture.Runner.Calls.Single(call =>
+                    call.Arguments.Any(argument => argument.Contains("loudnorm=print_format=json", StringComparison.Ordinal))
+                    && FlagValues(call.Arguments, "-i").SequenceEqual([assembled])).Arguments,
+                "-i"));
+        Assert.Empty(Directory.GetFiles(result.PackageDirectory, "assembly-*.wav"));
+    }
+
+    [Fact]
+    public void A_clip_without_pieces_is_refused_before_any_child_runs()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-no-pieces");
+        Fixture fixture = Fixture.Create(area);
+        VoicePackageRequest request = fixture.Request("No Pieces", "") with
+        {
+            KeptClips = [new VoicePackageClip(0, 0, 6.0, "a lonely clip.", true)],
+        };
+
+        VoicePackageSaveException failure = Assert.Throws<VoicePackageSaveException>(() =>
+            new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run).Save(request, CancellationToken.None));
+
+        Assert.Contains("pieces", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(fixture.Runner.Calls);
     }
 
     [Fact]
@@ -404,6 +485,20 @@ public sealed class VoicePackageWriterTests
         return values;
     }
 
+    private static string ArgumentAfter(IReadOnlyList<string> arguments, string flag) =>
+        FlagValues(arguments, flag).Single();
+
+    private static int CountOf(string text, string part)
+    {
+        int count = 0;
+        for (int index = text.IndexOf(part, StringComparison.Ordinal); index >= 0;
+             index = text.IndexOf(part, index + part.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+        return count;
+    }
+
     private static IEnumerable<string> FilterNames(string graph)
     {
         foreach (string link in graph.Split(','))
@@ -429,7 +524,10 @@ public sealed class VoicePackageWriterTests
             Calls.Where(call => call.Arguments.Any(argument => argument.Contains("loudnorm=print_format=json", StringComparison.Ordinal))).ToList();
 
         public List<RecordedCall> Encodes =>
-            Calls.Where(call => call.Arguments.Contains("pcm_s16le")).ToList();
+            Calls.Where(call => call.Arguments.Contains("-af") && call.Arguments.Contains("pcm_s16le")).ToList();
+
+        public List<RecordedCall> Assemblies =>
+            Calls.Where(call => call.Arguments.Contains("-filter_complex")).ToList();
 
         public ToolRunResult Run(
             string executable,
@@ -483,9 +581,21 @@ public sealed class VoicePackageWriterTests
 
         public static List<VoicePackageClip> Clips() =>
         [
-            new VoicePackageClip(0, 0, 6.0, "hello world, this is the golden clip.", true),
-            new VoicePackageClip(1, 6.0, 6.2, "the second clip carries on here.", false),
-            new VoicePackageClip(2, 12.2, 5.5, "the third clip ends the set.", false),
+            new VoicePackageClip(
+                0, 0, 5.3, "hello world, this is the golden clip.", true,
+                [
+                    new VoicePiece("001", 0.0, 2.5, "hello world,"),
+                    new VoicePiece("001", 2.8, 5.3, "this is the golden clip."),
+                ]),
+            new VoicePackageClip(
+                1, 6.0, 5.7, "the second clip carries on here.", false,
+                [
+                    new VoicePiece("001", 6.0, 8.7, "the second clip"),
+                    new VoicePiece("001", 9.2, 11.9, "carries on here."),
+                ]),
+            new VoicePackageClip(
+                2, 12.2, 5.5, "the third clip ends the set.", false,
+                [new VoicePiece("001", 12.2, 17.7, "the third clip ends the set.")]),
         ];
 
         public VoicePackageRequest Request(string name, string note) =>

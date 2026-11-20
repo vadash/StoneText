@@ -81,6 +81,8 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         _save = save;
         _merge = merge;
         _packing = packing ?? new VoicePackingSettings();
+        _player.PlaybackFinished += ClearPlayingRow;
+        _player.OpenFailed += OnPreviewFailed;
         ToggleVoiceKeepCommand = new RelayCommand(
             parameter => ToggleKeep(RowIndex(parameter)),
             _ => _clipRows.Count > 0);
@@ -233,7 +235,7 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     /// <summary>Moves the group's golden star to the row and keeps it.</summary>
     public ICommand SetVoiceGoldenCommand { get; }
 
-    /// <summary>Plays the row's audio from the held source; slice C owns multi-piece assembly.</summary>
+    /// <summary>Plays the row's pieces in order with their 300 ms joins; failures land on the Voice line.</summary>
     public ICommand PlayVoiceClipCommand { get; }
 
     /// <summary>Commits the row's transcript verbatim; it never re-runs transcription.</summary>
@@ -446,10 +448,11 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         VoiceClipRow row = _review.Rows[index];
         try
         {
-            // Slice B plays the first piece's window; slice C replaces this with the assembled
-            // piece-list playback the clip's duration describes.
-            VoicePiece first = row.Clip.Pieces[0];
-            _player.Open(VoiceSourcePath, first.Start, first.Duration);
+            IReadOnlyList<VoicePiece> pieces = row.Clip.Pieces;
+            var spans = new PreviewSpan[pieces.Count];
+            for (int piece = 0; piece < pieces.Count; piece++)
+                spans[piece] = new PreviewSpan(pieces[piece].Start, pieces[piece].Duration);
+            _player.Open(VoiceSourcePath, spans);
             _player.Play();
             if (_playingRow is not null)
                 _playingRow.IsPlaying = false;
@@ -458,8 +461,30 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         }
         catch (Exception failure)
         {
-            Fail($"Voice preview failed: {failure.Message}");
+            ClearPlayingRow();
+            Refuse($"Voice preview failed: {failure.Message}");
         }
+    }
+
+    private void ClearPlayingRow()
+    {
+        if (_playingRow is null)
+            return;
+        _playingRow.IsPlaying = false;
+        _playingRow = null;
+    }
+
+    /// <summary>
+    /// A preview failure is the Voice line's, but only while this screen's row is the one the
+    /// player holds; a casting preview reuses the same player and reports through its own path.
+    /// The pool stays because a failed audition never destroys review work.
+    /// </summary>
+    private void OnPreviewFailed(string message)
+    {
+        if (_playingRow is null)
+            return;
+        ClearPlayingRow();
+        Refuse($"Voice preview failed: {message}");
     }
 
     private void PublishGroups()

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using StoneText.App.ViewModels;
 
 namespace StoneText.App.Audio;
@@ -5,11 +6,12 @@ namespace StoneText.App.Audio;
 /// <summary>
 /// The production preview player: it decodes the preview through <see cref="IPreviewAudioDecoder"/>
 /// and hands the PCM buffer to one <see cref="IWaveOutDevice"/>. A clip open plays only its audio
-/// window, sliced from the decoded buffer by byte offset. The decode and the playback both run on
-/// a background task, so opening and starting a preview leave the caller's thread at once; only
-/// <see cref="Close"/> waits, and it waits for a bounded time. The player holds no file handle,
-/// because the decoder's child releases the file when it exits and the buffer lives in memory;
-/// that is why the caller can delete the file after <see cref="Close"/> returns.
+/// spans, sliced from the decoded buffer by byte offset and joined with 300 ms of silence. The
+/// decode and the playback both run on a background task, so opening and starting a preview leave
+/// the caller's thread at once; only <see cref="Close"/> waits, and it waits for a bounded time.
+/// The player holds no file handle, because the decoder's child releases the file when it exits
+/// and the buffer lives in memory; that is why the caller can delete the file after
+/// <see cref="Close"/> returns.
 /// </summary>
 /// <remarks>
 /// The two factories run on the first <see cref="Open"/> instead of in the constructor, so a
@@ -25,6 +27,12 @@ internal sealed class WaveOutPreviewPlayer(
     /// returns before the driver has played the final samples.
     /// </summary>
     private static readonly TimeSpan TrailingMargin = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The silence between two assembled spans, matching the save's clip join.</summary>
+    private const double JoinSeconds = 0.3;
+
+    /// <summary>An absolute 16-bit sample at or below this value is quiet: -40 dBFS peak.</summary>
+    private const int QuietSample = 327;
 
     /// <summary>
     /// A close waits at most this long for the background work. A cancellation kills the child and
@@ -64,15 +72,27 @@ internal sealed class WaveOutPreviewPlayer(
     /// </summary>
     public event Action<string, string>? DecodeFailed;
 
+    /// <summary>Raised on a background thread when the requested playback reaches its end.</summary>
+    public event Action? PlaybackFinished;
+
     /// <summary>
     /// Replaces the current preview. It tears the previous play down exactly like
     /// <see cref="Close"/>, then starts the decode of <paramref name="path"/> in the background.
     /// It never blocks and never throws; a decode failure arrives through
     /// <see cref="DecodeFailed"/> and every other failure through <see cref="OpenFailed"/>.
     /// </summary>
-    public void Open(string path) => Open(path, 0, 0);
+    public void Open(string path) => OpenCore(path, null);
 
-    public void Open(string path, double startSeconds, double durationSeconds)
+    public void Open(string path, double startSeconds, double durationSeconds) =>
+        OpenCore(path, [new PreviewSpan(startSeconds, durationSeconds)]);
+
+    public void Open(string path, IReadOnlyList<PreviewSpan> spans)
+    {
+        ArgumentNullException.ThrowIfNull(spans);
+        OpenCore(path, spans.Count == 0 ? null : spans.ToArray());
+    }
+
+    private void OpenCore(string path, PreviewSpan[]? spans)
     {
         try
         {
@@ -85,7 +105,7 @@ internal sealed class WaveOutPreviewPlayer(
                 cancellation = new CancellationTokenSource();
                 _cancellation = cancellation;
                 _playRequested.Reset();
-                _work = Task.Run(() => Run(generation, path, SliceWindow(startSeconds, durationSeconds), cancellation.Token));
+                _work = Task.Run(() => Run(generation, path, Normalize(spans), cancellation.Token));
             }
         }
         catch (Exception failure)
@@ -94,29 +114,12 @@ internal sealed class WaveOutPreviewPlayer(
         }
     }
 
-    private static (long Offset, long Length)? SliceWindow(double startSeconds, double durationSeconds)
-    {
-        if (startSeconds <= 0 && durationSeconds <= 0)
-            return null;
-        int frameBytes = DecodedPreviewAudio.Channels * (DecodedPreviewAudio.BitsPerSample / 8);
-        long offset = (long)(Math.Max(0, startSeconds) * DecodedPreviewAudio.BytesPerSecond);
-        offset -= offset % frameBytes;
-        if (durationSeconds <= 0)
-            return (offset, -1);
-        long length = (long)(durationSeconds * DecodedPreviewAudio.BytesPerSecond);
-        length -= length % frameBytes;
-        return length <= 0 ? (offset, -1) : (offset, length);
-    }
-
-    private static byte[] SliceBuffer(byte[] pcm, (long Offset, long Length)? window)
-    {
-        if (window is not { } slice)
-            return pcm;
-        if (slice.Offset >= pcm.Length)
-            return [];
-        long length = slice.Length < 0 ? pcm.Length - slice.Offset : Math.Min(slice.Length, pcm.Length - slice.Offset);
-        return pcm.AsSpan((int)slice.Offset, (int)length).ToArray();
-    }
+    /// <summary>
+    /// A single zero window is the whole source, the way the casting preview opens it. A list of
+    /// real spans keeps its order.
+    /// </summary>
+    private static PreviewSpan[]? Normalize(PreviewSpan[]? spans) =>
+        spans is { Length: 1 } && spans[0].Start <= 0 && spans[0].Duration <= 0 ? null : spans;
 
     /// <summary>
     /// Records that the decoded buffer must play. A request that arrives before the decode
@@ -177,12 +180,12 @@ internal sealed class WaveOutPreviewPlayer(
         }
     }
 
-    private void Run(int generation, string path, (long Offset, long Length)? window, CancellationToken cancellation)
+    private void Run(int generation, string path, PreviewSpan[]? spans, CancellationToken cancellation)
     {
         try
         {
             DecodedPreviewAudio decoded = decoderFactory().Decode(path, cancellation);
-            var audio = new DecodedPreviewAudio(SliceBuffer(decoded.Pcm, window));
+            var audio = new DecodedPreviewAudio(BuildBuffer(decoded.Pcm, spans));
             cancellation.ThrowIfCancellationRequested();
             if (!IsCurrent(generation))
                 return;
@@ -190,6 +193,8 @@ internal sealed class WaveOutPreviewPlayer(
             if (!IsCurrent(generation))
                 return;
             PlayBuffer(generation, audio, cancellation);
+            if (IsCurrent(generation))
+                PlaybackFinished?.Invoke();
         }
         catch (OperationCanceledException)
         {
@@ -208,6 +213,55 @@ internal sealed class WaveOutPreviewPlayer(
         {
             CloseDevice(generation);
         }
+    }
+
+    /// <summary>
+    /// The span list becomes one buffer in timeline order. Joins are exactly 300 ms of zero
+    /// samples, and each span loses its quiet edges at the -40 dBFS peak threshold, so the
+    /// audition carries the same 300 ms gap the save writes instead of stacking on top of the
+    /// span's own near-silence. An all-quiet span stays as cut, which matches the save's edge
+    /// step skipping an unprocessable clip.
+    /// </summary>
+    private static byte[] BuildBuffer(byte[] pcm, PreviewSpan[]? spans)
+    {
+        if (spans is null)
+            return pcm;
+        const int frameBytes = DecodedPreviewAudio.Channels * (DecodedPreviewAudio.BitsPerSample / 8);
+        int joinBytes = (int)Math.Round(DecodedPreviewAudio.SampleRateHz * JoinSeconds) * frameBytes;
+        using var joined = new MemoryStream();
+        for (int index = 0; index < spans.Length; index++)
+        {
+            if (index > 0)
+                joined.Write(new byte[joinBytes]);
+            joined.Write(SpanBuffer(pcm, spans[index]));
+        }
+        return joined.ToArray();
+    }
+
+    private static byte[] SpanBuffer(byte[] pcm, PreviewSpan span)
+    {
+        const int frameBytes = DecodedPreviewAudio.Channels * (DecodedPreviewAudio.BitsPerSample / 8);
+        long offset = (long)(Math.Max(0, span.Start) * DecodedPreviewAudio.BytesPerSecond);
+        offset -= offset % frameBytes;
+        if (offset >= pcm.Length)
+            return [];
+        long length = span.Duration <= 0
+            ? pcm.Length - offset
+            : (long)(span.Duration * DecodedPreviewAudio.BytesPerSecond);
+        length -= length % frameBytes;
+        length = Math.Min(Math.Max(length, 0), pcm.Length - offset);
+        int start = (int)offset;
+        int count = (int)length;
+        int lead = 0;
+        while (lead < count && Math.Abs(BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(start + lead, 2))) <= QuietSample)
+            lead += frameBytes;
+        if (lead >= count)
+            return pcm.AsSpan(start, count).ToArray();
+        int trail = 0;
+        while (trail < count - lead
+            && Math.Abs(BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(start + count - frameBytes - trail, 2))) <= QuietSample)
+            trail += frameBytes;
+        return pcm.AsSpan(start + lead, count - lead - trail).ToArray();
     }
 
     private void WaitForPlayRequest(CancellationToken cancellation)

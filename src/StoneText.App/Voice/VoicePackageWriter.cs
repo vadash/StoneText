@@ -10,15 +10,17 @@ using StoneText.App.Conversion;
 namespace StoneText.App.Voice;
 
 /// <summary>
-/// Writes one custom voice package: the kept pool clips matched to the golden clip's loudness
-/// plus the descriptive metadata. Loudness is gain-only: one scan of the golden clip freezes
-/// the target, and each kept clip gets an in-graph two-pass loudnorm to those values with the
-/// vocal-band cleanup and the mono 24 kHz resample. No EQ match, de-reverb, denoise, or wrapper
-/// package runs; the only filters on any graph are loudnorm, highpass, lowpass, aresample,
-/// aformat, and ebur128. The runner is the production process boundary: production binds the
-/// bundled ToolProcess habit, tests bind a recorder, and tools resolve through the bundled pair.
-/// After each clip encodes, the file is rewritten in place so both edges hold the fixed silence,
-/// and the recorded duration is read back from that file.
+/// Writes one custom voice package: each kept clip assembled from its piece spans, matched to the
+/// golden clip's loudness, plus the descriptive metadata. Assembly cuts every piece from the
+/// merged source with bundled FFmpeg, trims the cut edges' quiet at -40 dBFS, and joins the pieces
+/// in timeline order with exactly 300 ms of digital silence per join, so a seam never stacks the
+/// join on top of the piece's own near-silence. Loudness is gain-only: one scan of the assembled
+/// golden clip freezes the target, and each assembled clip gets an in-graph two-pass loudnorm to
+/// those values with the vocal-band cleanup and the mono 24 kHz resample. No EQ match, de-reverb,
+/// denoise, or wrapper package runs. The runner is the production process boundary: production
+/// binds the bundled ToolProcess habit, tests bind a recorder, and tools resolve through the
+/// bundled pair. After each clip encodes, the file is rewritten in place so both edges hold the
+/// fixed silence, and the recorded duration is read back from that file.
 /// </summary>
 internal sealed class BundledVoicePackageWriter(
     FfmpegTools tools,
@@ -43,6 +45,12 @@ internal sealed class BundledVoicePackageWriter(
             throw new VoicePackageSaveException("Keep at least one clip before saving.");
         if (string.IsNullOrWhiteSpace(request.Name))
             throw new VoicePackageSaveException("Name the voice before saving.");
+        foreach (VoicePackageClip clip in request.KeptClips)
+        {
+            if (clip.Pieces is not { Count: > 0 })
+                throw new VoicePackageSaveException(
+                    $"The clip at {clip.Start:0.0} s has no pieces to assemble; review the source again.");
+        }
         EnsureToolsReadable();
 
         string slug = string.IsNullOrWhiteSpace(request.PackageId) ? ToSlug(request.Name) : ToSlug(request.PackageId);
@@ -50,7 +58,9 @@ internal sealed class BundledVoicePackageWriter(
         try
         {
             Directory.CreateDirectory(packageDirectory);
-            LoudnessTarget? target = MeasureGolden(golden, request, cancellation);
+            foreach (string stale in Directory.EnumerateFiles(packageDirectory, "assembly-*.wav"))
+                File.Delete(stale);
+            LoudnessTarget? target = MeasureGolden(golden, request, packageDirectory, cancellation);
             List<VoicePackageClip> ordered = request.KeptClips.OrderBy(clip => clip.Index).ToList();
             var clipFiles = new List<string>(ordered.Count);
             var metadataClips = new List<VoicePackageClipMetadata>(ordered.Count);
@@ -58,8 +68,18 @@ internal sealed class BundledVoicePackageWriter(
             {
                 string fileName = $"clip-{clip.Index:D6}.wav";
                 string destination = Path.Combine(packageDirectory, fileName);
-                LoudnessMeasurement? measured = MeasureClip(clip, request, cancellation);
-                EncodeKeptClip(clip, target, measured, request, destination, cancellation);
+                string assembled = Path.Combine(packageDirectory, $"assembly-{clip.Index:D6}.wav");
+                LoudnessMeasurement? measured;
+                try
+                {
+                    AssembleClip(clip, request, assembled, cancellation);
+                    measured = MeasureClip(assembled, clip, request, cancellation);
+                    EncodeKeptClip(clip, assembled, target, measured, destination, cancellation);
+                }
+                finally
+                {
+                    TryDelete(assembled);
+                }
                 double duration = NormalizeClipEdges(destination, clip.Duration);
                 File.WriteAllText(Path.Combine(packageDirectory, $"clip-{clip.Index:D6}.txt"), clip.Transcript);
                 clipFiles.Add(destination);
@@ -144,9 +164,23 @@ internal sealed class BundledVoicePackageWriter(
         }
     }
 
-    private LoudnessTarget? MeasureGolden(VoicePackageClip golden, VoicePackageRequest request, CancellationToken cancellation)
+    private LoudnessTarget? MeasureGolden(
+        VoicePackageClip golden,
+        VoicePackageRequest request,
+        string packageDirectory,
+        CancellationToken cancellation)
     {
-        LoudnessMeasurement? measured = MeasureClip(golden, request, cancellation);
+        string assembled = Path.Combine(packageDirectory, "assembly-golden.wav");
+        LoudnessMeasurement? measured;
+        try
+        {
+            AssembleClip(golden, request, assembled, cancellation);
+            measured = MeasureClip(assembled, golden, request, cancellation);
+        }
+        finally
+        {
+            TryDelete(assembled);
+        }
         return measured is null
             ? null
             : new LoudnessTarget(
@@ -164,8 +198,88 @@ internal sealed class BundledVoicePackageWriter(
         Math.Clamp(double.Parse(value, CultureInfo.InvariantCulture), minimum, maximum)
             .ToString("0.00", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// Cuts each piece span from the merged source, trims quiet at the cut edges at the -40 dBFS
+    /// peak threshold, and joins the pieces in the list's timeline order with exactly 300 ms of
+    /// digital silence. Trimming before the timestamp reset keeps the join from landing on top of
+    /// near-silence the span already carried, so the seam is always 300 ms. The assembled file is
+    /// mono 24 kHz 16-bit PCM, the shape the loudness scan and the encoder read.
+    /// </summary>
+    private void AssembleClip(
+        VoicePackageClip clip,
+        VoicePackageRequest request,
+        string destination,
+        CancellationToken cancellation)
+    {
+        IReadOnlyList<VoicePiece> pieces = clip.Pieces!;
+        var graph = new StringBuilder();
+        for (int index = 0; index < pieces.Count; index++)
+        {
+            VoicePiece piece = pieces[index];
+            double start = Math.Max(0, piece.Start);
+            double end = Math.Max(start, piece.End);
+            graph.Append($"[0:a]atrim=start={FormatSeconds(start)}:end={FormatSeconds(end)},")
+                .Append("silenceremove=detection=peak:start_periods=1:start_threshold=-40dB,")
+                .Append("asetpts=PTS-STARTPTS,aformat=sample_fmts=s16:sample_rates=24000:channel_layouts=mono,")
+                // silenceremove's stop_periods truncates at the first silence period, which would
+                // drop every word after an interior pause; reversing trims only the trailing edge.
+                .Append("areverse,silenceremove=detection=peak:start_periods=1:start_threshold=-40dB,areverse")
+                .Append($"[p{index}];");
+        }
+        for (int join = 0; join + 1 < pieces.Count; join++)
+        {
+            graph.Append("anullsrc=r=24000:cl=mono,atrim=start=0:end=0.3,asetpts=PTS-STARTPTS,")
+                .Append("aformat=sample_fmts=s16:sample_rates=24000:channel_layouts=mono")
+                .Append($"[j{join}];");
+        }
+        var labels = new StringBuilder();
+        for (int index = 0; index < pieces.Count; index++)
+        {
+            if (index > 0)
+                labels.Append($"[j{index - 1}]");
+            labels.Append($"[p{index}]");
+        }
+        graph.Append(labels).Append($"concat=n={2 * pieces.Count - 1}:v=0:a=1[out]");
+        List<string> arguments =
+        [
+            "-hide_banner",
+            "-nostdin",
+            "-v", "error",
+            "-i", Path.GetFullPath(request.SourcePath),
+            "-filter_complex", graph.ToString(),
+            "-map", "[out]",
+            "-ac", "1",
+            "-ar", "24000",
+            "-c:a", "pcm_s16le",
+            "-y",
+            destination,
+        ];
+        ToolRunResult result = Run(
+            tools.FfmpegPath, arguments, Path.GetDirectoryName(destination)!, MeasureDeadline, cancellation);
+        if (result.ExitCode != 0)
+        {
+            throw new VoicePackageSaveException(
+                ToolErrorText.Append($"The clip at {clip.Start:0.0} s could not be assembled", result.StandardError));
+        }
+    }
+
+    private static string FormatSeconds(double seconds) =>
+        seconds.ToString("0.######", CultureInfo.InvariantCulture);
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning("The assembled clip {File} could not be deleted: {Reason}", Path.GetFileName(path), failure.Message);
+        }
+    }
+
     private LoudnessMeasurement? MeasureClip(
-        VoicePackageClip clip, VoicePackageRequest request, CancellationToken cancellation)
+        string assembled, VoicePackageClip clip, VoicePackageRequest request, CancellationToken cancellation)
     {
         List<string> arguments =
         [
@@ -174,9 +288,7 @@ internal sealed class BundledVoicePackageWriter(
             "-nostats",
             // loudnorm writes its JSON summary at INFO, so -v error would capture an empty scan.
             "-v", "info",
-            "-ss", clip.Start.ToString(CultureInfo.InvariantCulture),
-            "-t", clip.Duration.ToString(CultureInfo.InvariantCulture),
-            "-i", Path.GetFullPath(request.SourcePath),
+            "-i", assembled,
             "-af", "ebur128=peak=true:framelog=quiet,loudnorm=print_format=json",
             "-f", "null",
             "-",
@@ -241,9 +353,9 @@ internal sealed class BundledVoicePackageWriter(
 
     private void EncodeKeptClip(
         VoicePackageClip clip,
+        string assembled,
         LoudnessTarget? target,
         LoudnessMeasurement? measured,
-        VoicePackageRequest request,
         string destination,
         CancellationToken cancellation)
     {
@@ -261,9 +373,7 @@ internal sealed class BundledVoicePackageWriter(
             "-hide_banner",
             "-nostdin",
             "-v", "error",
-            "-ss", clip.Start.ToString(CultureInfo.InvariantCulture),
-            "-t", clip.Duration.ToString(CultureInfo.InvariantCulture),
-            "-i", Path.GetFullPath(request.SourcePath),
+            "-i", assembled,
             "-af", graph,
             "-c:a", "pcm_s16le",
             "-ac", "1",

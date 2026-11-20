@@ -25,8 +25,18 @@ public sealed class VoicePackageWriterRealAudioTests
         var request = new VoicePackageRequest(
             source,
             [
-                new VoicePackageClip(0, 0, 6.0, "hello world, this is the golden clip.", true),
-                new VoicePackageClip(1, 6.0, 6.0, "the second clip carries on here.", false),
+                new VoicePackageClip(
+                    0, 0, 5.3, "hello world, this is the golden clip.", true,
+                    [
+                        new VoicePiece("001", 0.0, 2.5, "hello world,"),
+                        new VoicePiece("001", 3.0, 5.5, "this is the golden clip."),
+                    ]),
+                new VoicePackageClip(
+                    1, 6.0, 5.3, "the second clip carries on here.", false,
+                    [
+                        new VoicePiece("001", 6.0, 8.5, "the second clip"),
+                        new VoicePiece("001", 9.0, 11.5, "carries on here."),
+                    ]),
             ],
             "Real Measure",
             VoiceGender.Female,
@@ -52,9 +62,82 @@ public sealed class VoicePackageWriterRealAudioTests
             Assert.All(samples[..7200], sample => Assert.True(Math.Abs((int)sample) <= ClipEdgeSilence.Threshold));
             Assert.All(samples[^7200..], sample => Assert.True(Math.Abs((int)sample) <= ClipEdgeSilence.Threshold));
             double duration = entry.GetProperty("duration").GetDouble();
-            Assert.InRange(duration, 6.5, 6.7);
+            Assert.InRange(duration, 5.85, 5.95);
             Assert.Equal(Math.Round(samples.Length / 24000.0, 3), duration, 3);
         }
+    }
+
+    [Fact]
+    public void Save_joins_two_pieces_with_exactly_300ms_of_silence()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-real-join");
+        string source = Path.Combine(area, "chapter.wav");
+        const int rate = 24000;
+        var samples = new List<short>();
+        samples.AddRange(Tone(rate, seconds: 1.2));
+        samples.AddRange(new short[(int)(rate * 2.0)]);
+        samples.AddRange(Tone(rate, seconds: 1.2));
+        samples.AddRange(new short[(int)(rate * 0.5)]);
+        samples.AddRange(Tone(rate, seconds: 1.2));
+        samples.AddRange(new short[rate]);
+        WriteWav(source, [.. samples]);
+        var request = new VoicePackageRequest(
+            source,
+            [
+                new VoicePackageClip(
+                    0, 0, 5.0, "first tone, second tone.", true,
+                    [
+                        new VoicePiece("001", 0.0, 1.4, "first tone,"),
+                        new VoicePiece("001", 3.0, 6.1, "second tone."),
+                    ]),
+            ],
+            "Real Join",
+            VoiceGender.Female,
+            VoiceAccent.Us,
+            "",
+            "edge",
+            area);
+
+        VoicePackageSaveResult result = new BundledVoicePackageWriter(FfmpegFixture.Tools)
+            .Save(request, CancellationToken.None);
+
+        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllBytes(result.MetadataPath));
+        double duration = metadata.RootElement.GetProperty("clips").EnumerateArray()
+            .Single().GetProperty("duration").GetDouble();
+        // 2.9 s of speech with its interior pause, one 300 ms join, and the two 300 ms edges.
+        // Each piece span carries 200 ms of quiet at the join; trimming it before the insert keeps
+        // the seam at 300 ms instead of stacking the join on top of it.
+        Assert.InRange(duration, 4.9, 5.1);
+    }
+
+    private static IEnumerable<short> Tone(int rate, double seconds)
+    {
+        int count = (int)(rate * seconds);
+        for (int index = 0; index < count; index++)
+            yield return (short)(8000 * Math.Sin(2 * Math.PI * 220 * index / rate));
+    }
+
+    private static void WriteWav(string path, short[] samples)
+    {
+        int dataBytes = samples.Length * 2;
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write);
+        using var writer = new BinaryWriter(stream, System.Text.Encoding.ASCII, leaveOpen: true);
+        writer.Write("RIFF"u8);
+        writer.Write((uint)(36 + dataBytes));
+        writer.Write("WAVE"u8);
+        writer.Write("fmt "u8);
+        writer.Write(16u);
+        writer.Write((ushort)1);
+        writer.Write((ushort)1);
+        writer.Write((uint)24000);
+        writer.Write((uint)(24000 * 2));
+        writer.Write((ushort)2);
+        writer.Write((ushort)16);
+        writer.Write("data"u8);
+        writer.Write((uint)dataBytes);
+        foreach (short sample in samples)
+            writer.Write(sample);
+        writer.Flush();
     }
 
     private static (int SampleRateHz, short[] Samples) ReadPcm16Wav(string path)

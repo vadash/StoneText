@@ -135,12 +135,42 @@ public sealed class ClipReviewWorkflowTests
     }
 
     [Fact]
-    public async Task Play_opens_the_first_piece_span_and_highlights_the_row()
+    public async Task Play_opens_every_piece_span_in_order_and_clears_the_highlight_when_playback_finishes()
     {
         var player = new SpanPlayer();
         var model = Model(
             transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(
-                [new("alpha.", 4.5, 10.5), new("bravo.", 11.5, 17.5)]),
+                [new("alpha,", 0.0, 2.5), new("bravo,", 3.5, 6.0)]),
+            player: player);
+
+        await model.AcceptForReviewAsync("chapter.mp3");
+        model.PlayVoiceClipCommand.Execute(0);
+
+        (string path, IReadOnlyList<PreviewSpan> spans) = Assert.Single(player.Opens);
+        Assert.Equal("chapter.mp3", path);
+        Assert.Equal([new PreviewSpan(0, 2.5), new PreviewSpan(3.5, 2.5)], spans);
+        Assert.Equal(1, player.PlayCount);
+        Assert.True(model.ClipRows[0].IsPlaying);
+
+        player.RaisePlaybackFinished();
+
+        Assert.False(model.ClipRows[0].IsPlaying);
+
+        model.PlayVoiceClipCommand.Execute(0);
+        Assert.True(model.ClipRows[0].IsPlaying);
+        player.RaiseOpenFailed("the audio device went away.");
+
+        Assert.False(model.ClipRows[0].IsPlaying);
+        Assert.Contains("the audio device went away.", model.VoiceFailureText, StringComparison.Ordinal);
+        Assert.Single(model.ClipRows);
+    }
+
+    [Fact]
+    public async Task Play_moves_the_highlight_to_the_last_row_played()
+    {
+        var player = new SpanPlayer();
+        var model = Model(
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(2)),
             player: player);
 
         await model.AcceptForReviewAsync("chapter.mp3");
@@ -149,9 +179,6 @@ public sealed class ClipReviewWorkflowTests
 
         Assert.Equal(2, player.Opens.Count);
         Assert.Equal("chapter.mp3", player.Opens[0].Path);
-        Assert.Equal(4.5, player.Opens[0].Start, precision: 6);
-        Assert.Equal(6.0, player.Opens[0].Duration, precision: 6);
-        Assert.Equal(11.5, player.Opens[1].Start, precision: 6);
         Assert.False(model.ClipRows[0].IsPlaying);
         Assert.True(model.ClipRows[1].IsPlaying);
         Assert.Equal(2, player.PlayCount);
@@ -343,7 +370,7 @@ public sealed class ClipReviewWorkflowTests
 
     internal sealed class SpanPlayer : IPreviewPlayer
     {
-        public List<(string Path, double Start, double Duration)> Opens { get; } = [];
+        public List<(string Path, IReadOnlyList<PreviewSpan> Spans)> Opens { get; } = [];
 
         public int PlayCount { get; private set; }
 
@@ -351,9 +378,15 @@ public sealed class ClipReviewWorkflowTests
 
         public event Action<string, string>? DecodeFailed;
 
-        public void Open(string path, double start, double duration) => Opens.Add((path, start, duration));
+        public event Action? PlaybackFinished;
 
-        void IPreviewPlayer.Open(string path) => Opens.Add((path, 0, 0));
+        public void Open(string path, double start, double duration) =>
+            Opens.Add((path, [new PreviewSpan(start, duration)]));
+
+        public void Open(string path, IReadOnlyList<PreviewSpan> spans) =>
+            Opens.Add((path, spans.ToArray()));
+
+        void IPreviewPlayer.Open(string path) => Opens.Add((path, []));
 
         public void Play() => PlayCount++;
 
@@ -364,5 +397,7 @@ public sealed class ClipReviewWorkflowTests
         internal void RaiseOpenFailed(string message) => OpenFailed?.Invoke(message);
 
         internal void RaiseDecodeFailed(string path, string message) => DecodeFailed?.Invoke(path, message);
+
+        internal void RaisePlaybackFinished() => PlaybackFinished?.Invoke();
     }
 }

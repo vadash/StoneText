@@ -1,10 +1,13 @@
 namespace StoneText.App.ViewModels;
 
+/// <summary>One source span a preview plays, in source seconds.</summary>
+internal readonly record struct PreviewSpan(double Start, double Duration);
+
 /// <summary>
 /// The playback seam the casting preview drives: open, play, and close one preview. The
 /// production binding is <see cref="Audio.WaveOutPreviewPlayer"/>; the workflow-seam tests bind
 /// a stub. This is test-seam design, not product abstraction. A clip open carries its audio
-/// window, so a review row plays its exact span instead of the whole source.
+/// windows, so a review row plays its exact spans instead of the whole source.
 /// </summary>
 internal interface IPreviewPlayer
 {
@@ -18,6 +21,12 @@ internal interface IPreviewPlayer
     /// </summary>
     event Action<string, string>? DecodeFailed;
 
+    /// <summary>
+    /// Raised on a background thread when the requested playback reaches its end. A close or a
+    /// replacement open cancels the playback and raises nothing.
+    /// </summary>
+    event Action? PlaybackFinished;
+
     void Open(string path);
 
     /// <summary>
@@ -26,6 +35,13 @@ internal interface IPreviewPlayer
     /// keeps the casting preview path unchanged.
     /// </summary>
     void Open(string path, double startSeconds, double durationSeconds);
+
+    /// <summary>
+    /// Opens the source for an ordered span list: the spans play in order with exactly 300 ms of
+    /// digital silence between neighbours, and each span's quiet edges are trimmed at the -40 dBFS
+    /// peak threshold the saved clips use. An empty list plays the whole source.
+    /// </summary>
+    void Open(string path, IReadOnlyList<PreviewSpan> spans);
 
     void Play();
 

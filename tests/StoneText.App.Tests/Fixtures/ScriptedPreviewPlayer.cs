@@ -21,13 +21,21 @@ internal sealed class ScriptedPreviewPlayer : IPreviewPlayer
     /// </summary>
     public event Action<string, string>? DecodeFailed;
 
+    /// <summary>Raised when a test drives the playback end its caller clears the highlight on.</summary>
+    public event Action? PlaybackFinished;
+
     public void Open(string path) => OpenedPaths.Add(path);
 
     public void Open(string path, double startSeconds, double durationSeconds) => OpenedPaths.Add(path);
 
+    public void Open(string path, IReadOnlyList<PreviewSpan> spans) => OpenedPaths.Add(path);
+
     public void Play()
     {
     }
+
+    /// <summary>Reports that the preview reached its end, as the real player would on its background thread.</summary>
+    internal void RaisePlaybackFinished() => PlaybackFinished?.Invoke();
 
     public void Close() => CloseCount++;
 

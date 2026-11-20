@@ -203,6 +203,56 @@ public sealed class WaveOutPreviewPlayerTests
         Assert.Empty(opened.Messages);
     }
 
+    [Fact]
+    public void An_open_with_spans_writes_them_in_order_with_exactly_300ms_of_silence_between()
+    {
+        var pcm = new byte[48000 * 10];
+        for (int i = 0; i < pcm.Length; i += 2)
+        {
+            pcm[i] = 0xE8;
+            pcm[i + 1] = 0x03;
+        }
+        var decoder = new StubDecoder(new DecodedPreviewAudio(pcm));
+        var device = new RecordingDevice();
+        var player = Player(decoder, () => device);
+        using var opened = new FailureRecorder(player);
+
+        player.Open(@"C:\previews\chapter.mp3", [new PreviewSpan(1.0, 1.0), new PreviewSpan(4.0, 1.0)]);
+        player.Play();
+
+        Assert.True(device.Written.Wait(SettleDeadline), "The span buffer never reached the device.");
+        byte[] join = new byte[14400];
+        byte[] expected =
+        [
+            .. pcm.AsSpan(48000, 48000).ToArray(),
+            .. join,
+            .. pcm.AsSpan(48000 * 4, 48000).ToArray(),
+        ];
+        Assert.Equal(expected, device.WrittenBytes);
+        player.Close();
+        Assert.Empty(opened.Messages);
+    }
+
+    [Fact]
+    public void Playback_finished_raises_once_the_buffer_has_played()
+    {
+        var pcm = new byte[480];
+        for (int i = 0; i < pcm.Length; i += 2)
+        {
+            pcm[i] = 0xE8;
+            pcm[i + 1] = 0x03;
+        }
+        var player = Player(new StubDecoder(new DecodedPreviewAudio(pcm)), () => new RecordingDevice());
+        using var finished = new ManualResetEventSlim(false);
+        player.PlaybackFinished += finished.Set;
+
+        player.Open(@"C:\previews\sentence.mp3");
+        player.Play();
+
+        Assert.True(finished.Wait(SettleDeadline), "PlaybackFinished never fired.");
+        player.Close();
+    }
+
     private static WaveOutPreviewPlayer Player(StubDecoder decoder, Func<IWaveOutDevice> deviceFactory) =>
         new(() => decoder, deviceFactory);
 
