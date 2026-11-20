@@ -65,10 +65,13 @@ function Add-FetchDownloadUnit {
     if (-not $downloadUnit) {
         throw "the worker module declares no download unit '$ModuleId'."
     }
-    $firstFile = [string](@($downloadUnit.Files)[0])
+    # Last, not first: the downloader walks files in order and aborts on the first failure,
+    # so the last file exists only when the whole unit downloaded. A first-file sentinel
+    # adopts a half-fetched unit and its marker then lies forever.
+    $lastFile = [string](@($downloadUnit.Files)[-1])
     $units.Add([pscustomobject]@{
             Id       = "downloads-$FetchId"
-            Sentinel = Join-Path $paths.CacheDownloads $firstFile
+            Sentinel = Join-Path $paths.CacheDownloads $lastFile
             Action   = { param($unit) Install-WorkerDownloadUnit -Paths $paths -Unit $unit }
             Unit     = $downloadUnit
         })
