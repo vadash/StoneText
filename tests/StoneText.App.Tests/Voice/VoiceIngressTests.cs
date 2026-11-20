@@ -160,14 +160,14 @@ public sealed class VoiceIngressTests
 
         await model.DropAsync([Path.Combine(directory, "a.mp3")]);
         await model.VoiceTranscription;
-        Assert.Contains(model.Voice.ClipRows, row => row.Transcript.Contains("first run here.", StringComparison.Ordinal));
+        Assert.Contains(model.Voice.ClipRows, row => row.Transcript.Contains("first run here", StringComparison.Ordinal));
 
         await model.DropAsync([Path.Combine(directory, "b.mp3")]);
         await model.VoiceTranscription;
 
         Assert.Equal(2, calls);
         Assert.NotEmpty(model.Voice.ClipRows);
-        Assert.All(model.Voice.ClipRows, row => Assert.Contains("second run here.", row.Transcript, StringComparison.Ordinal));
+        Assert.All(model.Voice.ClipRows, row => Assert.Contains("second run here", row.Transcript, StringComparison.Ordinal));
     }
 
     [Theory]

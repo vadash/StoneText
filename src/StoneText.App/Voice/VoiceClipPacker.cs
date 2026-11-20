@@ -30,9 +30,9 @@ internal sealed record VoicePiece(string Speaker, double Start, double End, stri
     public double Duration => End - Start;
 }
 
-/// <summary>
 /// One packed reference clip: the pieces in timeline order. The duration includes one 300 ms
 /// join between neighbours, so the 5-9 second gate is the file length the save builds.
+/// Transcripts skip pieces whose text normalized to empty, so joins never gain stray spaces.
 /// </summary>
 internal sealed record VoicePackedClip(int Index, IReadOnlyList<VoicePiece> Pieces)
 {
@@ -41,7 +41,9 @@ internal sealed record VoicePackedClip(int Index, IReadOnlyList<VoicePiece> Piec
     public double Duration =>
         Pieces.Sum(piece => piece.Duration) + VoiceClipPacker.JoinSeconds * (Pieces.Count - 1);
 
-    public string Transcript => string.Join(" ", Pieces.Select(piece => piece.Transcript));
+    public string Transcript => string.Join(
+        " ", Pieces.Select(piece => piece.Transcript).Where(text => text.Length > 0));
+
 }
 
 /// <summary>One speaker's review group: rank number, speech seconds, and its packed clips.</summary>
@@ -60,24 +62,33 @@ internal sealed record VoicePackingResult(
     int HiddenSpeakers,
     int TotalSpeakers);
 
-/// <summary>
-/// Pure per-speaker cutting and packing. Words are grouped by their diarization label, cut into
-/// pieces on sentence punctuation or a pause over the configured threshold, and packed per
-/// speaker by greedy best-fit: the earliest unused piece starts a clip, then the largest piece
-/// that still fits under nine seconds joins it, in timeline order. A clip shorter than five
-/// seconds is a short tail and is discarded, a single piece over nine seconds is skipped, and
-/// each speaker keeps at most the configured number of clips, oldest first. Speakers rank by
-/// speech seconds only; the top-N filter then drops speakers below the minimum clip count, and
-/// the hidden count feeds the one review note line. Same input, same groups.
-/// </summary>
+/// Pure per-speaker cutting and packing. Words are grouped by their diarization label, then each
+/// word end pads up to 90 ms into following silence (clamped 20 ms before the next word),
+/// because measured trailing phones decay past the whisper boundary; ranking still uses the
+/// unpadded speech seconds. Pieces cut on sentence punctuation or a pause over the configured
+/// threshold, and their transcripts normalize to lowercase with dash-likes as single spaces and
+/// no trailing punctuation. A lone single-word piece under 0.8 seconds is a bare interjection
+/// ("Oh", "Yes") with no voiceprint, so it never becomes clip material. Pieces pack per speaker
+/// in timeline order toward a 6-7 second optimal band: the earliest unused piece starts a clip,
+/// then the earliest piece that still fits joins while the clip is under five seconds or stays
+/// within seven, never past nine. A clip shorter than five seconds is a short tail and is
+/// discarded, a single piece over nine seconds is skipped, and each speaker keeps at most the
+/// configured number of clips, oldest first. Speakers rank by speech seconds only; the top-N
+/// filter then drops speakers below the minimum clip count, and the hidden count feeds the one
+/// review note line. Same input, same groups.
 internal static class VoiceClipPacker
 {
     internal const double JoinSeconds = 0.3;
     internal const double MinClipSeconds = 5.0;
+    internal const double OptimalClipSeconds = 6.0;
+    internal const double PreferredMaxClipSeconds = 7.0;
     internal const double MaxClipSeconds = 9.0;
+    internal const double EndPadSeconds = 0.09;
+    internal const double MinPadGapSeconds = 0.05;
+    internal const double EndPadClampSeconds = 0.02;
+    internal const double MinSingleWordPieceSeconds = 0.8;
 
     private const double Epsilon = 1e-9;
-
     private static readonly char[] StopMarks =
         ['.', '!', '?', '…', ',', ';', ':', '—', '–', '-'];
 
@@ -107,9 +118,10 @@ internal static class VoiceClipPacker
             run.Clear();
         }
 
-        for (int i = 0; i < words.Count; i++)
+        List<SttProtocol.SttWord> padded = PadEndTimes(words);
+        for (int i = 0; i < padded.Count; i++)
         {
-            SttProtocol.SttWord word = words[i];
+            SttProtocol.SttWord word = padded[i];
             if (string.IsNullOrWhiteSpace(word.Text))
                 continue;
             string speaker = word.Speaker ?? "";
@@ -122,7 +134,7 @@ internal static class VoiceClipPacker
             }
             runSpeaker = speaker;
             run.Add(word);
-            speechBySpeaker[speaker] += Math.Max(0, word.End - word.Start);
+            speechBySpeaker[speaker] += Math.Max(0, words[i].End - words[i].Start);
         }
         FlushRun();
 
@@ -161,6 +173,47 @@ internal static class VoiceClipPacker
         return new VoicePackingResult(groups, ranked.Count - groups.Count, ranked.Count);
     }
 
+    /// <summary>
+    /// Pads each word end into following silence, because measured trailing phones decay past
+    /// the whisper boundary: the last word gains the full pad, any other word gains it only
+    /// past a short gap and never closer than the clamp before the next word, so padding takes
+    /// silence or reverb and never another word's onset.
+    /// </summary>
+    private static List<SttProtocol.SttWord> PadEndTimes(IReadOnlyList<SttProtocol.SttWord> words)
+    {
+        var padded = new List<SttProtocol.SttWord>(words.Count);
+        for (int i = 0; i < words.Count; i++)
+        {
+            SttProtocol.SttWord word = words[i];
+            if (i + 1 < words.Count && words[i + 1].Start - word.End > MinPadGapSeconds)
+                word = word with
+                {
+                    End = Math.Min(word.End + EndPadSeconds, words[i + 1].Start - EndPadClampSeconds),
+                };
+            else if (i + 1 == words.Count)
+                word = word with { End = word.End + EndPadSeconds };
+            padded.Add(word);
+        }
+        return padded;
+    }
+
+    /// <summary>
+    /// Normalizes a piece transcript for reference use: lowercase, dash-likes as single spaces
+    /// with runs collapsed, and no trailing punctuation, so the text ends on a letter or digit.
+    /// </summary>
+    private static string NormalizeTranscript(string text)
+    {
+        var builder = new System.Text.StringBuilder(text.Length);
+        foreach (char c in text.ToLowerInvariant())
+            builder.Append(c is '-' or '—' or '–' ? ' ' : c);
+        string collapsed = string.Join(
+            " ", builder.ToString().Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries));
+        int end = collapsed.Length;
+        while (end > 0 && !char.IsLetterOrDigit(collapsed[end - 1]))
+            end--;
+        return collapsed.Substring(0, end);
+    }
+
     private static List<VoicePiece> CutPieces(
         string speaker, IReadOnlyList<SttProtocol.SttWord> words, double pauseSeconds, ref bool skipping)
     {
@@ -171,11 +224,18 @@ internal static class VoiceClipPacker
         {
             if (pending.Count == 0)
                 return;
+            if (pending.Count == 1 && pending[0].End - pending[0].Start < MinSingleWordPieceSeconds)
+            {
+                // A lone interjection ("Oh", "Yes") carries no voiceprint and would join a
+                // later clip as a foreign-sounding fragment, so it never becomes clip material.
+                pending.Clear();
+                return;
+            }
             pieces.Add(new VoicePiece(
                 speaker,
                 pending[0].Start,
                 pending[^1].End,
-                string.Join(" ", pending.Select(word => word.Text))));
+                NormalizeTranscript(string.Join(" ", pending.Select(word => word.Text)))));
             pending.Clear();
         }
 
@@ -234,28 +294,28 @@ internal static class VoiceClipPacker
             int last = seed;
             while (true)
             {
+                if (total + Epsilon >= OptimalClipSeconds)
+                    break;
                 int best = -1;
-                double bestDuration = -1;
                 for (int candidate = last + 1; candidate < pieces.Count; candidate++)
                 {
                     if (used[candidate])
                         continue;
                     double duration = pieces[candidate].Duration;
-                    if (duration > MaxClipSeconds)
+                    if (duration > MaxClipSeconds + Epsilon ||
+                        total + JoinSeconds + duration > MaxClipSeconds + Epsilon)
                         continue;
-                    if (total + JoinSeconds + duration > MaxClipSeconds + Epsilon)
-                        continue;
-                    if (duration > bestDuration)
-                    {
-                        best = candidate;
-                        bestDuration = duration;
-                    }
+                    best = candidate;
+                    break;
                 }
                 if (best < 0)
                     break;
+                double next = total + JoinSeconds + pieces[best].Duration;
+                if (total + Epsilon >= MinClipSeconds && next > PreferredMaxClipSeconds + Epsilon)
+                    break;
                 selected.Add(best);
                 used[best] = true;
-                total += JoinSeconds + bestDuration;
+                total = next;
                 last = best;
             }
 

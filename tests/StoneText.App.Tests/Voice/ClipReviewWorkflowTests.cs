@@ -60,7 +60,7 @@ public sealed class ClipReviewWorkflowTests
         Assert.Equal(0, model.KeptCount);
         Assert.All(model.ClipRows, row => Assert.False(row.IsKept));
         Assert.False(model.HasGolden);
-        Assert.Equal(6.0, model.ClipRows[0].Duration, precision: 6);
+        Assert.Equal(6.09, model.ClipRows[0].Duration, precision: 6);
         Assert.Equal(20.0, model.ClipRows[2].Start, precision: 6);
     }
 
@@ -169,7 +169,7 @@ public sealed class ClipReviewWorkflowTests
 
         (string path, IReadOnlyList<PreviewSpan> spans) = Assert.Single(player.Opens);
         Assert.Equal("chapter.mp3", path);
-        Assert.Equal([new PreviewSpan(0, 2.5), new PreviewSpan(3.5, 2.5)], spans);
+        Assert.Equal([new PreviewSpan(0, 2.59), new PreviewSpan(3.5, 2.59)], spans);
         Assert.Equal(1, player.PlayCount);
         Assert.True(model.ClipRows[0].IsPlaying);
 
