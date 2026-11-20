@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Windows.Input;
 using Serilog;
 using StoneText.App.Speech;
@@ -48,8 +49,8 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     private readonly IPreviewPlayer _player;
     private readonly Func<VoiceSaveArguments, CancellationToken, Task<VoicePackageSaveResult>>? _save;
     private readonly VoiceClipReview _review = new();
-    private readonly List<VoiceSpeakerGroupViewModel> _groups = [];
-    private readonly List<VoiceClipRowViewModel> _clipRows = [];
+    private readonly ObservableCollection<VoiceSpeakerGroupViewModel> _groups = [];
+    private readonly ObservableCollection<VoiceClipRowViewModel> _clipRows = [];
     private readonly CancellationTokenSource _disposal = new();
     private VoiceSourcePool? _pool;
     private VoiceClipRowViewModel? _playingRow;

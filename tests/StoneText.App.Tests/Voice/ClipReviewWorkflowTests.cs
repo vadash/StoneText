@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using StoneText.App.Speech;
 using StoneText.App.Stt;
 using StoneText.App.Tests.Fixtures;
@@ -61,6 +62,26 @@ public sealed class ClipReviewWorkflowTests
         Assert.False(model.HasGolden);
         Assert.Equal(6.0, model.ClipRows[0].Duration, precision: 6);
         Assert.Equal(20.0, model.ClipRows[2].Start, precision: 6);
+    }
+
+    [Fact]
+    public async Task Accepting_a_source_notifies_the_bound_lists_through_collection_changes()
+    {
+        var words = new List<SttProtocol.SttWord>([.. Words(2, "A"), .. Words(2, "B", 20)]);
+        var model = Model(transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words));
+        var groups = Assert.IsAssignableFrom<INotifyCollectionChanged>(model.SpeakerGroups);
+        var rows = Assert.IsAssignableFrom<INotifyCollectionChanged>(model.ClipRows);
+        int groupEvents = 0;
+        int rowEvents = 0;
+        groups.CollectionChanged += (_, _) => groupEvents++;
+        rows.CollectionChanged += (_, _) => rowEvents++;
+
+        await model.AcceptForReviewAsync("chapter.mp3");
+
+        Assert.Equal(2, model.SpeakerGroups.Count);
+        Assert.Equal(4, model.ClipRows.Count);
+        Assert.True(groupEvents > 0);
+        Assert.True(rowEvents > 0);
     }
 
     [Fact]
