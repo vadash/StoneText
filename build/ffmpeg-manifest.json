@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "version": "8.1.2-essentials_build-www.gyan.dev",
-  "url": "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-8.1.2-essentials_build.zip",
+  "url": "https://github.com/GyanD/codexffmpeg/releases/download/8.1.2/ffmpeg-8.1.2-essentials_build.zip",
   "archive_root": "ffmpeg-8.1.2-essentials_build",
   "staged_path": "runtime/ffmpeg",
   "tools": [
