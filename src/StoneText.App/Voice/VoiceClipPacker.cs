@@ -30,10 +30,11 @@ internal sealed record VoicePiece(string Speaker, double Start, double End, stri
     public double Duration => End - Start;
 }
 
-/// One packed reference clip: the pieces in timeline order. The duration includes one 300 ms
-/// join between neighbours plus a 300 ms lead-in and lead-out, so the built file stays within
-/// the 5-9 second gate. Transcripts skip pieces whose text normalized to empty, so joins never
-/// gain stray spaces.
+/// One packed reference clip: the pieces in timeline order. Piece texts keep their end marks so
+/// the joined transcript reads as sentences; only the clip's final mark is stripped, except a
+/// question mark. The duration includes one 300 ms join between neighbours plus a 300 ms
+/// lead-in and lead-out, so the built file stays within the 5-9 second gate. Empty piece texts
+/// never add stray spaces.
 /// </summary>
 internal sealed record VoicePackedClip(int Index, IReadOnlyList<VoicePiece> Pieces)
 {
@@ -42,8 +43,18 @@ internal sealed record VoicePackedClip(int Index, IReadOnlyList<VoicePiece> Piec
     public double Duration =>
         Pieces.Sum(piece => piece.Duration) + VoiceClipPacker.JoinSeconds * (Pieces.Count + 1);
 
-    public string Transcript => string.Join(
-        " ", Pieces.Select(piece => piece.Transcript).Where(text => text.Length > 0));
+    public string Transcript
+    {
+        get
+        {
+            string joined = string.Join(
+                " ", Pieces.Select(piece => piece.Transcript).Where(text => text.Length > 0));
+            int end = joined.Length;
+            while (end > 0 && !char.IsLetterOrDigit(joined[end - 1]) && joined[end - 1] != '?')
+                end--;
+            return joined.Substring(0, end);
+        }
+    }
 
 }
 
@@ -67,8 +78,9 @@ internal sealed record VoicePackingResult(
 /// word end pads up to 90 ms into following silence (clamped 20 ms before the next word),
 /// because measured trailing phones decay past the whisper boundary; ranking still uses the
 /// unpadded speech seconds. Pieces cut on sentence punctuation or a pause over the configured
-/// threshold, and their transcripts normalize to lowercase with dash-likes as single spaces and
-/// no trailing punctuation except a question mark. A lone single-word piece under 0.8 seconds
+/// threshold, and their transcripts normalize to lowercase with dash-likes as single spaces,
+/// keeping end marks so the joined clip reads as sentences; only the clip's final mark strips,
+/// except a question mark. A lone single-word piece under 0.8 seconds
 /// is a bare interjection ("Oh", "Yes") with no voiceprint, so it never becomes clip material.
 /// Pieces pack per speaker in timeline order toward a 6-7 second optimal band: the earliest
 /// unused piece starts a clip, then the earliest piece that still fits joins while the clip is
@@ -202,20 +214,16 @@ internal static class VoiceClipPacker
 
     /// <summary>
     /// Normalizes a piece transcript for reference use: lowercase, dash-likes as single spaces
-    /// with runs collapsed, and no trailing punctuation except a question mark, so the text ends
-    /// on a letter, a digit, or a question mark.
+    /// with runs collapsed, trimmed. End marks stay: the piece boundary is the punctuation, so
+    /// stripping here would erase every comma and period from the joined clip transcript.
     /// </summary>
     private static string NormalizeTranscript(string text)
     {
         var builder = new System.Text.StringBuilder(text.Length);
         foreach (char c in text.ToLowerInvariant())
             builder.Append(c is '-' or '—' or '–' ? ' ' : c);
-        string collapsed = string.Join(
+        return string.Join(
             " ", builder.ToString().Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries));
-        int end = collapsed.Length;
-        while (end > 0 && !char.IsLetterOrDigit(collapsed[end - 1]) && collapsed[end - 1] != '?')
-            end--;
-        return collapsed.Substring(0, end);
     }
 
     private static List<VoicePiece> CutPieces(

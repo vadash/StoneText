@@ -32,7 +32,7 @@ public sealed class VoiceClipPackerTests
         VoiceSpeakerGroup group = Assert.Single(result.Groups);
         VoicePackedClip clip = Assert.Single(group.Clips);
         Assert.Equal(2, clip.Pieces.Count);
-        Assert.Equal("hello world", clip.Transcript);
+        Assert.Equal("hello, world", clip.Transcript);
         Assert.Equal(6.99, clip.Duration, precision: 6);
         Assert.InRange(clip.Duration, 5.0, 9.0);
     }
@@ -138,7 +138,7 @@ public sealed class VoiceClipPackerTests
         VoiceSpeakerGroup first = result.Groups.Single(group => group.Speaker == "001");
         Assert.Equal("001", first.Number);
         Assert.Equal(7.45, first.Clips[0].Duration, precision: 6);
-        Assert.Equal("first second third", first.Clips[0].Transcript);
+        Assert.Equal("first. second. third", first.Clips[0].Transcript);
         Assert.Equal(3, first.Clips[0].Pieces.Count);
         Assert.Equal(2.2, first.Clips[0].Start, precision: 6);
         Assert.DoesNotContain("Narrator", first.Clips[0].Transcript, StringComparison.Ordinal);
@@ -227,7 +227,7 @@ public sealed class VoiceClipPackerTests
         VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
         VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
 
-        Assert.Equal("clouds you", clip.Transcript);
+        Assert.Equal("clouds. you", clip.Transcript);
         Assert.Equal(7.08, clip.Duration, precision: 6);
     }
 
@@ -242,7 +242,7 @@ public sealed class VoiceClipPackerTests
 
         VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
         VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
-
+        Assert.Equal("first, second", clip.Transcript);
         Assert.Equal(5.68, clip.Duration, precision: 6);
     }
 
