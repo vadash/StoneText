@@ -76,18 +76,68 @@ function Get-WorkerPins {
             # 18.1.0 is the newest release that still carries it.
             @{ name = 'av-18.1.0-cp311-abi3-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/33/b4/76ba21e46704f632004276b85289a1582e95f5eff760436d6149875a1881/av-18.1.0-cp311-abi3-win_amd64.whl' }
             @{ name = 'flatbuffers-25.12.19-py2.py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/e8/2d/d2a548598be01649e2d46231d151a6c56d10b964d94043a335ae56ea2d92/flatbuffers-25.12.19-py2.py3-none-any.whl' }
-            # --- STT model snapshots: the CTranslate2-converted default (distil-small.en) and the
-            # tiny fallback, each pinned to one immutable commit.
-            # model.bin is the LFS object content.
-            @{ name = 'stt_distil_config.json'; url = 'https://huggingface.co/Systran/faster-distil-whisper-small.en/resolve/ef77d90526ccd62cde3808ee70626a01e5cf83e4/config.json' }
-            @{ name = 'stt_distil_model.bin'; url = 'https://huggingface.co/Systran/faster-distil-whisper-small.en/resolve/ef77d90526ccd62cde3808ee70626a01e5cf83e4/model.bin' }
-            @{ name = 'stt_distil_preprocessor_config.json'; url = 'https://huggingface.co/Systran/faster-distil-whisper-small.en/resolve/ef77d90526ccd62cde3808ee70626a01e5cf83e4/preprocessor_config.json' }
-            @{ name = 'stt_distil_tokenizer.json'; url = 'https://huggingface.co/Systran/faster-distil-whisper-small.en/resolve/ef77d90526ccd62cde3808ee70626a01e5cf83e4/tokenizer.json' }
-            @{ name = 'stt_distil_vocabulary.json'; url = 'https://huggingface.co/Systran/faster-distil-whisper-small.en/resolve/ef77d90526ccd62cde3808ee70626a01e5cf83e4/vocabulary.json' }
-            @{ name = 'stt_tiny_config.json'; url = 'https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/config.json' }
-            @{ name = 'stt_tiny_model.bin'; url = 'https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/model.bin' }
-            @{ name = 'stt_tiny_tokenizer.json'; url = 'https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/tokenizer.json' }
-            @{ name = 'stt_tiny_vocabulary.txt'; url = 'https://huggingface.co/Systran/faster-whisper-tiny/resolve/d90ca5fe260221311c53c58e660288d3deb8d356/vocabulary.txt' }
+            # --- STT diarization closure: pyannote.audio and everything its metadata resolves
+            # into the stt runtime. wheel-only, so a bare resolver never needs an index.
+            # huggingface_hub is pinned back to 0.25.2 for this runtime alone: pyannote.audio 3.x
+            # still passes the removed use_auth_token keyword, and 0.25.2 is the last line whose
+            # validator shim translates it into token. docopt has no wheel anywhere upstream, so
+            # its sdist is pinned and pip builds it from the same --no-index find-links tree.
+            @{ name = 'pyannote_audio-3.4.0-py2.py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/79/13/620c6f711b723653092fd063bfee82a6af5ea3a4d3c42efc53ce623a7f4d/pyannote_audio-3.4.0-py2.py3-none-any.whl' }
+            @{ name = 'pyannote.core-5.0.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/84/c4/370bc8ba66815a5832ece753a1009388bb07ea353d21c83f2d5a1a436f2c/pyannote.core-5.0.0-py3-none-any.whl' }
+            @{ name = 'pyannote.database-5.1.3-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/a1/64/92d51a3a05615ba58be8ba62a43f9f9f952d9f3646f7e4fb7826e5a3a24e/pyannote.database-5.1.3-py3-none-any.whl' }
+            @{ name = 'pyannote.metrics-3.2.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/6c/7d/035b370ab834b30e849fe9cd092b7bd7f321fcc4a2c56b84e96476b7ede5/pyannote.metrics-3.2.1-py3-none-any.whl' }
+            @{ name = 'pyannote.pipeline-3.0.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/83/42/1bf7cbf061ed05c580bfb63bffdd3f3474cbd5c02bee4fac518eea9e9d9e/pyannote.pipeline-3.0.1-py3-none-any.whl' }
+            @{ name = 'asteroid_filterbanks-0.4.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/c5/7c/83ff6046176a675e6a1e8aeefed8892cd97fe7c46af93cc540d1b24b8323/asteroid_filterbanks-0.4.0-py3-none-any.whl' }
+            @{ name = 'einops-0.8.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/87/62/9773de14fe6c45c23649e98b83231fffd7b9892b6cf863251dc2afa73643/einops-0.8.1-py3-none-any.whl' }
+            @{ name = 'lightning-2.6.6-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/12/43/7da7fe42f254ce57777d1a86eece3f86d1b3329fc568d48e2bc16c8b7ebc/lightning-2.6.6-py3-none-any.whl' }
+            @{ name = 'pytorch_lightning-2.6.6-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/4f/cf/ba8e4cc1b982ff6dc6f9fdef0e4074605438b82640f6270888a10e7e42c3/pytorch_lightning-2.6.6-py3-none-any.whl' }
+            @{ name = 'lightning_utilities-0.15.3-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/25/f4/ead6e0e37209b07c9baa3e984ccdb0348ca370b77cea3aaea8ddbb097e00/lightning_utilities-0.15.3-py3-none-any.whl' }
+            @{ name = 'omegaconf-2.4.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/4f/bd/0d9f8247b0819385213d09564eda5c52d3673313c2414d51f72883ec24cd/omegaconf-2.4.0-py3-none-any.whl' }
+            @{ name = 'pytorch_metric_learning-2.9.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/46/7d/73ef5052f57b7720cad00e16598db3592a5ef4826745ffca67a2f085d4dc/pytorch_metric_learning-2.9.0-py3-none-any.whl' }
+            @{ name = 'torch_audiomentations-0.12.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/21/9d/1ee04f49c15d2d632f6f7102061d7c07652858e6d91b58a091531034e84f/torch_audiomentations-0.12.0-py3-none-any.whl' }
+            @{ name = 'torch_pitch_shift-1.2.5-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/27/4c/96ac2a09efb56cc3c41fb3ce9b6f4d8c0604499f7481d4a13a7b03e21382/torch_pitch_shift-1.2.5-py3-none-any.whl' }
+            @{ name = 'torchmetrics-1.9.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/c3/a2/c7f6ebf546f8f644edf0f999aa98ece106986a77a7b922316bf6414ff825/torchmetrics-1.9.0-py3-none-any.whl' }
+            @{ name = 'speechbrain-1.1.2-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/38/c7/e66ed19df444c56a9c6176c153b4b373803384651b455d38ee9fef97db62/speechbrain-1.1.2-py3-none-any.whl' }
+            @{ name = 'hyperpyyaml-1.2.3-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/7d/a5/98e20cc4365e293dfc1382e2f8dbf44b1cb14d75658ab5147cb0d6d8718e/hyperpyyaml-1.2.3-py3-none-any.whl' }
+            @{ name = 'ruamel_yaml-0.18.17-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/af/fe/b6045c782f1fd1ae317d2a6ca1884857ce5c20f59befe6ab25a8603c43a7/ruamel_yaml-0.18.17-py3-none-any.whl' }
+            @{ name = 'ruamel_yaml_clib-0.2.15-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/b3/e5/8925a4208f131b218f9a7e459c0d6fcac8324ae35da269cb437894576366/ruamel_yaml_clib-0.2.15-cp312-cp312-win_amd64.whl' }
+            @{ name = 'semver-3.1.2-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/ab/60/27e29790ff15ea0a485b8dc200d514328294f956e4abc3d43d88c0b5338d/semver-3.1.2-py3-none-any.whl' }
+            @{ name = 'sentencepiece-0.2.3-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/b5/78/47be22c27976afed9f88cb9bcdb225abb37991c1ff442a9234e64e7a3d23/sentencepiece-0.2.3-cp312-cp312-win_amd64.whl' }
+            @{ name = 'julius-0.2.8-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/86/43/efdb0bcb07c47826fa55857cec0deb743f74cd83b6ba5ec9e413505a72e6/julius-0.2.8-py3-none-any.whl' }
+            @{ name = 'primePy-1.3-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/74/c1/bb7e334135859c3a92ec399bc89293ea73f28e815e35b43929c8db6af030/primePy-1.3-py3-none-any.whl' }
+            @{ name = 'sortedcontainers-2.4.0-py2.py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/32/46/9cb0e58b2deb7f82b84065f37f3bffeb12413f947f9388e4cac22c4621ce/sortedcontainers-2.4.0-py2.py3-none-any.whl' }
+            @{ name = 'optuna-3.6.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/15/da/68883911855d8b4d521f9a370e4e6aab8232b91c1d8d5a8348c4680c6642/optuna-3.6.1-py3-none-any.whl' }
+            @{ name = 'alembic-1.16.5-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/39/4a/4c61d4c84cfd9befb6fa08a702535b27b21fff08c946bc2f6139decbf7f7/alembic-1.16.5-py3-none-any.whl' }
+            @{ name = 'mako-1.4.3-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/6d/a0/053d6af3e8f871e0073b4a36732d9e65be77a72e5434c31b94f6af78a6bb/mako-1.4.3-py3-none-any.whl' }
+            @{ name = 'sqlalchemy-2.1.9-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/56/cf/5aeba3a21cd38c3395b1f1b5a8d09f4facffc0e039d599a12d191950f693/sqlalchemy-2.1.9-cp312-cp312-win_amd64.whl' }
+            @{ name = 'colorlog-6.9.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/e3/51/9b208e85196941db2f0654ad0357ca6388ab3ed67efdbfc799f35d1f83aa/colorlog-6.9.0-py3-none-any.whl' }
+            @{ name = 'docopt-0.6.2.tar.gz'; url = 'https://files.pythonhosted.org/packages/a2/55/8f8cab2afd404cf578136ef2cc5dfb50baa1761b68c9da1fb1e4eed343c9/docopt-0.6.2.tar.gz' }
+            @{ name = 'matplotlib-3.11.0-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/e5/2f/a58a4443a4d052a4ea77557478336aefc26c7981f6408d37adba763aa758/matplotlib-3.11.0-cp312-cp312-win_amd64.whl' }
+            @{ name = 'contourpy-1.3.3-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/19/e8/6026ed58a64563186a9ee3f29f41261fd1828f527dd93d33b60feca63352/contourpy-1.3.3-cp312-cp312-win_amd64.whl' }
+            @{ name = 'cycler-0.12.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl' }
+            @{ name = 'fonttools-4.60.1-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/88/8f/a55b5550cd33cd1028601df41acd057d4be20efa5c958f417b0c0613924d/fonttools-4.60.1-cp312-cp312-win_amd64.whl' }
+            @{ name = 'kiwisolver-1.4.9-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/a0/41/85d82b0291db7504da3c2defe35c9a8a5c9803a730f297bd823d11d5fb77/kiwisolver-1.4.9-cp312-cp312-win_amd64.whl' }
+            @{ name = 'pyparsing-3.2.5-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/10/5e/1aa9a93198c6b64513c9d7752de7422c06402de6600a8767da1524f9570b/pyparsing-3.2.5-py3-none-any.whl' }
+            @{ name = 'huggingface_hub-0.25.2-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/64/09/a535946bf2dc88e61341f39dc507530411bb3ea4eac493e5ec833e8f35bd/huggingface_hub-0.25.2-py3-none-any.whl' }
+            # --- STT model snapshots: the faster-whisper large-v3-turbo snapshot the worker
+            # loads by its bundled alias, and pyannote speaker-diarization-3.1 with the
+            # segmentation and embedding snapshots its config names. Each is pinned to one
+            # immutable commit; model.bin and pytorch_model.bin are the LFS object content.
+            # The turbo repo was renamed to dropbox-dash on the Hub; the old mobiuslabsgmbh path
+            # redirects to it, which keeps the URL on the alias faster-whisper resolves offline.
+            @{ name = 'stt_turbo_config.json'; url = 'https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/config.json' }
+            @{ name = 'stt_turbo_model.bin'; url = 'https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/model.bin' }
+            @{ name = 'stt_turbo_preprocessor_config.json'; url = 'https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/preprocessor_config.json' }
+            @{ name = 'stt_turbo_tokenizer.json'; url = 'https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/tokenizer.json' }
+            @{ name = 'stt_turbo_vocabulary.json'; url = 'https://huggingface.co/mobiuslabsgmbh/faster-whisper-large-v3-turbo/resolve/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/vocabulary.json' }
+            # The two pyannote repos are gated: auth = 'huggingface' makes the downloader send
+            # the user's build-time HF_TOKEN, which is never written to the cache or a log. The
+            # user must have accepted the pyannote terms for the token to resolve them.
+            @{ name = 'stt_diarization_config.yaml'; url = 'https://huggingface.co/pyannote/speaker-diarization-3.1/resolve/84fd25912480287da0247647c3d2b4853cb3ee5d/config.yaml'; auth = 'huggingface' }
+            @{ name = 'stt_segmentation_config.yaml'; url = 'https://huggingface.co/pyannote/segmentation-3.0/resolve/e66f3d3b9eb0873085418a7b813d3b369bf160bb/config.yaml'; auth = 'huggingface' }
+            @{ name = 'stt_segmentation_model.bin'; url = 'https://huggingface.co/pyannote/segmentation-3.0/resolve/e66f3d3b9eb0873085418a7b813d3b369bf160bb/pytorch_model.bin'; auth = 'huggingface' }
+            @{ name = 'stt_embedding_config.yaml'; url = 'https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM/resolve/837717ddb9ff5507820346191109dc79c958d614/config.yaml' }
+            @{ name = 'stt_embedding_model.bin'; url = 'https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM/resolve/837717ddb9ff5507820346191109dc79c958d614/pytorch_model.bin' }
             @{ name = 'sympy-1.14.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/a2/09/77d55d46fd61b4a135c444fc97158ef34a095e5681d0a6c10b75bf356191/sympy-1.14.0-py3-none-any.whl' }
             @{ name = 'mpmath-1.3.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/43/e3/7d92a15f894aa0c9c4b49b8ee9ac9850d6e63b03c9c32c0367a13ae62209/mpmath-1.3.0-py3-none-any.whl' }
             @{ name = 'transformers-5.22.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/75/75/47ebe0e2f1b04a180000e3a49ebdf4669dbab0c63489bcecf7855c26e4f4/transformers-5.22.1-py3-none-any.whl' }
@@ -211,7 +261,7 @@ function Get-WorkerDownloadUnits {
             'hf-stt'
         } elseif ($name -eq 'en_core_web_sm-3.8.0-py3-none-any.whl') {
             'spacy'
-        } elseif ($name -like '*.whl') {
+        } elseif ($name -like '*.whl' -or $name -like '*.tar.gz') {
             'wheels'
         } else {
             throw "worker pins: '$name' belongs to no download unit."
@@ -245,10 +295,21 @@ function Install-WorkerDownloadUnit {
     )
 
     $pins = Get-WorkerPins
+    # Build-time only: a gated Hub pin is served to the user's token, read from the environment
+    # and handed straight to curl. It is never written to the cache, the manifest, or a log.
+    $hfToken = $env:HF_TOKEN
+    if ([string]::IsNullOrWhiteSpace($hfToken)) { $hfToken = $env:HUGGING_FACE_HUB_TOKEN }
     foreach ($name in @($Unit.Files)) {
         if (-not $pins.Contains($name)) { throw "worker download unit '$($Unit.Id)' names an unknown pin '$name'." }
         $path = Join-Path $Paths.CacheDownloads $name
         if (Test-Path -LiteralPath $path -PathType Leaf) { continue }
-        Get-BuildDownload -Uri $pins[$name].url -Path $path -Label $name | Out-Null
+        $headers = @()
+        if ($pins[$name].ContainsKey('auth')) {
+            if ([string]::IsNullOrWhiteSpace($hfToken)) {
+                throw "worker pin '$name' is gated on the Hugging Face Hub: set HF_TOKEN (or HUGGING_FACE_HUB_TOKEN) before Fetch, with the pyannote terms accepted."
+            }
+            $headers = @("Authorization: Bearer $hfToken")
+        }
+        Get-BuildDownload -Uri $pins[$name].url -Path $path -Label $name -Header $headers | Out-Null
     }
 }

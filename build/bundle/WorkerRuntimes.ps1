@@ -186,14 +186,14 @@ function Get-WorkerRuntimeSpecs {
         }
 
         # CUDA-first speech-to-text: faster-whisper on ctranslate2 with float16 on the visible
-        # device and int8 on CPU as the fallback. The package closure is pinned in
-        # build/pip-stt-requirements.txt and installed --no-index from the download cache. It
-        # ships upstream bytes, so it declares no Patch.
+        # device and int8 on CPU as the fallback, then pyannote speaker-diarization-3.1 on the
+        # same torch. The package closure is pinned in build/pip-stt-requirements.txt and
+        # installed --no-index from the download cache. It ships upstream bytes, so it declares
+        # no Patch.
         #
         # CTranslate2 loads cuBLAS lazily, so its own wheel cannot start a CUDA run on Windows
-        # without the runtime DLLs beside it. They are hard-linked from the omnivoice runtime's
-        # pinned torch wheel: same bytes, no second download, and no version drift between the
-        # two CUDA consumers.
+        # without the runtime DLLs beside it. They come from the vendored torch's lib folder,
+        # the same wheel the diarizer runs on, so no version drifts between them.
         @{
             Name                         = 'stt'
             VendorDir                    = '{{CacheVendor}}/stt'
@@ -220,7 +220,7 @@ function Get-WorkerRuntimeSpecs {
                 RemoveAfterCopy = @()
             }
             CudaDlls                     = @{
-                SourceDir   = '{{CacheVendor}}/omnivoice/torch/lib'
+                SourceDir   = '{{CacheVendor}}/stt/torch/lib'
                 Destination = '.'
                 Names       = @('cublas64_12.dll', 'cublasLt64_12.dll', 'cudart64_12.dll')
             }
@@ -231,18 +231,19 @@ function Get-WorkerRuntimeSpecs {
             Manifest                     = @{
                 SectionName  = 'stt'
                 StaticFields = [ordered]@{
-                    provider         = 'stt'
-                    distribution     = 'faster-whisper==1.2.1'
-                    engine           = 'ctranslate2'
-                    defaultModel     = 'distil-small.en'
-                    fallbackModel    = 'tiny'
-                    device           = 'cuda'
-                    computeType      = 'float16'
-                    fallbackDevice   = 'cpu'
-                    fallbackCompute  = 'int8'
-                    modelRevision    = 'ef77d90526ccd62cde3808ee70626a01e5cf83e4'
-                    fallbackRevision = 'd90ca5fe260221311c53c58e660288d3deb8d356'
-                    launchArguments  = '-B -I -X utf8 worker.py'
+                    provider            = 'stt'
+                    distribution        = 'faster-whisper==1.2.1'
+                    engine              = 'ctranslate2'
+                    defaultModel        = 'large-v3-turbo'
+                    model               = 'mobiuslabsgmbh/faster-whisper-large-v3-turbo'
+                    modelRevision       = '0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf'
+                    diarizationModel    = 'pyannote/speaker-diarization-3.1'
+                    diarizationRevision = '84fd25912480287da0247647c3d2b4853cb3ee5d'
+                    device              = 'cuda'
+                    computeType         = 'float16'
+                    fallbackDevice      = 'cpu'
+                    fallbackCompute     = 'int8'
+                    launchArguments     = '-B -I -X utf8 worker.py'
                 }
             }
         }

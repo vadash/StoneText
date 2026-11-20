@@ -14,7 +14,7 @@ namespace StoneText.App.Tests.Stt;
 /// </summary>
 public sealed class SttRuntimeTests
 {
-    private const string Section = """{"provider": "stt", "modelRevision": "ef77d90526ccd62cde3808ee70626a01e5cf83e4"}""";
+    private const string Section = """{"provider": "stt", "modelRevision": "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf"}""";
 
     [Fact]
     public void Read_hashes_the_manifest_section_and_reads_the_model_revision()
@@ -35,7 +35,7 @@ public sealed class SttRuntimeTests
         Assert.Equal(
             "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Section))),
             runtime.RuntimeRevision);
-        Assert.Equal("ef77d90526ccd62cde3808ee70626a01e5cf83e4", runtime.ModelRevision);
+        Assert.Equal("0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf", runtime.ModelRevision);
     }
 
     [Fact]

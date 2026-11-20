@@ -12,6 +12,7 @@ winget install Microsoft.PowerShell      # 7.4 or later, as pwsh
 ```
 
 - Define `GH_TOKEN` (or `GITHUB_TOKEN`) with `repo` scope before Fetch when the pinned CUDA Phonon release is private: `[Environment]::SetEnvironmentVariable('GH_TOKEN', (gh auth token), 'User')`. Without it that download fails.
+- Define `HF_TOKEN` (or `HUGGING_FACE_HUB_TOKEN`) before Fetch, with the pyannote model terms accepted on the Hub: the speaker-diarization snapshot is gated, so its one build-time download needs the user's token. The build reads it from the environment only; it is never written to the cache, the manifest, or a log.
 - The CUDA toolkit, `nvcc`, Rust and Visual Studio are not needed: the pinned component ships its own executable and runtime DLLs.
 - `build/tools/Set-GitHooks.ps1` needs no pinned tool; it writes the hook files and sets `core.hooksPath`.
 

@@ -430,19 +430,29 @@ function Get-WorkerModelSnapshots {
                 'audio_tokenizer/preprocessor_config.json' = 'omni_audio_tokenizer_preprocessor_config.json'
             }
         }
-        @{ Repo = 'Systran/faster-distil-whisper-small.en'; Commit = 'ef77d90526ccd62cde3808ee70626a01e5cf83e4'; Files = [ordered]@{
-                'config.json'              = 'stt_distil_config.json'
-                'model.bin'                = 'stt_distil_model.bin'
-                'preprocessor_config.json' = 'stt_distil_preprocessor_config.json'
-                'tokenizer.json'           = 'stt_distil_tokenizer.json'
-                'vocabulary.json'          = 'stt_distil_vocabulary.json'
+        @{ Repo = 'mobiuslabsgmbh/faster-whisper-large-v3-turbo'; Commit = '0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf'; Files = [ordered]@{
+                'config.json'              = 'stt_turbo_config.json'
+                'model.bin'                = 'stt_turbo_model.bin'
+                'preprocessor_config.json' = 'stt_turbo_preprocessor_config.json'
+                'tokenizer.json'           = 'stt_turbo_tokenizer.json'
+                'vocabulary.json'          = 'stt_turbo_vocabulary.json'
             }
         }
-        @{ Repo = 'Systran/faster-whisper-tiny'; Commit = 'd90ca5fe260221311c53c58e660288d3deb8d356'; Files = [ordered]@{
-                'config.json'    = 'stt_tiny_config.json'
-                'model.bin'      = 'stt_tiny_model.bin'
-                'tokenizer.json' = 'stt_tiny_tokenizer.json'
-                'vocabulary.txt' = 'stt_tiny_vocabulary.txt'
+        # The pipeline config names its segmentation and embedding snapshots by repo id, so both
+        # must sit in the cache for the offline load to resolve them. The cache folder keeps the
+        # ids the config uses, not the current Hub names.
+        @{ Repo = 'pyannote/speaker-diarization-3.1'; Commit = '84fd25912480287da0247647c3d2b4853cb3ee5d'; Files = [ordered]@{
+                'config.yaml' = 'stt_diarization_config.yaml'
+            }
+        }
+        @{ Repo = 'pyannote/segmentation-3.0'; Commit = 'e66f3d3b9eb0873085418a7b813d3b369bf160bb'; Files = [ordered]@{
+                'config.yaml'       = 'stt_segmentation_config.yaml'
+                'pytorch_model.bin' = 'stt_segmentation_model.bin'
+            }
+        }
+        @{ Repo = 'pyannote/wespeaker-voxceleb-resnet34-LM'; Commit = '837717ddb9ff5507820346191109dc79c958d614'; Files = [ordered]@{
+                'config.yaml'       = 'stt_embedding_config.yaml'
+                'pytorch_model.bin' = 'stt_embedding_model.bin'
             }
         }
     )

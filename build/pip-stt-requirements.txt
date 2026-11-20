@@ -1,6 +1,12 @@
+# The STT runtime closure. Every pin resolves --no-index from the download cache; torch is the
+# same pinned cu128 wheel the OmniVoice runtime uses, because pyannote's models are torch modules.
+# huggingface-hub stays on the last line whose validator translates pyannote 3.x's legacy
+# use_auth_token argument; pyannote 4.x would pull torchcodec and a shared FFmpeg build.
+torch==2.8.0+cu128
+torchaudio==2.8.0+cu128
 faster-whisper==1.2.1
 ctranslate2==4.8.5
-huggingface-hub==2.4.0
+huggingface-hub==0.25.2
 tokenizers==0.23.3
 onnxruntime==1.31.1
 av==18.1.0
@@ -24,3 +30,41 @@ idna==3.20
 truststore==0.10.5
 hf-xet==1.8.0
 colorama==0.4.6
+# pyannote speaker-diarization-3.1 and the closure its metadata declares.
+pyannote.audio==3.4.0
+pyannote.core==5.0.0
+pyannote.database==5.1.3
+pyannote.metrics==3.2.1
+pyannote.pipeline==3.0.1
+asteroid-filterbanks==0.4.0
+einops==0.8.1
+lightning==2.6.6
+pytorch-lightning==2.6.6
+lightning-utilities==0.15.3
+omegaconf==2.4.0
+pytorch-metric-learning==2.9.0
+torch-audiomentations==0.12.0
+torch-pitch-shift==1.2.5
+torchmetrics==1.9.0
+speechbrain==1.1.2
+hyperpyyaml==1.2.3
+ruamel.yaml==0.18.17
+ruamel.yaml.clib==0.2.15
+semver==3.1.2
+sentencepiece==0.2.3
+julius==0.2.8
+primePy==1.3
+sortedcontainers==2.4.0
+optuna==3.6.1
+alembic==1.16.5
+mako==1.4.3
+sqlalchemy==2.1.9
+colorlog==6.9.0
+# docopt ships only as an sdist upstream; pip builds it from the pinned tarball.
+docopt==0.6.2
+matplotlib==3.11.0
+contourpy==1.3.3
+cycler==0.12.1
+fonttools==4.60.1
+kiwisolver==1.4.9
+pyparsing==3.2.5
