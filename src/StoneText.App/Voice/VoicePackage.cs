@@ -2,8 +2,17 @@ using StoneText.App.Speech;
 
 namespace StoneText.App.Voice;
 
-/// <summary>One kept review row the save encodes: its order, source window, verbatim transcript, and golden flag.</summary>
-internal sealed record VoicePackageClip(int Index, double Start, double Duration, string Transcript, bool IsGolden);
+/// <summary>One kept review row the save encodes: its order, source window, verbatim transcript,
+/// golden flag, and, for a slice-B save, the ordered pieces it assembles. Slice C cuts each piece
+/// from the merged source and joins them with 300 ms silence; Start and Duration are the summary
+/// of that assembly.</summary>
+internal sealed record VoicePackageClip(
+    int Index,
+    double Start,
+    double Duration,
+    string Transcript,
+    bool IsGolden,
+    IReadOnlyList<VoicePiece>? Pieces = null);
 /// <summary>
 /// One voice save: the held chapter source, the kept rows, the voice identity fields, the
 /// provider id, and the per-provider area directory the one package folder lands in. The folder

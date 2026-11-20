@@ -4,15 +4,16 @@ using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
+using StoneText.App.Voice;
 using StoneText.App.Workflow;
 using Xunit;
 
 namespace StoneText.App.Tests.Voice;
 
 /// <summary>
-/// Voice ingress at the view-model seam: one dropped or picked chapter audio file is held by
-/// path, every refusal is an in-window Voice line naming the allow-list, and the live book and
-/// its lock never move. A cancelled picker changes nothing.
+/// Voice ingress at the view-model seam: one or more dropped or one picked chapter audio file
+/// is held in drop order, every refusal is an in-window Voice line naming the allow-list, and
+/// the live book and its lock never move. A cancelled picker changes nothing.
 /// </summary>
 public sealed class VoiceIngressTests
 {
@@ -103,17 +104,34 @@ public sealed class VoiceIngressTests
     }
 
     [Fact]
-    public async Task A_two_file_voice_drop_is_refused_with_the_allow_list()
+    public async Task A_multi_file_voice_drop_merges_in_drop_order()
     {
-        (MainWindowViewModel model, BookWorkflow workflow) = VoiceSetup("voice-ingress-two");
+        string directory = WorkPaths.NewCaseDirectory("voice-ingress-two-merge");
+        Directory.CreateDirectory(directory);
+        string merged = Path.Combine(directory, "merged.wav");
+        File.WriteAllBytes(merged, [0]);
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("voice-ingress-two")));
+        var model = new MainWindowViewModel(
+            workflow,
+            TtsProviderRegistry.Empty,
+            MarshalInline,
+            TestSettings.For(workflow.DataRoot),
+            new ScriptedPreviewPlayer(),
+            TestSettings.Document(workflow.DataRoot),
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(
+                [new("alpha.", 0.0, 6.0, "S")]),
+            merge: (paths, _) => Task.FromResult(new VoiceSourcePool(merged, directory, paths)),
+            packing: new VoicePackingSettings(MinClipsPerSpeaker: 1));
+        model.ShowVoiceCommand.Execute(null);
         string first = Path.Combine(WorkPaths.NewCaseDirectory("voice-ingress-two-source"), "a.mp3");
         string second = Path.Combine(WorkPaths.NewCaseDirectory("voice-ingress-two-source"), "b.wav");
 
         await model.DropAsync([first, second]);
+        await model.VoiceTranscription;
 
-        AssertVoiceRefusalNamesAllowList(model);
-        Assert.False(model.Voice.HasVoiceSource);
-        Assert.Null(model.Voice.VoiceSourcePath);
+        Assert.False(model.Voice.HasVoiceFailure);
+        Assert.Equal(merged, model.Voice.VoiceSourcePath);
+        Assert.Equal("a.mp3, b.wav", model.Voice.VoiceSourceName);
         Assert.Null(workflow.ReadSnapshot().Import);
     }
 

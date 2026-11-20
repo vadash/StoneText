@@ -1,6 +1,5 @@
 using StoneText.App.Speech;
 using StoneText.App.Stt;
-using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -11,77 +10,64 @@ using Xunit;
 namespace StoneText.App.Tests.Voice;
 
 /// <summary>
-/// The Voice transcription-to-review workflow at the view-model seam: accepting a source
-/// transcribes scripted words, slices them into clips, and publishes every review row unkept
-/// with no star. Row play opens the source at the row span, keep/golden/edit delegate to the
-/// review state, and every transcription or slicing failure is an in-window Voice line. No
-/// worker process starts here.
+/// The Voice transcription-to-review workflow at the view-model seam: accepting a source runs
+/// its merge and transcription, packs the speaker-labeled words into ranked groups, and
+/// publishes every row unkept with no star. Row play opens the first piece, keep/golden/edit
+/// delegate to the grouped review, and every merge, transcription, or empty-result failure is
+/// an in-window Voice line. No worker process starts here.
 /// </summary>
 public sealed class ClipReviewWorkflowTests
 {
-    private static List<SttProtocol.SttWord> Words(int count, double step = 1.0, double length = 0.8)
-    {
-        var words = new List<SttProtocol.SttWord>(count);
-        for (int i = 0; i < count; i++)
-            words.Add(new($"{Word(i)}.", i * step, i * step + length));
-        return words;
-    }
+    private static List<SttProtocol.SttWord> Words(int clips, string speaker = "S", double offset = 0) =>
+        Enumerable.Range(0, clips)
+            .Select(i => new SttProtocol.SttWord($"clip{i}.", offset + i * 7.0, offset + i * 7.0 + 6.0, speaker))
+            .ToList();
 
-    private static string Word(int i) => i switch
-    {
-        0 => "alpha",
-        1 => "bravo",
-        2 => "charlie",
-        3 => "delta",
-        4 => "echo",
-        5 => "foxtrot",
-        6 => "golf",
-        _ => $"word{i}",
-    };
+    private static VoicePackingSettings OneClipFloor(int topSpeakers = 5, int minClips = 1) =>
+        new(800, topSpeakers, minClips, 50);
 
     private static VoiceViewModel Model(
         Func<string, CancellationToken, Task<IReadOnlyList<SttProtocol.SttWord>>>? transcribe = null,
-        Func<IReadOnlyList<SttProtocol.SttWord>, IReadOnlyList<ReferenceClip>>? slice = null,
-        SpanPlayer? player = null)
+        SpanPlayer? player = null,
+        Func<VoiceSaveArguments, CancellationToken, Task<VoicePackageSaveResult>>? save = null,
+        Func<IReadOnlyList<string>, CancellationToken, Task<VoiceSourcePool>>? merge = null,
+        VoicePackingSettings? packing = null)
     {
-        var model = new VoiceViewModel(
-            transcribe ?? ((_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(14))),
-            slice ?? ClipSlicer.Slice,
-            player ?? new SpanPlayer());
-        return model;
+        return new VoiceViewModel(
+            transcribe ?? ((_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(3))),
+            player ?? new SpanPlayer(),
+            save,
+            merge,
+            packing ?? OneClipFloor());
     }
 
     [Fact]
-    public async Task Accepting_a_source_transcribes_slices_and_publishes_unkept_rows()
+    public async Task Accepting_a_source_packs_speakers_and_publishes_unkept_rows()
     {
-        var words = Words(14);
-        var expected = ClipSlicer.Slice(words);
+        var words = new List<SttProtocol.SttWord>([.. Words(2, "A"), .. Words(2, "B", 20)]);
         var model = Model(transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words));
 
         await model.AcceptForReviewAsync("chapter.mp3");
 
         Assert.Equal("chapter.mp3", model.VoiceSourcePath);
         Assert.False(model.HasVoiceFailure);
-        Assert.Equal(expected.Count, model.ClipRows.Count);
-        for (int i = 0; i < expected.Count; i++)
-        {
-            Assert.Equal(expected[i].Index, model.ClipRows[i].Index);
-            Assert.Equal(expected[i].Start, model.ClipRows[i].Start, precision: 6);
-            Assert.Equal(expected[i].Duration, model.ClipRows[i].Duration, precision: 6);
-            Assert.Equal(expected[i].Transcript, model.ClipRows[i].Transcript);
-        }
+        Assert.Equal(2, model.SpeakerGroups.Count);
+        Assert.Equal(["001", "002"], model.SpeakerGroups.Select(group => group.NumberLabel));
+        Assert.Equal(["001", "002"], model.SpeakerGroups.Select(group => group.Name));
+        Assert.Equal(4, model.ClipRows.Count);
+        Assert.Equal([0, 1, 2, 3], model.ClipRows.Select(row => row.Index));
         Assert.Equal(0, model.KeptCount);
         Assert.All(model.ClipRows, row => Assert.False(row.IsKept));
         Assert.False(model.HasGolden);
+        Assert.Equal(6.0, model.ClipRows[0].Duration, precision: 6);
+        Assert.Equal(20.0, model.ClipRows[2].Start, precision: 6);
     }
 
     [Fact]
     public async Task Beyond_thirty_rows_publishes_every_row_unkept_with_no_star()
     {
-        var clips = Enumerable.Range(0, 35)
-            .Select(i => new ReferenceClip(i, i * 6.0, 6.0, $"clip {i}"))
-            .ToList();
-        var model = Model(slice: _ => clips);
+        var model = Model(transcribe: (_, _) =>
+            Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(35)));
 
         await model.AcceptForReviewAsync("chapter.mp3");
 
@@ -92,13 +78,9 @@ public sealed class ClipReviewWorkflowTests
     }
 
     [Fact]
-    public async Task ToggleKeep_false_moves_the_star_to_the_first_kept_row()
+    public async Task ToggleKeep_false_moves_the_group_star_to_the_first_kept_row()
     {
-        var clips = Enumerable.Range(0, 3)
-            .Select(i => new ReferenceClip(i, i * 6.0, 6.0, $"clip {i}"))
-            .ToList();
-        var model = Model(slice: _ => clips);
-
+        var model = Model();
         await model.AcceptForReviewAsync("chapter.mp3");
         model.ToggleVoiceKeepCommand.Execute(0);
         model.ToggleVoiceKeepCommand.Execute(1);
@@ -119,13 +101,10 @@ public sealed class ClipReviewWorkflowTests
     }
 
     [Fact]
-    public async Task SetGolden_moves_the_one_star_and_keeps_that_row()
+    public async Task SetGolden_moves_the_group_star_and_keeps_that_row()
     {
-        var clips = Enumerable.Range(0, 35)
-            .Select(i => new ReferenceClip(i, i * 6.0, 6.0, $"clip {i}"))
-            .ToList();
-        var model = Model(slice: _ => clips);
-
+        var model = Model(transcribe: (_, _) =>
+            Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(35)));
         await model.AcceptForReviewAsync("chapter.mp3");
 
         model.SetVoiceGoldenCommand.Execute(33);
@@ -139,12 +118,11 @@ public sealed class ClipReviewWorkflowTests
     [Fact]
     public async Task Transcript_commit_is_verbatim_with_no_retranscribe()
     {
-        var words = Words(14);
         int runs = 0;
         var model = Model(transcribe: (_, _) =>
         {
             runs++;
-            return Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words);
+            return Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(3));
         });
 
         await model.AcceptForReviewAsync("chapter.mp3");
@@ -157,21 +135,26 @@ public sealed class ClipReviewWorkflowTests
     }
 
     [Fact]
-    public async Task Play_opens_the_source_at_the_exact_row_span()
+    public async Task Play_opens_the_first_piece_span_and_highlights_the_row()
     {
-        var clips = new List<ReferenceClip> { new(0, 4.5, 6.0, "alpha. bravo.") };
         var player = new SpanPlayer();
-        var model = Model(slice: _ => clips, player: player);
+        var model = Model(
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(
+                [new("alpha.", 4.5, 10.5), new("bravo.", 11.5, 17.5)]),
+            player: player);
 
         await model.AcceptForReviewAsync("chapter.mp3");
-
         model.PlayVoiceClipCommand.Execute(0);
+        model.PlayVoiceClipCommand.Execute(1);
 
-        Assert.Single(player.Opens);
+        Assert.Equal(2, player.Opens.Count);
         Assert.Equal("chapter.mp3", player.Opens[0].Path);
         Assert.Equal(4.5, player.Opens[0].Start, precision: 6);
         Assert.Equal(6.0, player.Opens[0].Duration, precision: 6);
-        Assert.Equal(1, player.PlayCount);
+        Assert.Equal(11.5, player.Opens[1].Start, precision: 6);
+        Assert.False(model.ClipRows[0].IsPlaying);
+        Assert.True(model.ClipRows[1].IsPlaying);
+        Assert.Equal(2, player.PlayCount);
     }
 
     [Fact]
@@ -181,7 +164,8 @@ public sealed class ClipReviewWorkflowTests
             "STT worker reported an audio failure: boom.",
             SttFailureKind.WorkerReported,
             SttFailureCategory.AudioUnreadable);
-        var model = Model(transcribe: (_, _) => Task.FromException<IReadOnlyList<SttProtocol.SttWord>>(failure));
+        var model = Model(transcribe: (_, _) =>
+            Task.FromException<IReadOnlyList<SttProtocol.SttWord>>(failure));
 
         await model.AcceptForReviewAsync("chapter.mp3");
 
@@ -192,7 +176,7 @@ public sealed class ClipReviewWorkflowTests
     }
 
     [Fact]
-    public async Task Empty_words_are_a_slicing_failure_line_not_silence()
+    public async Task Empty_words_are_a_failure_line_not_silence()
     {
         var model = Model(transcribe: (_, _) =>
             Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>([]));
@@ -206,36 +190,108 @@ public sealed class ClipReviewWorkflowTests
     }
 
     [Fact]
-    public async Task Slicing_exception_is_a_voice_line()
-    {
-        var model = Model(
-            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(14)),
-            slice: _ => throw new InvalidOperationException("slicer blew up"));
-
-        await model.AcceptForReviewAsync("chapter.mp3");
-
-        Assert.True(model.HasVoiceFailure);
-        Assert.Contains("slicer blew up", model.VoiceFailureText, StringComparison.Ordinal);
-        Assert.Empty(model.ClipRows);
-    }
-
-    [Fact]
     public async Task A_new_accept_replaces_the_rows_and_clears_the_old_line()
     {
-        var clips = new List<ReferenceClip> { new(0, 0.0, 6.0, "alpha.") };
-        var model = Model(slice: _ => clips);
+        var model = Model();
         model.Refuse("old line");
 
         await model.AcceptForReviewAsync("chapter.mp3");
 
         Assert.False(model.HasVoiceFailure);
-        Assert.Single(model.ClipRows);
+        Assert.Equal(3, model.ClipRows.Count);
+    }
+
+    [Fact]
+    public async Task Hidden_speakers_are_noted_and_do_not_fail_the_review()
+    {
+        var words = new List<SttProtocol.SttWord>();
+        for (int speaker = 0; speaker < 8; speaker++)
+            words.AddRange(Words(1, $"s{speaker}"));
+        var model = Model(
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words),
+            packing: OneClipFloor(minClips: 5));
+
+        await model.AcceptForReviewAsync("chapter.mp3");
+
+        Assert.False(model.HasVoiceFailure);
+        Assert.Empty(model.ClipRows);
+        Assert.True(model.HasHiddenSpeakers);
+        Assert.Contains("8", model.HiddenSpeakersNote, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Multi_file_drop_transcribes_the_merged_pool_and_a_new_drop_replaces_it()
+    {
+        string firstDirectory = WorkPaths.NewCaseDirectory("voice-merge-first");
+        string secondDirectory = WorkPaths.NewCaseDirectory("voice-merge-second");
+        Directory.CreateDirectory(firstDirectory);
+        Directory.CreateDirectory(secondDirectory);
+        string firstMerged = Path.Combine(firstDirectory, "merged.wav");
+        string secondMerged = Path.Combine(secondDirectory, "merged.wav");
+        File.WriteAllBytes(firstMerged, [0]);
+        File.WriteAllBytes(secondMerged, [0]);
+        int merges = 0;
+        string? transcribed = null;
+        var model = Model(
+            transcribe: (path, _) =>
+            {
+                transcribed = path;
+                return Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(3));
+            },
+            merge: (paths, _) =>
+            {
+                merges++;
+                string directory = merges == 1 ? firstDirectory : secondDirectory;
+                string merged = merges == 1 ? firstMerged : secondMerged;
+                return Task.FromResult(new VoiceSourcePool(merged, directory, paths));
+            });
+
+        await model.AcceptForReviewAsync(["one.mp3", "two.mp3"]);
+        Assert.Equal(firstMerged, transcribed);
+        Assert.Equal("one.mp3, two.mp3", model.VoiceSourceName);
+        Assert.True(Directory.Exists(firstDirectory));
+
+        await model.AcceptForReviewAsync(["three.mp3", "four.mp3"]);
+
+        Assert.False(Directory.Exists(firstDirectory));
+        Assert.Equal(secondMerged, transcribed);
+        Assert.True(Directory.Exists(secondDirectory));
+        Assert.Equal(3, model.ClipRows.Count);
+    }
+
+    [Fact]
+    public async Task Leaving_the_voice_screen_discards_the_pool_and_rows()
+    {
+        string directory = WorkPaths.NewCaseDirectory("voice-leave-discard");
+        Directory.CreateDirectory(directory);
+        string merged = Path.Combine(directory, "merged.wav");
+        File.WriteAllBytes(merged, [0]);
+        var workflow = BookWorkflowFixture.Open(
+            Path.Combine(WorkPaths.NewCaseDirectory("voice-leave-data"), "data"));
+        var model = new MainWindowViewModel(
+            workflow,
+            TtsProviderRegistry.Empty,
+            action => action(),
+            TestSettings.For(workflow.DataRoot),
+            new SpanPlayer(),
+            TestSettings.Document(workflow.DataRoot),
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(3)),
+            merge: (paths, _) => Task.FromResult(new VoiceSourcePool(merged, directory, paths)),
+            packing: OneClipFloor());
+        model.ShowVoiceCommand.Execute(null);
+        await model.Voice.AcceptForReviewAsync(["one.mp3"]);
+        Assert.True(Directory.Exists(directory));
+
+        model.ShowSettingsCommand.Execute(null);
+
+        Assert.False(Directory.Exists(directory));
+        Assert.False(model.Voice.HasVoiceSource);
+        Assert.Empty(model.Voice.ClipRows);
     }
 
     [Fact]
     public async Task Dropping_a_source_on_the_voice_screen_starts_its_transcription()
     {
-        var words = Words(14);
         var workflow = BookWorkflowFixture.Open(
             Path.Combine(WorkPaths.NewCaseDirectory("voice-review-drop"), "data"));
         var player = new SpanPlayer();
@@ -246,7 +302,8 @@ public sealed class ClipReviewWorkflowTests
             TestSettings.For(workflow.DataRoot),
             player,
             TestSettings.Document(workflow.DataRoot),
-            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words));
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(3)),
+            packing: OneClipFloor());
         model.ShowVoiceCommand.Execute(null);
         string path = Path.Combine(WorkPaths.NewCaseDirectory("voice-review-drop-source"), "chapter.mp3");
 
@@ -261,7 +318,6 @@ public sealed class ClipReviewWorkflowTests
     [Fact]
     public async Task Picked_audio_starts_its_transcription_like_a_drop()
     {
-        var words = Words(14);
         var workflow = BookWorkflowFixture.Open(
             Path.Combine(WorkPaths.NewCaseDirectory("voice-review-pick"), "data"));
         var player = new SpanPlayer();
@@ -272,7 +328,8 @@ public sealed class ClipReviewWorkflowTests
             TestSettings.For(workflow.DataRoot),
             player,
             TestSettings.Document(workflow.DataRoot),
-            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words));
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(3)),
+            packing: OneClipFloor());
         model.ShowVoiceCommand.Execute(null);
         string path = Path.Combine(WorkPaths.NewCaseDirectory("voice-review-pick-source"), "chapter.wav");
         model.PickVoiceAudioPath = () => path;

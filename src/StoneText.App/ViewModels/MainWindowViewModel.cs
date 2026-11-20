@@ -43,9 +43,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// this type never reads the config file. <paramref name="document"/> is the same live record,
     /// passed to the casting screen so a ban or note is written as the user makes it.
     /// <paramref name="sttLaunch"/> carries the STT worker launch facts from the composition root.
-    /// <paramref name="transcribe"/>, <paramref name="slice"/>, and <paramref name="save"/>
-    /// override the Voice transcription, word slicer, and package save; all default to the
-    /// production runs, so tests script words through the same constructor the app uses.
+    /// <paramref name="transcribe"/>, <paramref name="save"/>, <paramref name="merge"/>, and
+    /// <paramref name="packing"/> override the Voice transcription, one-speaker package save,
+    /// drop merger, and packing tunables; all default to the production runs, so tests script
+    /// words through the same constructor the app uses.
     /// <paramref name="llmEntryCount"/> counts the LLM entries beside the executable; a null or
     /// missing count reads as zero so the online source stays unavailable. Tests script a
     /// count to avoid real-file reads in unit tests.
@@ -66,8 +67,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Action<bool>? applyTheme = null,
         VoiceSttLaunch? sttLaunch = null,
         Func<string, CancellationToken, Task<IReadOnlyList<Stt.SttProtocol.SttWord>>>? transcribe = null,
-        Func<IReadOnlyList<Stt.SttProtocol.SttWord>, IReadOnlyList<Voice.ReferenceClip>>? slice = null,
         Func<VoiceSaveArguments, CancellationToken, Task<Voice.VoicePackageSaveResult>>? save = null,
+        Func<IReadOnlyList<string>, CancellationToken, Task<Voice.VoiceSourcePool>>? merge = null,
+        Voice.VoicePackingSettings? packing = null,
         Func<int?>? llmEntryCount = null,
         Func<OnlineAnalysisRunner>? createOnlineRunner = null,
         Func<int, WorkerLoadSample?>? workerLoadProbe = null,
@@ -97,10 +99,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             document,
             message => NoteFailure(AppScreen.Voice, message));
         Voice = new VoiceViewModel(
-            transcribe ?? StoneText.App.Voice.VoiceLifecycle.TranscriberFor(sttLaunch),
-            slice ?? StoneText.App.Voice.ClipSlicer.Slice,
+            transcribe ?? StoneText.App.Voice.VoiceLifecycle.TranscriberFor(
+                sttLaunch, document.Current.SttBatchSize),
             player,
-            save ?? StoneText.App.Voice.VoiceLifecycle.SaverFor(sttLaunch, workflow.DataRoot));
+            save ?? StoneText.App.Voice.VoiceLifecycle.SaverFor(sttLaunch, workflow.DataRoot),
+            merge ?? (sttLaunch is null ? null : StoneText.App.Voice.VoiceLifecycle.PoolFor(sttLaunch)),
+            packing ?? StoneText.App.Voice.VoicePackingSettings.FromConfig(document.Current));
         Voice.SaveCompleted += _voiceLifecycle.SeedSavedVoiceNote;
         Voice.SaveCompleted += (result, _) => Activity.Note(
             StoneText.App.Activity.ActivityKind.Note,

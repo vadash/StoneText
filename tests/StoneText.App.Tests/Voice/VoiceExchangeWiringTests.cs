@@ -16,9 +16,10 @@ namespace StoneText.App.Tests.Voice;
 /// </summary>
 public sealed class VoiceExchangeWiringTests
 {
-    private static List<ReferenceClip> Clips() => Enumerable.Range(0, 3)
-        .Select(i => new ReferenceClip(i, i * 6.0, 6.0, $"clip {i} transcript"))
-        .ToList();
+    private static List<SttProtocol.SttWord> Words() =>
+        Enumerable.Range(0, 3)
+            .Select(i => new SttProtocol.SttWord($"clip{i}.", i * 7.0, i * 7.0 + 6.0, "S"))
+            .ToList();
 
     private static (MainWindowViewModel Model, string Work, string Package) SavedModel(string label)
     {
@@ -27,7 +28,6 @@ public sealed class VoiceExchangeWiringTests
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Open(dataRoot);
         string package = WriteSourcePackage(Path.Combine(work, "my-voice"));
-        var words = new List<SttProtocol.SttWord> { new("alpha.", 0.0, 6.0) };
         var model = new MainWindowViewModel(
             workflow,
             TtsProviderRegistry.Empty,
@@ -35,10 +35,10 @@ public sealed class VoiceExchangeWiringTests
             TestSettings.For(workflow.DataRoot),
             new ScriptedPreviewPlayer(),
             TestSettings.Document(workflow.DataRoot),
-            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words),
-            slice: _ => Clips(),
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words()),
             save: (_, _) => Task.FromResult(new VoicePackageSaveResult(
-                package, Path.Combine(package, "voice.json"), [])));
+                package, Path.Combine(package, "voice.json"), [])),
+            packing: new VoicePackingSettings(MinClipsPerSpeaker: 1));
         model.ShowVoiceCommand.Execute(null);
         return (model, work, package);
     }
@@ -49,7 +49,6 @@ public sealed class VoiceExchangeWiringTests
         dataRoot = Path.Combine(work, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Open(dataRoot);
-        var words = new List<SttProtocol.SttWord> { new("alpha.", 0.0, 6.0) };
         var model = new MainWindowViewModel(
             workflow,
             TtsProviderRegistry.Empty,
@@ -57,8 +56,8 @@ public sealed class VoiceExchangeWiringTests
             TestSettings.For(workflow.DataRoot),
             new ScriptedPreviewPlayer(),
             TestSettings.Document(workflow.DataRoot),
-            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words),
-            slice: _ => Clips());
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words()),
+            packing: new VoicePackingSettings(MinClipsPerSpeaker: 1));
         model.ShowVoiceCommand.Execute(null);
         return model;
     }
@@ -69,9 +68,10 @@ public sealed class VoiceExchangeWiringTests
         await model.VoiceTranscription;
         model.Voice.ToggleVoiceKeepCommand.Execute(0);
         model.Voice.ToggleVoiceKeepCommand.Execute(1);
-        model.Voice.VoiceName = "My Voice";
+        VoiceSpeakerGroupViewModel group = model.Voice.SpeakerGroups[0];
+        group.Name = "My Voice";
         model.Voice.SetVoiceGoldenCommand.Execute(2);
-        model.Voice.SaveVoiceCommand.Execute(null);
+        group.SaveCommand.Execute(null);
         await model.Voice.VoiceSave;
     }
 

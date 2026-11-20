@@ -46,7 +46,6 @@ public sealed partial class ActivityDockTests
         string dataRoot,
         AnalyzeRun? analyze = null,
         TtsProviderRegistry? providers = null,
-        Func<IReadOnlyList<SttProtocol.SttWord>, IReadOnlyList<ReferenceClip>>? slice = null,
         Func<VoiceSaveArguments, CancellationToken, Task<VoicePackageSaveResult>>? save = null,
         Func<DateTimeOffset>? clock = null,
         Func<int, WorkerLoadSample?>? workerLoadProbe = null)
@@ -62,7 +61,6 @@ public sealed partial class ActivityDockTests
             new ScriptedPreviewPlayer(),
             TestSettings.Document(dataRoot),
             transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>([]),
-            slice: slice ?? (_ => []),
             save: save ?? ((_, _) => throw new InvalidOperationException("save is not wired")),
             clock: clock,
             workerLoadProbe: workerLoadProbe);

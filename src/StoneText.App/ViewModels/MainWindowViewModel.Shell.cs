@@ -176,6 +176,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             Casting.NotifyCastingClosed();
         if (previous == AppScreen.Review && screen != AppScreen.Review)
             ClearMergeStaging();
+        if (previous == AppScreen.Voice && screen != AppScreen.Voice)
+            Voice.DiscardSource();
         ActiveScreen = screen;
         RaiseActiveScreen();
         if (screen == AppScreen.Casting)

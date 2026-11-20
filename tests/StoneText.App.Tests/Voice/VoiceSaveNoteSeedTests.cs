@@ -11,21 +11,21 @@ using Xunit;
 namespace StoneText.App.Tests.Voice;
 
 /// <summary>
-/// The save-time note seed at the shell seam: a successful save records the packaged note in the
-/// configuration under the saved package slug, and a cleared note removes it.
+/// The save-time note seed at the shell seam: a successful per-speaker save records the
+/// packaged note in the configuration under that package's slug, and a cleared note removes it.
 /// </summary>
 public sealed class VoiceSaveNoteSeedTests
 {
-    private static List<ReferenceClip> Clips() => Enumerable.Range(0, 3)
-        .Select(i => new ReferenceClip(i, i * 6.0, 6.0, $"clip {i} transcript"))
-        .ToList();
+    private static List<SttProtocol.SttWord> Words() =>
+        Enumerable.Range(0, 3)
+            .Select(i => new SttProtocol.SttWord($"clip{i}.", i * 7.0, i * 7.0 + 6.0, "S"))
+            .ToList();
 
     private static MainWindowViewModel Shell(
         BookWorkflow workflow,
         ConfigDocument document,
         Func<VoiceSaveArguments, CancellationToken, Task<VoicePackageSaveResult>> save)
     {
-        var words = new List<SttProtocol.SttWord> { new("alpha.", 0.0, 6.0) };
         return new MainWindowViewModel(
             workflow,
             TtsProviderRegistry.Empty,
@@ -33,9 +33,17 @@ public sealed class VoiceSaveNoteSeedTests
             TestSettings.For(workflow.DataRoot),
             new ScriptedPreviewPlayer(),
             document,
-            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words),
-            slice: _ => Clips(),
-            save: save);
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words()),
+            save: save,
+            packing: new VoicePackingSettings(MinClipsPerSpeaker: 1));
+    }
+
+    private static async Task<VoiceSpeakerGroupViewModel> ReviewedAsync(MainWindowViewModel model, string caseDirectory)
+    {
+        model.ShowVoiceCommand.Execute(null);
+        await model.DropAsync([Path.Combine(caseDirectory, "chapter.mp3")]);
+        await model.VoiceTranscription;
+        return model.Voice.SpeakerGroups[0];
     }
 
     [Fact]
@@ -44,19 +52,17 @@ public sealed class VoiceSaveNoteSeedTests
         string caseDirectory = WorkPaths.NewCaseDirectory("voice-note-seed");
         var workflow = BookWorkflowFixture.Open(Path.Combine(caseDirectory, "data"));
         var document = TestSettings.Document(caseDirectory);
-        var model = Shell(workflow, document, (arguments, _) => Task.FromResult(new VoicePackageSaveResult(
+        var model = Shell(workflow, document, (_, _) => Task.FromResult(new VoicePackageSaveResult(
             Path.Combine(caseDirectory, "area", "test-voice"),
             Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), [])));
-        model.ShowVoiceCommand.Execute(null);
-        await model.DropAsync([Path.Combine(caseDirectory, "chapter.mp3")]);
-        await model.VoiceTranscription;
-        model.Voice.VoiceName = "Test Voice";
-        model.Voice.VoiceNote = "Warm and steady.";
+        VoiceSpeakerGroupViewModel group = await ReviewedAsync(model, caseDirectory);
+        group.Name = "Test Voice";
+        group.Note = "Warm and steady.";
         model.Voice.ToggleVoiceKeepCommand.Execute(0);
         model.Voice.ToggleVoiceKeepCommand.Execute(1);
         model.Voice.SetVoiceGoldenCommand.Execute(2);
 
-        model.Voice.SaveVoiceCommand.Execute(null);
+        group.SaveCommand.Execute(null);
         await model.Voice.VoiceSave;
 
         Assert.Equal(
@@ -70,19 +76,17 @@ public sealed class VoiceSaveNoteSeedTests
         string caseDirectory = WorkPaths.NewCaseDirectory("voice-note-seed-empty");
         var workflow = BookWorkflowFixture.Open(Path.Combine(caseDirectory, "data"));
         var document = TestSettings.Document(caseDirectory);
-        var model = Shell(workflow, document, (arguments, _) => Task.FromResult(new VoicePackageSaveResult(
+        var model = Shell(workflow, document, (_, _) => Task.FromResult(new VoicePackageSaveResult(
             Path.Combine(caseDirectory, "area", "test-voice"),
             Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), [])));
-        model.ShowVoiceCommand.Execute(null);
-        await model.DropAsync([Path.Combine(caseDirectory, "chapter.mp3")]);
-        await model.VoiceTranscription;
-        model.Voice.VoiceName = "Test Voice";
-        model.Voice.VoiceNote = "   ";
+        VoiceSpeakerGroupViewModel group = await ReviewedAsync(model, caseDirectory);
+        group.Name = "Test Voice";
+        group.Note = "   ";
         model.Voice.ToggleVoiceKeepCommand.Execute(0);
         model.Voice.ToggleVoiceKeepCommand.Execute(1);
         model.Voice.SetVoiceGoldenCommand.Execute(2);
 
-        model.Voice.SaveVoiceCommand.Execute(null);
+        group.SaveCommand.Execute(null);
         await model.Voice.VoiceSave;
 
         Assert.Null(document.NoteFor(new VoiceReference("omnivoice", "test-voice")));
@@ -94,26 +98,24 @@ public sealed class VoiceSaveNoteSeedTests
         string caseDirectory = WorkPaths.NewCaseDirectory("voice-note-seed-resave");
         var workflow = BookWorkflowFixture.Open(Path.Combine(caseDirectory, "data"));
         var document = TestSettings.Document(caseDirectory);
-        var model = Shell(workflow, document, (arguments, _) => Task.FromResult(new VoicePackageSaveResult(
+        var model = Shell(workflow, document, (_, _) => Task.FromResult(new VoicePackageSaveResult(
             Path.Combine(caseDirectory, "area", "test-voice"),
             Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), [])));
-        model.ShowVoiceCommand.Execute(null);
-        await model.DropAsync([Path.Combine(caseDirectory, "chapter.mp3")]);
-        await model.VoiceTranscription;
-        model.Voice.VoiceName = "Test Voice";
-        model.Voice.VoiceNote = "Warm and steady.";
+        VoiceSpeakerGroupViewModel group = await ReviewedAsync(model, caseDirectory);
+        group.Name = "Test Voice";
+        group.Note = "Warm and steady.";
         model.Voice.ToggleVoiceKeepCommand.Execute(0);
         model.Voice.ToggleVoiceKeepCommand.Execute(1);
         model.Voice.SetVoiceGoldenCommand.Execute(2);
 
-        model.Voice.SaveVoiceCommand.Execute(null);
+        group.SaveCommand.Execute(null);
         await model.Voice.VoiceSave;
         Assert.Equal(
             "Warm and steady.",
             document.NoteFor(new VoiceReference("omnivoice", "test-voice")));
 
-        model.Voice.VoiceNote = "   ";
-        model.Voice.SaveVoiceCommand.Execute(null);
+        group.Note = "   ";
+        group.SaveCommand.Execute(null);
         await model.Voice.VoiceSave;
 
         Assert.Null(document.NoteFor(new VoiceReference("omnivoice", "test-voice")));
@@ -126,25 +128,23 @@ public sealed class VoiceSaveNoteSeedTests
         var workflow = BookWorkflowFixture.Open(Path.Combine(caseDirectory, "data"));
         var document = TestSettings.Document(caseDirectory);
         VoiceSaveArguments? captured = null;
-        MainWindowViewModel? model = null;
-        model = Shell(workflow, document, (arguments, _) =>
+        VoiceSpeakerGroupViewModel? group = null;
+        var model = Shell(workflow, document, (arguments, _) =>
         {
             captured = arguments;
-            model!.Voice.VoiceNote = "Edited mid-save.";
+            group!.Note = "Edited mid-save.";
             return Task.FromResult(new VoicePackageSaveResult(
                 Path.Combine(caseDirectory, "area", "test-voice"),
                 Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), []));
         });
-        model.ShowVoiceCommand.Execute(null);
-        await model.DropAsync([Path.Combine(caseDirectory, "chapter.mp3")]);
-        await model.VoiceTranscription;
-        model.Voice.VoiceName = "Test Voice";
-        model.Voice.VoiceNote = "Packaged note.";
+        group = await ReviewedAsync(model, caseDirectory);
+        group.Name = "Test Voice";
+        group.Note = "Packaged note.";
         model.Voice.ToggleVoiceKeepCommand.Execute(0);
         model.Voice.ToggleVoiceKeepCommand.Execute(1);
         model.Voice.SetVoiceGoldenCommand.Execute(2);
 
-        model.Voice.SaveVoiceCommand.Execute(null);
+        group.SaveCommand.Execute(null);
         await model.Voice.VoiceSave;
 
         Assert.Equal("Packaged note.", captured?.Note);

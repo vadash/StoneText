@@ -790,9 +790,9 @@ public partial class MainWindow : Window
 
     private string? PickVoiceExportPath()
     {
-        // The default name follows the voice being exported, falling back to the
-        // extension-bearing placeholder when nothing names it yet.
-        string name = _model.Voice.VoiceName.Trim();
+        // The default name follows the most recently saved voice, falling back to the
+        // extension-bearing placeholder when nothing has saved yet.
+        string name = _model.Voice.SavedVoiceName.Trim();
         var dialog = new SaveFileDialog
         {
             Title = "Export voice",

@@ -1001,6 +1001,67 @@
                                 </StackPanel>
                             </Grid>
 
+                            <TextBlock Text="Speech to text" Style="{StaticResource StepLabel}" Margin="0,12,0,6" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,12,10">
+                                    <TextBlock Text="STT batch size (1-8)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.SttBatchSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsSttBatchSize" />
+                                    <TextBlock Text="Word-timestamp batch the isolated worker runs with."
+                                               Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="12,0,0,10">
+                                    <TextBlock Text="Speaker pause split (ms, 300-1500)"
+                                               Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.SpeakerPauseSplitMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsSpeakerPauseSplit" />
+                                    <TextBlock Text="Gap over this length ends a per-speaker piece."
+                                               Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,12,10">
+                                    <TextBlock Text="Top speakers" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.TopSpeakers, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsTopSpeakers" />
+                                    <TextBlock Text="Speakers ranked by speech seconds that reach review."
+                                               Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="1" Margin="12,0,0,10">
+                                    <TextBlock Text="Minimum clips per speaker"
+                                               Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.MinClipsPerSpeaker, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsMinClips" />
+                                    <TextBlock Text="Speakers under this packed clip count stay hidden."
+                                               Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="Maximum clips per speaker"
+                                               Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.MaxClipsPerSpeaker, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsMaxClips" />
+                                    <TextBlock Text="Oldest packed clips are kept first when the cap applies."
+                                               Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+
                             <Border Height="1" Margin="0,12,0,0"
                                     Background="{DynamicResource ThemeDividerBrush}" />
 
@@ -1194,10 +1255,10 @@
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
-                <!-- Voice: the unnumbered helper screen beside Settings. Ingress holds one
-                     chapter audio file from a drop or the browse command; every refusal is an
-                     in-window line naming the allow-list, never a dialog. The review list owns
-                     its scroll and virtualizes, so the window stays usable at 500+ rows. -->
+                <!-- Voice: the unnumbered helper screen beside Settings. Ingress holds one or
+                     more chapter audio files in drop order; every refusal is an in-window line
+                     naming the allow-list, never a dialog. Each visible speaker owns a header and
+                     its own Save, and the groups scroll as one surface. -->
                 <Grid Visibility="{Binding IsVoiceActive, Converter={StaticResource BoolToVisibility}}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -1207,7 +1268,7 @@
                     <StackPanel Grid.Row="0">
                         <TextBlock Text="Voice" Style="{StaticResource PageTitle}"
                                    AutomationProperties.AutomationId="VoiceHeader" />
-                        <TextBlock Text="Build a custom voice from one chapter audio file."
+                        <TextBlock Text="Build custom voices from chapter audio files."
                                    Style="{StaticResource PagePurpose}" />
                         <Button Content="Choose audio…" Style="{StaticResource SecondaryButton}"
                                 Command="{Binding VoiceAudioCommand}" HorizontalAlignment="Left"
@@ -1226,7 +1287,7 @@
                             <StackPanel>
                                 <TextBlock Text="No voice audio yet" Style="{StaticResource EmptyStateTitle}"
                                            AutomationProperties.AutomationId="VoiceEmptyTitle" />
-                                <TextBlock Text="Drop one chapter audio file (mp3, wav, m4a, ogg, flac) anywhere in this window, or choose a file."
+                                <TextBlock Text="Drop one or more chapter audio files (mp3, wav, m4a, ogg, flac) anywhere in this window, in play order, or choose a file."
                                            Style="{StaticResource EmptyStateBody}"
                                            AutomationProperties.AutomationId="VoiceEmptyBody" />
                             </StackPanel>
@@ -1237,116 +1298,145 @@
                         <TextBlock Text="{Binding Voice.VoiceStageText}" Style="{StaticResource BodyMuted}"
                                    Visibility="{Binding Voice.HasVoiceStage, Converter={StaticResource BoolToVisibility}}"
                                    AutomationProperties.AutomationId="VoiceStage" />
+                        <TextBlock Text="{Binding Voice.HiddenSpeakersNote}" Style="{StaticResource MetaText}"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding Voice.HasHiddenSpeakers, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AutomationId="VoiceHiddenNote" />
                         <Border Style="{StaticResource FailureBorder}"
                                 Visibility="{Binding Voice.HasVoiceFailure, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="{Binding Voice.VoiceFailureText}" Style="{StaticResource FailureText}"
                                        AutomationProperties.AutomationId="VoiceFailure" />
                         </Border>
                     </StackPanel>
-                    <ListBox Grid.Row="1" ItemsSource="{Binding Voice.ClipRows}"
-                             BorderThickness="0" Background="Transparent" Padding="0"
-                             HorizontalContentAlignment="Stretch"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             VirtualizingPanel.IsVirtualizing="True"
-                             VirtualizingPanel.VirtualizationMode="Recycling"
-                             ItemContainerStyle="{StaticResource PlainListBoxItem}"
-                             AutomationProperties.AutomationId="VoiceClipList">
-                        <ListBox.Resources>
-                            <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
-                        </ListBox.Resources>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Label Margin="2" HorizontalContentAlignment="Stretch"
-                                       AutomationProperties.AutomationId="VoiceClipRow">
-                                    <Grid HorizontalAlignment="Stretch">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="36" />
-                                            <ColumnDefinition Width="52" />
-                                            <ColumnDefinition Width="52" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{Binding Index}" Style="{StaticResource MetaText}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" Text="{Binding StartLabel}" Style="{StaticResource MetaText}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="2" Text="{Binding DurationLabel}" Style="{StaticResource MetaText}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBox Grid.Column="3" Text="{Binding Transcript, Mode=OneWay}"
-                                                 VerticalAlignment="Center" TextWrapping="Wrap"
-                                                 LostFocus="OnVoiceTranscriptCommit" KeyDown="OnVoiceTranscriptKeyDown"
-                                                 AutomationProperties.AutomationId="VoiceClipTranscript" />
-                                        <Button Grid.Column="4" Content="Play" Style="{StaticResource CompactButton}"
-                                                Command="{Binding DataContext.Voice.PlayVoiceClipCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                CommandParameter="{Binding Index}"
-                                                Margin="6,0,0,0" VerticalAlignment="Center"
-                                                AutomationProperties.AutomationId="VoiceClipPlay" />
-                                        <CheckBox Grid.Column="5" IsChecked="{Binding IsKept, Mode=OneWay}"
-                                                  Command="{Binding DataContext.Voice.ToggleVoiceKeepCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                  CommandParameter="{Binding Index}"
-                                                  VerticalAlignment="Center" Margin="6,0,0,0"
-                                                  AutomationProperties.AutomationId="VoiceClipKeep" />
-                                        <RadioButton Grid.Column="6" IsChecked="{Binding IsGolden, Mode=OneWay}"
-                                                     Command="{Binding DataContext.Voice.SetVoiceGoldenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                     CommandParameter="{Binding Index}"
-                                                     VerticalAlignment="Center" Margin="6,0,0,0" GroupName="VoiceGolden"
-                                                     AutomationProperties.AutomationId="VoiceClipGolden" />
-                                    </Grid>
-                                </Label>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <!-- The docked save bar: a sibling row below the scrolling review list, so
-                         Save stays pinned at 500+ rows. Counts and enablement read the live
-                         review through the Voice view model. -->
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  AutomationProperties.AutomationId="VoiceClipList">
+                        <ItemsControl ItemsSource="{Binding Voice.SpeakerGroups}" HorizontalAlignment="Stretch">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,18">
+                                        <Border Background="{DynamicResource ThemeSurfaceBrush}"
+                                                BorderBrush="{DynamicResource ThemeDividerBrush}"
+                                                BorderThickness="1" Padding="8" Margin="0,0,0,6"
+                                                AutomationProperties.AutomationId="VoiceSpeakerHeader">
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding NumberLabel}" FontSize="16" FontWeight="SemiBold"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource ThemeTextBrush}"
+                                                               AutomationProperties.AutomationId="VoiceSpeakerNumber" />
+                                                    <TextBlock Text="Speaker" Style="{StaticResource MetaText}"
+                                                               Margin="8,0,0,0" VerticalAlignment="Center" />
+                                                    <TextBlock Style="{StaticResource MetaText}" Margin="12,0,0,0"
+                                                               VerticalAlignment="Center"
+                                                               AutomationProperties.AutomationId="VoiceSpeakerCounts">
+                                                        <Run Text="{Binding KeptCount, Mode=OneWay}" />
+                                                        <Run Text=" kept · golden " />
+                                                        <Run Text="{Binding GoldenCount, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                    <Button Content="Save voice" Style="{StaticResource SecondaryButton}"
+                                                            Command="{Binding SaveCommand}" Margin="12,0,0,0"
+                                                            VerticalAlignment="Center"
+                                                            AutomationProperties.AutomationId="VoiceSpeakerSave" />
+                                                </StackPanel>
+                                                <WrapPanel Margin="0,6,0,0">
+                                                    <TextBlock Text="Name" Style="{StaticResource FieldLabel}"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBox Width="140" VerticalAlignment="Center" Margin="6,0,12,0"
+                                                             Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                             AutomationProperties.AutomationId="VoiceSpeakerName" />
+                                                    <TextBlock Text="Gender" Style="{StaticResource FieldLabel}"
+                                                               VerticalAlignment="Center" />
+                                                    <ComboBox Width="100" VerticalAlignment="Center" Margin="6,0,12,0"
+                                                              ItemsSource="{Binding DataContext.Voice.VoiceGenderOptions, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              SelectedItem="{Binding Gender, Mode=TwoWay}"
+                                                              AutomationProperties.AutomationId="VoiceSpeakerGender" />
+                                                    <TextBlock Text="Accent" Style="{StaticResource FieldLabel}"
+                                                               VerticalAlignment="Center" />
+                                                    <ComboBox Width="100" VerticalAlignment="Center" Margin="6,0,12,0"
+                                                              ItemsSource="{Binding DataContext.Voice.VoiceAccentOptions, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              SelectedItem="{Binding Accent, Mode=TwoWay}"
+                                                              AutomationProperties.AutomationId="VoiceSpeakerAccent" />
+                                                    <TextBlock Text="Note" Style="{StaticResource FieldLabel}"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBox Width="240" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                             Text="{Binding Note, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                             AutomationProperties.AutomationId="VoiceSpeakerNote" />
+                                                </WrapPanel>
+                                            </StackPanel>
+                                        </Border>
+                                        <ItemsControl ItemsSource="{Binding Rows}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Padding="2" AutomationProperties.AutomationId="VoiceClipRow">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Background" Value="Transparent" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                                                                        <Setter Property="Background"
+                                                                                Value="{DynamicResource ThemeHoverWashBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <Grid HorizontalAlignment="Stretch">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="36" />
+                                                                <ColumnDefinition Width="52" />
+                                                                <ColumnDefinition Width="52" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0" Text="{Binding Index}" Style="{StaticResource MetaText}"
+                                                                       VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding StartLabel}" Style="{StaticResource MetaText}"
+                                                                       VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="2" Text="{Binding DurationLabel}" Style="{StaticResource MetaText}"
+                                                                       VerticalAlignment="Center" />
+                                                            <TextBox Grid.Column="3" Text="{Binding Transcript, Mode=OneWay}"
+                                                                     VerticalAlignment="Center" TextWrapping="Wrap"
+                                                                     LostFocus="OnVoiceTranscriptCommit" KeyDown="OnVoiceTranscriptKeyDown"
+                                                                     AutomationProperties.AutomationId="VoiceClipTranscript" />
+                                                            <Button Grid.Column="4" Content="Play" Style="{StaticResource CompactButton}"
+                                                                    Command="{Binding DataContext.Voice.PlayVoiceClipCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                    CommandParameter="{Binding Index}"
+                                                                    Margin="6,0,0,0" VerticalAlignment="Center"
+                                                                    AutomationProperties.AutomationId="VoiceClipPlay" />
+                                                            <CheckBox Grid.Column="5" IsChecked="{Binding IsKept, Mode=OneWay}"
+                                                                      Command="{Binding DataContext.Voice.ToggleVoiceKeepCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                      CommandParameter="{Binding Index}"
+                                                                      VerticalAlignment="Center" Margin="6,0,0,0"
+                                                                      AutomationProperties.AutomationId="VoiceClipKeep" />
+                                                            <RadioButton Grid.Column="6" IsChecked="{Binding IsGolden, Mode=OneWay}"
+                                                                         Command="{Binding DataContext.Voice.SetVoiceGoldenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                         CommandParameter="{Binding Index}"
+                                                                         VerticalAlignment="Center" Margin="6,0,0,0"
+                                                                         AutomationProperties.AutomationId="VoiceClipGolden" />
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <!-- The file exchange row: Save lives in each speaker header, so this row
+                         only moves saved packages between machines. -->
                     <Border Grid.Row="2" BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0"
-                            Padding="8,8,8,4"
-                            AutomationProperties.AutomationId="VoiceSaveBar">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource MetaText}"
-                                       AutomationProperties.AutomationId="VoiceSaveCounts">
-                                <Run Text="{Binding Voice.KeptCount, Mode=OneWay}" />
-                                <Run Text=" kept" />
-                                <Run Text=" · " />
-                                <Run Text="golden: " />
-                                <Run Text="{Binding Voice.GoldenCount, Mode=OneWay}" />
-                            </TextBlock>
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                <TextBlock Text="Name" Style="{StaticResource FieldLabel}" />
-                                <TextBox Width="180" VerticalAlignment="Center"
-                                         Text="{Binding Voice.VoiceName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         AutomationProperties.AutomationId="VoiceSaveName" />
-                                <TextBlock Text="Gender" Style="{StaticResource FieldLabel}" Margin="12,0,6,0" />
-                                <ComboBox ItemsSource="{Binding Voice.VoiceGenderOptions}"
-                                          SelectedItem="{Binding Voice.VoiceGender, Mode=TwoWay}"
-                                          Width="110" VerticalAlignment="Center"
-                                          AutomationProperties.AutomationId="VoiceSaveGender" />
-                                <TextBlock Text="Accent" Style="{StaticResource FieldLabel}" Margin="12,0,6,0" />
-                                <ComboBox ItemsSource="{Binding Voice.VoiceAccentOptions}"
-                                          SelectedItem="{Binding Voice.VoiceAccent, Mode=TwoWay}"
-                                          Width="110" VerticalAlignment="Center"
-                                          AutomationProperties.AutomationId="VoiceSaveAccent" />
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                <TextBlock Text="Note" Style="{StaticResource FieldLabel}" />
-                                <TextBox Width="300" VerticalAlignment="Center"
-                                         Text="{Binding Voice.VoiceNote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         AutomationProperties.AutomationId="VoiceSaveNote" />
-                                <Button Content="Save voice" Style="{StaticResource SecondaryButton}"
-                                        Command="{Binding Voice.SaveVoiceCommand}"
-                                        Margin="12,0,0,0"
-                                        AutomationProperties.AutomationId="VoiceSaveButton" />
-                                <Button Content="Export voice…" Style="{StaticResource SecondaryButton}"
-                                        Command="{Binding VoiceExportCommand}"
-                                        Margin="8,0,0,0"
-                                        AutomationProperties.AutomationId="VoiceExportButton" />
-                                <Button Content="Import voice…" Style="{StaticResource SecondaryButton}"
-                                        Command="{Binding VoiceImportCommand}"
-                                        Margin="8,0,0,0"
-                                        AutomationProperties.AutomationId="VoiceImportButton" />
-                            </StackPanel>
+                            Padding="8,8,8,4">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Export voice…" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceExportCommand}"
+                                    AutomationProperties.AutomationId="VoiceExportButton" />
+                            <Button Content="Import voice…" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceImportCommand}"
+                                    Margin="8,0,0,0"
+                                    AutomationProperties.AutomationId="VoiceImportButton" />
                         </StackPanel>
                     </Border>
                 </Grid>

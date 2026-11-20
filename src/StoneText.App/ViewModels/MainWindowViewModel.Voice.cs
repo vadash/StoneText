@@ -5,11 +5,12 @@ namespace StoneText.App.ViewModels;
 /// <summary>
 /// Voice ingress, review, and file exchange: the drop gate the existing drop funnel reaches while
 /// the Voice screen is active, the browse command the view injects its audio picker into, and the
-/// export/import pair the view injects its voice file pickers into. Accepting one allow-listed
-/// file holds its path and starts its transcription; the review rows publish when it lands.
-/// Export moves the most recently saved package as one .stonevoice file; import restores one back
-/// under the custom voice area as a working voice. The lifecycle steps themselves live in the
-/// voice lifecycle module; this slice keeps only the gate, the pickers, and the commands.
+/// export/import pair the view injects its voice file pickers into. Accepting one or more
+/// allow-listed files in drop order starts the merged transcription; the grouped review rows
+/// publish when it lands. Export moves the most recently saved package as one .stonevoice file;
+/// import restores one back under the custom voice area as a working voice. The lifecycle steps
+/// themselves live in the voice lifecycle module; this slice keeps only the gate, the pickers,
+/// and the commands.
 /// </summary>
 internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
@@ -44,9 +45,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     internal Task VoiceTranscription => _voiceTranscription;
 
     /// <summary>
-    /// The Voice drop gate: one allow-listed chapter audio file is held by path, and every
-    /// other payload is refused on the Voice line with the allow-list named. The live book
-    /// never moves.
+    /// The Voice drop gate: one or more allow-listed chapter audio files are held in drop
+    /// order, and every other payload is refused on the Voice line with the allow-list named.
+    /// The live book never moves.
     /// </summary>
     private void DropVoice(IReadOnlyList<string> paths)
     {
@@ -55,7 +56,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             Voice.Refuse(refusal);
             return;
         }
-        StartVoiceTranscription(paths[0]);
+        StartVoiceTranscription(paths);
     }
 
     /// <summary>
@@ -74,7 +75,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             Voice.Refuse(refusal);
             return;
         }
-        StartVoiceTranscription(path);
+        StartVoiceTranscription([path]);
     }
 
     /// <summary>
@@ -163,8 +164,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             Voice.Refuse(string.Join("; ", failureMessages));
     }
 
-    private void StartVoiceTranscription(string path)
+    private void StartVoiceTranscription(IReadOnlyList<string> paths)
     {
-        _voiceTranscription = Voice.AcceptForReviewAsync(path);
+        _voiceTranscription = Voice.AcceptForReviewAsync(paths);
     }
 }
