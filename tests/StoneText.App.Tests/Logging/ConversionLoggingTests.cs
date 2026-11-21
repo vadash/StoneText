@@ -184,6 +184,78 @@ public sealed class ConversionLoggingTests
             "The cleanup retry must exit CleanupPending before it enters Cleaning.");
     }
 
+    [Fact]
+    public async Task A_fallback_voiced_chunk_is_one_debug_line_and_the_attempt_warns_once_with_the_count()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-logging-fallback");
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (request, settings, cancellation) =>
+            {
+                if (request.Voice.VoiceId == ReadyBook.NarratorVoice)
+                {
+                    throw new TtsFailedException(
+                        "The Edge service is unreachable.",
+                        TtsFailureKind.WorkerReported,
+                        TtsFailureCategory.ProviderUnavailable);
+                }
+                return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            provider,
+            requestedConcurrency: 1,
+            extraProviders: [FallbackProvider()]);
+        using var logs = new LogCapture();
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.True(status.FallbackChunks > 0, "The scripted run never reached its fallback voice.");
+
+        LogEvent summary = Assert.Single(
+            logs.AtLevel(LogEventLevel.Warning),
+            logEvent => Text(logEvent, "FallbackChunks") is not null);
+        Assert.Equal(status.FallbackChunks, Number(summary, "FallbackChunks"));
+
+        LogEvent[] substituted = [.. logs.AtLevel(LogEventLevel.Debug)
+            .Where(logEvent => Text(logEvent, "FallbackVoiceId") is not null)];
+        Assert.Equal(status.FallbackChunks, substituted.Length);
+        foreach (LogEvent line in substituted)
+        {
+            Assert.StartsWith("chunk-", Text(line, "ChunkId"), StringComparison.Ordinal);
+            Assert.Equal(SynthesisChunkPlanner.NarratorRole, Text(line, "Role"));
+            Assert.Contains(
+                Text(line, "FallbackVoiceId"),
+                new[] { ScriptedProviderDescriptions.FemaleFallbackVoice, ScriptedProviderDescriptions.MaleFallbackVoice });
+            Assert.Equal(ScriptedProviderDescriptions.WavProviderId, Text(line, "FallbackProvider"));
+        }
+    }
+
+    [Fact]
+    public async Task A_refused_start_logs_one_warning_with_its_exception_and_no_error()
+    {
+        string dataRoot = Path.Combine(WorkPaths.NewCaseDirectory("conversion-logging-refusal"), "data");
+        Directory.CreateDirectory(dataRoot);
+        BookWorkflow workflow = BookWorkflowFixture.Open(dataRoot);
+        using var logs = new LogCapture();
+
+        InvalidOperationException refusal = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => workflow.StartConversionAsync(CancellationToken.None));
+
+        LogEvent warning = Assert.Single(logs.AtLevel(LogEventLevel.Warning));
+        Assert.Same(refusal, warning.Exception);
+        Assert.Empty(logs.AtLevel(LogEventLevel.Error));
+    }
+
+    private static ScriptedProvider FallbackProvider() => new(
+        ScriptedProviderDescriptions.OfflineVoices(
+            (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+            (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+        ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2400), declaredSamples: 2400),
+        ScriptedProviderDescriptions.Wav);
+
     private const int PopFrames = 24000;
 
     private const int WavHeaderBytes = 44;

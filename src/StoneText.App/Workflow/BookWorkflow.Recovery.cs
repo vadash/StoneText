@@ -26,11 +26,11 @@ public sealed partial class BookWorkflow
         BookSnapshot book = ReadSnapshot();
         if (book.ConversionInFlight)
         {
-            throw new InvalidOperationException(
+            throw Refusal(
                 "A conversion run is already active; one conversion may run at a time.");
         }
         UnfinishedConversion work = book.Unfinished
-            ?? throw new InvalidOperationException("There is no unfinished conversion to discard.");
+            ?? throw Refusal("There is no unfinished conversion to discard.");
         try
         {
             ConversionCleanup.Run(work.Tree, _workspace.WorkParent);

@@ -24,6 +24,18 @@ internal sealed record ConversionStart(bool Allowed, IReadOnlyList<string> Probl
 public sealed partial class BookWorkflow
 {
     /// <summary>
+    /// Builds the refusal a conversion or discard guard throws, logs it once at Warning, and
+    /// returns it for the guard to throw. A refusal is expected: the screen already reports the
+    /// message, so the log names the exception instead of treating it as an unexpected failure.
+    /// </summary>
+    private static InvalidOperationException Refusal(string message)
+    {
+        var refusal = new InvalidOperationException(message);
+        Log.Warning(refusal, "The conversion request was refused.");
+        return refusal;
+    }
+
+    /// <summary>
     /// The distinct providers the frozen cast synthesizes with, in provider id order. A provider
     /// held by the registry but assigned no voice is not participating, so it gets no synthesis
     /// section and can neither block this conversion nor claim audio it never wrote. A reserved
@@ -91,7 +103,7 @@ public sealed partial class BookWorkflow
     {
         ConversionStart start = StartGate(importing: false);
         if (!start.Allowed)
-            throw new InvalidOperationException(start.Message);
+            throw Refusal(start.Message);
 
         await ExecuteAttemptAsync(
             ConversionAttemptMode.Fresh,
@@ -208,11 +220,11 @@ public sealed partial class BookWorkflow
         BookSnapshot book = ReadSnapshot();
         if (book.ConversionInFlight)
         {
-            throw new InvalidOperationException(
+            throw Refusal(
                 "A conversion run is already active; one conversion may run at a time.");
         }
         UnfinishedConversion offered = book.Unfinished
-            ?? throw new InvalidOperationException("No unfinished conversion is available to resume.");
+            ?? throw Refusal("No unfinished conversion is available to resume.");
         // A finalized conversion has every output and both metadata copies committed: only its
         // working data can still be removed. This covers a full pair and a marker-only survivor
         // alike, and never consults the provider, snapshot, catalog, encoder, or cast.
@@ -228,9 +240,9 @@ public sealed partial class BookWorkflow
             return;
         }
         if (offered.Pair is null)
-            throw new InvalidOperationException("No unfinished conversion is available to resume.");
+            throw Refusal("No unfinished conversion is available to resume.");
         if (_providers.Providers.Count == 0)
-            throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
+            throw Refusal("No speech provider is wired into the workflow for synthesis.");
 
         await ExecuteAttemptAsync(
             ConversionAttemptMode.Resume,

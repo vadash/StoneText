@@ -145,6 +145,13 @@ public sealed partial class BookWorkflow
                     "Conversion kept {PopKeptChunks} chunk(s) whose regeneration still carried a native pop.",
                     popKept);
             }
+            int fallbackChunks = _state.ReadStatus().FallbackChunks;
+            if (fallbackChunks > 0)
+            {
+                Log.Warning(
+                    "Conversion voiced {FallbackChunks} chunk(s) with their roles' fallback voices.",
+                    fallbackChunks);
+            }
             // Refresh before Dispose so ConversionSettled observers read the settled disk state.
             RefreshRecoveryOffers();
             // Dispose settles the run once and raises ConversionSettled after the status is final.

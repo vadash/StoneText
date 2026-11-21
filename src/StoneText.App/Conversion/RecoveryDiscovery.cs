@@ -95,7 +95,7 @@ internal static class RecoveryDiscovery
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Log.Debug(ex, "Could not read the last write time for {RecoveryPath}.", tree.Recovery);
+            Log.Warning(ex, "Could not read the last write time for {RecoveryPath}.", tree.Recovery);
             return DateTime.MinValue;
         }
     }

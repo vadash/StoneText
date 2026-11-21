@@ -1,3 +1,4 @@
+using Serilog;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
@@ -13,6 +14,8 @@ namespace StoneText.App.Conversion;
 /// </summary>
 internal sealed partial class ConversionRun
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<ConversionRun>();
+
     /// <summary>One synthesis attempt: the voice and section it used, its temporary file, and its result.</summary>
     private sealed record SynthesisAttempt(
         VoiceReference Voice,
@@ -36,7 +39,9 @@ internal sealed partial class ConversionRun
         string destination = DestinationFor(chunk, section);
         try
         {
-            return new SynthesisAttempt(voice, section, destination, await SynthesizeAsync(voice, chunk, destination).ConfigureAwait(false));
+            TtsSynthesisResult result = await SynthesizeAsync(voice, chunk, destination).ConfigureAwait(false);
+            LogFallbackUse(chunk, voice);
+            return new SynthesisAttempt(voice, section, destination, result);
         }
         catch (Exception failure)
         {
@@ -50,8 +55,9 @@ internal sealed partial class ConversionRun
         string retryDestination = DestinationFor(chunk, section);
         try
         {
-            return new SynthesisAttempt(
-                voice, section, retryDestination, await SynthesizeAsync(voice, chunk, retryDestination).ConfigureAwait(false));
+            TtsSynthesisResult result = await SynthesizeAsync(voice, chunk, retryDestination).ConfigureAwait(false);
+            LogFallbackUse(chunk, voice);
+            return new SynthesisAttempt(voice, section, retryDestination, result);
         }
         catch (Exception retryFailure)
         {
@@ -77,6 +83,7 @@ internal sealed partial class ConversionRun
         try
         {
             TtsSynthesisResult result = await SynthesizeAsync(fallback, chunk, destination).ConfigureAwait(false);
+            LogFallbackUse(chunk, fallback);
             return new SynthesisAttempt(fallback, section, destination, result);
         }
         catch (Exception fallbackFailure) when (fallbackFailure is not OperationCanceledException)
@@ -97,6 +104,23 @@ internal sealed partial class ConversionRun
                 chunk.Role,
                 category);
         }
+    }
+
+    /// <summary>
+    /// Names the chunk on the Debug line when the role's reserved fallback voice voiced it. A role
+    /// switches once and every later chunk reads the switched voice, so this line is written from
+    /// the successful synthesis rather than only from the switch.
+    /// </summary>
+    private void LogFallbackUse(SynthesisChunk chunk, VoiceReference voice)
+    {
+        if (_fallbacks.Reserved(chunk.Role) is not { } reserved || reserved != voice)
+            return;
+        Log.Debug(
+            "Chunk {ChunkId} of role {Role} was voiced by the fallback voice {FallbackVoiceId} ({FallbackProvider}).",
+            chunk.ChunkId,
+            chunk.Role,
+            voice.VoiceId,
+            voice.Provider);
     }
 
     /// <summary>
