@@ -299,14 +299,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
         if (Activity.CurrentRun?.Scope == StoneText.App.Activity.ActivityScope.Conversion)
             NoteCompletedParts(status);
-        if (status.FallbackChunks > _activityFallbacks)
-        {
-            _activityFallbacks = status.FallbackChunks;
-            Activity.Note(
-                StoneText.App.Activity.ActivityKind.Note,
-                StoneText.App.Activity.ActivityScope.Conversion,
-                $"Fallback voices covered {status.FallbackChunks} {(status.FallbackChunks == 1 ? "chunk" : "chunks")}.");
-        }
         if (status.Phase != _activityPhase)
             NoteConversionPhase(status);
         else if (status.Phase == ConversionPhase.Synthesizing)
@@ -350,6 +342,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         _activityPhase = status.Phase;
         _activityMilestone = -1;
+        if (status.Phase is ConversionPhase.CleanupPending or ConversionPhase.Completed
+            or ConversionPhase.Failed or ConversionPhase.Cancelled)
+            NoteFallbackSummary(status);
         switch (status.Phase)
         {
             case ConversionPhase.Synthesizing:
@@ -381,7 +376,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 break;
             case ConversionPhase.CleanupPending:
                 Activity.EndRun(
-                    StoneText.App.Activity.ActivityKind.Note,
+                    StoneText.App.Activity.ActivityKind.Warning,
                     "The working data could not be removed; the unfinished conversion stays offered.");
                 break;
             case ConversionPhase.Completed:
@@ -402,6 +397,22 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             default:
                 break;
         }
+    }
+
+    /// <summary>
+    /// Notes the run's fallback use once, as the run settles, with the report's final count. The
+    /// live status counts each substituted chunk as it happens, so a live row would write one row
+    /// per chunk and never carry the total.
+    /// </summary>
+    private void NoteFallbackSummary(ConversionStatus status)
+    {
+        if (status.FallbackChunks <= _activityFallbacks)
+            return;
+        _activityFallbacks = status.FallbackChunks;
+        Activity.Note(
+            StoneText.App.Activity.ActivityKind.Warning,
+            StoneText.App.Activity.ActivityScope.Conversion,
+            $"Fallback voices covered {status.FallbackChunks} {(status.FallbackChunks == 1 ? "chunk" : "chunks")}.");
     }
 
     private void NoteSynthesisMilestone(ConversionStatus status)

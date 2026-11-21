@@ -1,3 +1,4 @@
+using StoneText.App.Activity;
 using StoneText.App.Conversion;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
@@ -57,6 +58,14 @@ public sealed partial class ConversionViewModelTests
         Assert.Equal(
             2, edge.Requests.Count(request => request.Voice.VoiceId == ReadyBook.NarratorVoice));
         Assert.Empty(failures);
+
+        var rows = model.Activity.Groups.SelectMany(group => group.Rows).ToArray();
+        ActivityRowViewModel fallback = Assert.Single(
+            rows,
+            row => row.Kind == ActivityKind.Warning
+                && row.Message.Contains("Fallback voices covered", StringComparison.Ordinal));
+        Assert.StartsWith("Warning: ", fallback.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(rows, row => row.Kind == ActivityKind.Error);
     }
 
     /// <summary>

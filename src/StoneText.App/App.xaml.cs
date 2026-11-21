@@ -42,7 +42,7 @@ public partial class App : Application
 
         string version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "unknown";
         Log.ForContext<App>().Information(
-            "StoneText {Version} started; data root {DataRoot}; log level {Level}.",
+            "StoneText {Version} started; data root {DataRoot}; file log keeps information and above; configured level {Level}.",
             version,
             _bootstrap.Config.DataRoot,
             _bootstrap.Config.LogLevel);

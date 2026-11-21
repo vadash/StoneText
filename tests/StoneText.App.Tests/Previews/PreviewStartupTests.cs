@@ -1,3 +1,4 @@
+using StoneText.App.Activity;
 using StoneText.App.Previews;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
@@ -220,8 +221,19 @@ public sealed class PreviewStartupTests
             },
             ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
+        var dock = new ActivityDockViewModel(MarshalInline, workflow.DataRoot);
+        dock.IsExpanded = false;
         var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+            workflow,
+            new TtsProviderRegistry(provider),
+            MarshalInline,
+            new ScriptedPreviewPlayer(),
+            TestSettings.Document(workflow.DataRoot),
+            dock);
+        casting.WarningRecorded += message =>
+            dock.Note(ActivityKind.Warning, ActivityScope.Casting, message);
+        casting.FailureRecorded += message =>
+            dock.NoteFailure(ActivityScope.Casting, message);
 
         await casting.RefreshAsync();
         await casting.WaitForWarmupAsync();
@@ -236,6 +248,13 @@ public sealed class PreviewStartupTests
         Assert.Contains(Ryan.VoiceId, casting.CastingFailureText);
         Assert.DoesNotContain("The service rejected the request.", casting.CastingFailureText);
         Assert.DoesNotContain(Environment.NewLine, casting.CastingFailureText);
+        // The pass continued, so the same fact is a Warning row and the dock stays collapsed.
+        var rows = dock.Groups.SelectMany(group => group.Rows).ToArray();
+        ActivityRowViewModel warning = Assert.Single(rows, row => row.Kind == ActivityKind.Warning);
+        Assert.Contains("could not be prepared", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Ryan.VoiceId, warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(rows, row => row.Kind == ActivityKind.Error);
+        Assert.False(dock.IsExpanded);
 
         // The healed provider records the voice on the next pass, which clears the session mark.
         await casting.RefreshAsync();

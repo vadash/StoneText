@@ -198,6 +198,17 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Activity.NoteFailure(ScopeFor(screen), message);
     }
 
+    /// <summary>
+    /// Appends the warning's one row to the Activity dock. A warning states a degraded fact the
+    /// user can act on, so it never expands a collapsed dock and never hides an Error row.
+    /// </summary>
+    internal void NoteWarning(AppScreen screen, string message)
+    {
+        if (string.IsNullOrEmpty(message))
+            return;
+        Activity.Note(StoneText.App.Activity.ActivityKind.Warning, ScopeFor(screen), message);
+    }
+
     private static StoneText.App.Activity.ActivityScope ScopeFor(AppScreen screen) => screen switch
     {
         AppScreen.Book => StoneText.App.Activity.ActivityScope.Book,

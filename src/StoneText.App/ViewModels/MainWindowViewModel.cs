@@ -112,6 +112,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             $"Voice package saved: {result.ClipFiles.Count} clips.");
         Voice.FailureRecorded += message => NoteFailure(AppScreen.Voice, message);
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
+        Casting.WarningRecorded += message => NoteWarning(AppScreen.Casting, message);
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);
         Settings.ConfigWritten += () => Activity.Note(
             StoneText.App.Activity.ActivityKind.Note,

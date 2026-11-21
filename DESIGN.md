@@ -380,11 +380,16 @@ the group reads as one stack. The Activity dock is rectangular: a 3px splitter, 
 - **Error row:** `ThemeErrorGroundBrush` with a 3px `ThemeErrorBrush` left rule and the word `Error`.
   The page's local failure line stays. A provider unavailable at startup is one error row and a
   problem count, not a strip repeated on every screen.
+- **Warning row:** a quiet left rule and the word `Warning`. It carries a degraded fact the run
+  continued past and the user can act on or must know, such as fallback voices covering chunks or a
+  preview warm-up that skipped voices. It names no id, service, path, or stack. Problems keeps
+  Warning and Error, and a Warning never expands a collapsed dock; only an Error does.
 - **History:** the current session, 500 entries. A new book adds a divider, never a clear. The body is
   focusable and selectable; `Ctrl+C` copies. Text selection uses the platform selection visual, not the
   accent selection fill.
 - **Follow:** new rows keep the latest row visible while following. A manual scroll up pauses follow
-  and shows `Jump to latest`; a failure expands a collapsed dock but never moves the scroll.
+  and shows `Jump to latest`; an Error expands a collapsed dock but never moves the scroll, and a
+  Warning leaves the dock as it is.
 - **Completion receipt:** after a conversion the last row names the book output folder and offers
   `Open folder` and `Copy path`. It stays until the next run.
 - **Access:** the header exposes expanded/collapsed; the body scrolls with PageUp, PageDown, Home, and

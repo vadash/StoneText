@@ -77,8 +77,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         warmup.VoiceFailed += MarkVoiceFailed;
         warmup.VoiceSucceeded += ClearVoiceFailure;
         // The pass names every voice it skipped in one line, so the failure line never repeats a
-        // per-voice reason the row already carries.
-        warmup.VoicesSkipped += ReportFailure;
+        // per-voice reason the row already carries. The pass continued, so the line is a warning;
+        // the Activity row states the fact without the voice and provider ids it names.
+        warmup.VoicesSkipped += message => ReportWarning(
+            message,
+            "Some preview recordings could not be prepared; the voices stay assignable.");
         warmup.ProgressChanged += SyncWarmupState;
         return warmup;
     }

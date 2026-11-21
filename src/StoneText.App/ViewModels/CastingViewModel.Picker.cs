@@ -200,6 +200,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                         Activity.ActivityKind.Note,
                         Activity.ActivityScope.Casting,
                         $"Voice catalog refreshed: {catalog.Records.Count} voices.");
+                if (read.ProviderProblems.Count > 0)
+                    ReportWarning("Some voices could not be refreshed; the last catalog is still in use.");
                 RecordCatalogRead(read);
             });
         }

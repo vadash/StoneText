@@ -341,6 +341,20 @@ public sealed partial class ActivityDockTests
     }
 
     [Fact]
+    public void A_warning_leaves_a_collapsed_dock_collapsed()
+    {
+        ActivityDockViewModel dock = Dock();
+        dock.IsExpanded = false;
+
+        dock.Note(ActivityKind.Warning, ActivityScope.Book, "The last catalog is still in use.");
+
+        Assert.False(dock.IsExpanded);
+        Assert.Single(
+            dock.Groups.SelectMany(group => group.Rows),
+            row => row.Kind == ActivityKind.Warning);
+    }
+
+    [Fact]
     public void Open_log_folder_targets_the_data_logs_folder()
     {
         string dataRoot = WorkPaths.NewCaseDirectory("activity-dock-logs");

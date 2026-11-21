@@ -57,7 +57,9 @@ namespace StoneText.App.ViewModels;
 /// running preview and a cached preview still plays. Every failure the screen owns — a failed
 /// preview, a failed warm-up provider, a failed catalog read, a refused assignment — lands on one
 /// non-modal line here, and the same message reaches the window's bottom line through
-/// <see cref="FailureRecorded"/>.
+/// <see cref="FailureRecorded"/>. A degraded pass, such as skipped warm-up voices or a partial
+/// catalog, shows on the same line and reaches the bottom line through
+/// <see cref="WarningRecorded"/>.
 /// </summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
@@ -459,8 +461,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// The Casting screen's one non-modal failure line: the latest failed preview, warm-up
-    /// provider, catalog read, or refused assignment. Empty means no line; the window's bottom
-    /// line learns the same message through <see cref="FailureRecorded"/>.
+    /// problem, catalog read, or refused assignment. Empty means no line; the window's bottom
+    /// line learns the same message through <see cref="FailureRecorded"/> or
+    /// <see cref="WarningRecorded"/>, depending on whether the run continued.
     /// </summary>
     public string CastingFailureText
     {
@@ -481,6 +484,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     public event Action<string>? FailureRecorded;
 
     /// <summary>
+    /// Raised on the marshal context for a degraded pass that continued, carrying the Activity
+    /// row's fact, so the window writes a Warning row instead of an Error row.
+    /// </summary>
+    public event Action<string>? WarningRecorded;
+
+    /// <summary>
     /// Puts a failure on the Casting line and tells the window, so a failure the user cannot see
     /// because another screen is active still reaches the bottom line by name.
     /// </summary>
@@ -490,6 +499,20 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             return;
         CastingFailureText = message;
         FailureRecorded?.Invoke(message);
+    }
+
+    /// <summary>
+    /// Puts a degraded pass on the Casting line and tells the window, so a run that continued
+    /// still shows the fact without an Error row. <paramref name="activityMessage"/> is the
+    /// user-facing fact for the Activity row when the Casting line carries diagnostics, because
+    /// an Activity row names no id, service, path, or stack.
+    /// </summary>
+    public void ReportWarning(string message, string? activityMessage = null)
+    {
+        if (string.IsNullOrEmpty(message))
+            return;
+        CastingFailureText = message;
+        WarningRecorded?.Invoke(activityMessage ?? message);
     }
 
     /// <summary>Raised on the marshal context with a user-visible preview failure (synthesis or playback).</summary>
