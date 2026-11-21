@@ -77,16 +77,24 @@ public sealed partial class BookWorkflow
         LogRecoveryDiscovery(candidates);
     }
 
-    private static void LogRecoveryDiscovery(IReadOnlyList<UnfinishedConversion> candidates)
+    private void LogRecoveryDiscovery(IReadOnlyList<UnfinishedConversion> candidates)
     {
-        UnfinishedConversion? chosen = candidates.Count == 0 ? null : candidates[0];
+        if (candidates.Count == 0)
+        {
+            Log.Information(
+                "Recovery {BookEvent}: no unfinished conversion under {WorkParent}.",
+                "recovery-discover-none",
+                _workspace.WorkParent);
+            return;
+        }
+        UnfinishedConversion chosen = candidates[0];
         Log.Information(
             "Recovery {BookEvent}: {CandidateCount} candidate(s); chose {ConversionId} ({BookStem}) at {TreeRoot}.",
             "recovery-discover",
             candidates.Count,
-            chosen?.ConversionId ?? "",
-            chosen?.BookStem ?? "",
-            chosen?.Tree.Root ?? "");
+            chosen.ConversionId,
+            chosen.BookStem,
+            chosen.Tree.Root);
     }
 
     /// <summary>The offer publication itself, called with the book state's gate held.</summary>

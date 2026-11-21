@@ -14,9 +14,9 @@ namespace StoneText.App.Tests.Logging;
 
 /// <summary>
 /// The book lifecycle in the log: one import start and end, one analysis start and end, one
-/// Information line per review edit, one carry-over read start and end with one refusal Error, one
-/// recovery discovery line, and one restore or discard line. A typed failure owns one line at the
-/// workflow or the reader and no end line.
+/// Information line per review edit, one carry-over read start and end with one refusal Warning, one
+/// recovery discovery line per settle, and one restore or discard line. A typed failure owns one
+/// line at the workflow or the reader and no end line.
 /// </summary>
 public sealed class BookLoggingTests
 {
@@ -46,6 +46,8 @@ public sealed class BookLoggingTests
             logEvent => Text(logEvent, "BookEvent") == "import-complete");
         Assert.Equal(result.ConversionId, Text(end, "ConversionId"));
         Assert.Equal(result.BookStem, Text(end, "BookStem"));
+        Assert.Equal(epub, Text(end, "Path"));
+        Assert.Equal("book.epub", Text(end, "FileName"));
         Assert.Equal(result.Chapters.Count, Number(end, "Chapters"));
         Assert.Equal(result.IncludedChapters.Count, Number(end, "IncludedChapters"));
         Assert.Equal(result.SourceSha256, Text(end, "SourceSha256"));
@@ -212,6 +214,37 @@ public sealed class BookLoggingTests
     }
 
     [Fact]
+    public void Renaming_before_analysis_logs_a_warning_that_names_the_missing_analysis()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("book-logging-rename-refusal");
+        BookWorkflow workflow = BookWorkflowFixture.Open(Path.Combine(caseDirectory, "data"));
+        using var logs = new LogCapture();
+
+        Assert.Throws<ArgumentException>(() => workflow.RenameCharacter("1", "Thomas"));
+
+        LogEvent warning = Assert.Single(logs.AtLevel(LogEventLevel.Warning));
+        Assert.Contains("analysis has not run", warning.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("not a review character", warning.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(logs.AtLevel(LogEventLevel.Error));
+    }
+
+    [Fact]
+    public void Merging_before_analysis_logs_a_warning_that_names_the_missing_analysis()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("book-logging-merge-refusal");
+        BookWorkflow workflow = BookWorkflowFixture.Open(Path.Combine(caseDirectory, "data"));
+        using var logs = new LogCapture();
+
+        Assert.Throws<ArgumentException>(() => workflow.MergeCharacters("1", "2"));
+
+        LogEvent warning = Assert.Single(logs.AtLevel(LogEventLevel.Warning));
+        Assert.Contains("analysis has not run", warning.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(
+            "pair of current review characters", warning.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(logs.AtLevel(LogEventLevel.Error));
+    }
+
+    [Fact]
     public void A_carry_over_read_logs_one_start_and_one_end_with_the_row_counts()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("book-logging-carry-over-read");
@@ -239,7 +272,7 @@ public sealed class BookLoggingTests
     }
 
     [Fact]
-    public void A_carry_over_refusal_logs_one_error_with_the_path_and_no_end()
+    public void A_carry_over_refusal_logs_one_warning_with_the_path_and_no_end()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("book-logging-carry-over-refusal");
         string path = Path.Combine(caseDirectory, "cast.json");
@@ -248,9 +281,10 @@ public sealed class BookLoggingTests
 
         Assert.Throws<CarryOverSourceException>(() => CarryOverSourceReader.Read(path));
 
-        LogEvent error = Assert.Single(logs.AtLevel(LogEventLevel.Error));
-        Assert.IsType<CarryOverSourceException>(error.Exception);
-        Assert.Contains(path, error.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+        LogEvent warning = Assert.Single(logs.AtLevel(LogEventLevel.Warning));
+        Assert.IsType<CarryOverSourceException>(warning.Exception);
+        Assert.Contains(path, warning.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(logs.AtLevel(LogEventLevel.Error));
         Assert.DoesNotContain(
             logs.AtLevel(LogEventLevel.Information),
             logEvent => Text(logEvent, "BookEvent") == "carry-over-complete");
@@ -303,15 +337,19 @@ public sealed class BookLoggingTests
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, Scripted());
         workflow.DiscardUnfinishedConversion();
 
-        LogEvent[] discoveries =
-        [
-            .. logs.AtLevel(LogEventLevel.Information)
-                .Where(logEvent => Text(logEvent, "BookEvent") == "recovery-discover"),
-        ];
-        Assert.Equal(2, discoveries.Length);
-        Assert.Equal(1, Number(discoveries[0], "CandidateCount"));
-        Assert.Equal(ReadyWorkflow.ConversionId, Text(discoveries[0], "ConversionId"));
-        Assert.Equal(0, Number(discoveries[1], "CandidateCount"));
+        LogEvent discovery = Assert.Single(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => Text(logEvent, "BookEvent") == "recovery-discover");
+        Assert.Equal(1, Number(discovery, "CandidateCount"));
+        Assert.Equal(ReadyWorkflow.ConversionId, Text(discovery, "ConversionId"));
+
+        LogEvent none = Assert.Single(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => Text(logEvent, "BookEvent") == "recovery-discover-none");
+        Assert.Equal(Path.Combine(ready.DataRoot, "work"), Text(none, "WorkParent"));
+        Assert.DoesNotContain(
+            logs.Events,
+            logEvent => logEvent.RenderMessage().Contains("chose ()", StringComparison.Ordinal));
 
         LogEvent discarded = Assert.Single(
             logs.AtLevel(LogEventLevel.Information),

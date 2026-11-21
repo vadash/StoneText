@@ -63,7 +63,7 @@ internal static class CarryOverSourceReader
         }
         catch (CarryOverSourceException failure)
         {
-            Log.Error(
+            Log.Warning(
                 failure,
                 "Carry over {BookEvent}: {Path} ({FileName}) refused.",
                 "carry-over-refused",

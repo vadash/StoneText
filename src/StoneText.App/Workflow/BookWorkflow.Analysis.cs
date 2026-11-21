@@ -226,11 +226,13 @@ public sealed partial class BookWorkflow
                 facts.ConversionStatus = IdleStatus();
             });
             Log.Information(
-                "Import {BookEvent}: {ConversionId} ({BookStem}) in {ElapsedMs} ms, {Chapters} chapters "
-                + "({IncludedChapters} included), sha {SourceSha256}.",
+                "Import {BookEvent}: {ConversionId} ({BookStem}) from {Path} ({FileName}) in {ElapsedMs} ms, "
+                + "{Chapters} chapters ({IncludedChapters} included), sha {SourceSha256}.",
                 "import-complete",
                 result.ConversionId,
                 result.BookStem,
+                epubPath,
+                originalFileName,
                 elapsed.ElapsedMilliseconds,
                 result.Chapters.Count,
                 result.Chapters.Count(chapter => chapter.Included),
@@ -449,11 +451,13 @@ public sealed partial class BookWorkflow
     public AnalysisResult RenameCharacter(string characterId, string displayName)
     {
         _state.RequireUnlocked("Renaming a character");
+        bool analysisRan = false;
         try
         {
             string beforeName = "";
             AnalysisResult updated = _state.Update(facts =>
             {
+                analysisRan = facts.Analysis is not null;
                 CharacterReview character = RequireCharacter(facts, characterId);
                 beforeName = character.DisplayName;
                 AnalysisResult renamed = facts.Analysis!.WithCharacters(
@@ -473,11 +477,21 @@ public sealed partial class BookWorkflow
         }
         catch (ArgumentException refusal)
         {
-            Log.Warning(
-                refusal,
-                "Review {BookEvent} refused: {CharacterId} is not a review character.",
-                "review-rename-refused",
-                characterId);
+            if (analysisRan)
+            {
+                Log.Warning(
+                    refusal,
+                    "Review {BookEvent} refused: {CharacterId} is not a review character.",
+                    "review-rename-refused",
+                    characterId);
+            }
+            else
+            {
+                Log.Warning(
+                    refusal,
+                    "Review {BookEvent} refused: analysis has not run for this conversion.",
+                    "review-rename-refused");
+            }
             throw;
         }
     }
@@ -501,9 +515,14 @@ public sealed partial class BookWorkflow
     {
         _state.RequireUnlocked("Merging characters");
         string mergedIds = string.Join(",", characterIds ?? []);
+        bool analysisRan = false;
         try
         {
-            AnalysisResult updated = _state.Update(facts => MergeCharactersCore(facts, characterIds));
+            AnalysisResult updated = _state.Update(facts =>
+            {
+                analysisRan = facts.Analysis is not null;
+                return MergeCharactersCore(facts, characterIds);
+            });
             Log.Information(
                 "Review {BookEvent}: merged {MergedIds}; {Characters} characters remain.",
                 "review-merge",
@@ -513,11 +532,21 @@ public sealed partial class BookWorkflow
         }
         catch (ArgumentException refusal)
         {
-            Log.Warning(
-                refusal,
-                "Review {BookEvent} refused: {MergedIds} is not a pair of current review characters.",
-                "review-merge-refused",
-                mergedIds);
+            if (analysisRan)
+            {
+                Log.Warning(
+                    refusal,
+                    "Review {BookEvent} refused: {MergedIds} is not a pair of current review characters.",
+                    "review-merge-refused",
+                    mergedIds);
+            }
+            else
+            {
+                Log.Warning(
+                    refusal,
+                    "Review {BookEvent} refused: analysis has not run for this conversion.",
+                    "review-merge-refused");
+            }
             throw;
         }
     }
