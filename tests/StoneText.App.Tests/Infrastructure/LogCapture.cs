@@ -3,7 +3,6 @@ using System.Runtime.CompilerServices;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
-using Xunit;
 
 namespace StoneText.App.Tests.Infrastructure;
 
@@ -101,9 +100,4 @@ internal static class LogCaptureRelay
 
         public ILogEventSink? Swap(ILogEventSink? next) => Interlocked.Exchange(ref _next, next);
     }
-}
-
-[CollectionDefinition("Logging", DisableParallelization = true)]
-public sealed class LoggingCollection
-{
 }

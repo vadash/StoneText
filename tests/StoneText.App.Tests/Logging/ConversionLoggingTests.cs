@@ -1,10 +1,12 @@
 using System.Globalization;
 using Serilog.Events;
+using StoneText.App.Conversion;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 using Xunit;
 
 namespace StoneText.App.Tests.Logging;
@@ -15,7 +17,6 @@ namespace StoneText.App.Tests.Logging;
 /// completion line; a cancelled attempt owns one cancellation line; a kept pop names each chunk at
 /// Debug and the run warns once with the total.
 /// </summary>
-[Collection("Logging")]
 public sealed class ConversionLoggingTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
@@ -37,7 +38,13 @@ public sealed class ConversionLoggingTests
         Assert.Equal(8, Number(start, "TotalChunks"));
         Assert.Equal(2, Number(start, "TotalParts"));
         Assert.Equal(0, Number(start, "CommittedChunks"));
-        Assert.Contains(ScriptedProviderDescriptions.Edge.ProviderId, Text(start, "Providers"), StringComparison.Ordinal);
+        Assert.Equal(ConversionSnapshot.ModelRevision, Text(start, "AnalysisModel"));
+        string providers = Text(start, "Providers")!;
+        Assert.Contains(ScriptedProviderDescriptions.Edge.ProviderId, providers, StringComparison.Ordinal);
+        Assert.Contains("package", providers, StringComparison.Ordinal);
+        Assert.Contains("runtime", providers, StringComparison.Ordinal);
+        Assert.Contains("device", providers, StringComparison.Ordinal);
+        Assert.DoesNotContain(ConversionSnapshot.ModelRevision, providers, StringComparison.Ordinal);
         Assert.NotEmpty(Text(start, "OutputPolicy")!);
         Assert.NotEmpty(Text(start, "WorkRoot")!);
         Assert.NotEmpty(Text(start, "OutputFolder")!);
@@ -138,6 +145,43 @@ public sealed class ConversionLoggingTests
 
         LogEvent summary = Assert.Single(logs.AtLevel(LogEventLevel.Warning));
         Assert.Equal(1, Number(summary, "PopKeptChunks"));
+    }
+
+    [Fact]
+    public async Task A_cleanup_failure_logs_cleanup_pending_and_the_retry_exits_it_before_cleaning()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-logging-cleanup-pending");
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
+        string workRoot = ready.Tree.Root;
+        using WorkTreeCapture retained = await FinalizedConversion.RetainAsync(ready);
+        string lockedPath = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000", "mp3");
+        BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, Scripted());
+        using var logs = new LogCapture();
+
+        using (new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await Assert.ThrowsAsync<ConversionFailedException>(
+                () => workflow.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait));
+        }
+
+        Assert.Single(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => Text(logEvent, "ConversionEvent") == "phase-enter"
+                && Text(logEvent, "Phase") == "CleanupPending");
+
+        await workflow.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
+
+        List<LogEvent> ordered = [.. logs.Events];
+        Assert.Single(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => Text(logEvent, "ConversionEvent") == "phase-exit"
+                && Text(logEvent, "Phase") == "CleanupPending");
+        int exitIndex = ordered.FindIndex(logEvent =>
+            Text(logEvent, "ConversionEvent") == "phase-exit" && Text(logEvent, "Phase") == "CleanupPending");
+        int cleaningIndex = ordered.FindLastIndex(logEvent =>
+            Text(logEvent, "ConversionEvent") == "phase-enter" && Text(logEvent, "Phase") == "Cleaning");
+        Assert.True(cleaningIndex > exitIndex,
+            "The cleanup retry must exit CleanupPending before it enters Cleaning.");
     }
 
     private const int PopFrames = 24000;

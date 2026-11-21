@@ -142,13 +142,14 @@ internal sealed class FrozenConversionRunner
     // The commit gate serializes its callback, so the running count needs no more than a field.
     private int _committedChunks;
 
-    public FrozenConversionRunner(FrozenAttempt attempt, FrozenRunContext context)
+    public FrozenConversionRunner(FrozenAttempt attempt, FrozenRunContext context, PartPlan? plan = null)
     {
         _attempt = attempt;
         _context = context;
         // The plan measures the real spawn command line, so it needs the DATA root the export's
-        // work tree and book folder live under; tree.Root is DataRoot/work/<conversion id>.
-        _plan = ChapterPartPlanner.Plan(attempt.Snapshot, context.DataRoot);
+        // work tree and book folder live under; tree.Root is DataRoot/work/<conversion id>. A
+        // caller that already planned the attempt passes it so one attempt plans once.
+        _plan = plan ?? ChapterPartPlanner.Plan(attempt.Snapshot, context.DataRoot);
         _reserved = attempt.Snapshot.Assignments
             .Where(assignment => assignment.Fallback is not null)
             .ToDictionary(

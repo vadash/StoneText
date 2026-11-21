@@ -67,7 +67,10 @@ public sealed partial class BookWorkflow
         {
             attempt = await prepare().ConfigureAwait(false);
             ConversionStatus started = _state.ReadStatus();
-            LogAttemptStart(mode, attempt);
+            PartPlan? plan = attempt is ConversionAttempt.Run planned
+                ? ChapterPartPlanner.Plan(planned.Attempt.Snapshot, DataRoot)
+                : null;
+            LogAttemptStart(mode, attempt, plan);
             // A preparation that froze the checkpoint already entered Synthesizing before any
             // runner report; the report only repeats that phase, so its first line is logged here.
             if (started.Phase != phaseBeforePrepare && TracesLifecyclePhase(started.Phase))
@@ -91,7 +94,11 @@ public sealed partial class BookWorkflow
                             ExportConcurrency: _exportConcurrency,
                             RunCancellation: runCancellation,
                             Report: update => OnConversionUpdate(update, progress));
-                        await RunFrozenConversionAsync(run.Attempt, context, progress).ConfigureAwait(false);
+                        await RunFrozenConversionAsync(
+                            run.Attempt,
+                            context,
+                            plan ?? throw new InvalidOperationException("A frozen run was admitted without a part plan."),
+                            progress).ConfigureAwait(false);
                     }
                     break;
                 case ConversionAttempt.Cleanup cleanup:
@@ -164,6 +171,9 @@ public sealed partial class BookWorkflow
             CompletedParts = cleanup.FinalParts,
             TotalParts = cleanup.FinalParts,
         });
+        ConversionStatus beforeCleaning = _state.ReadStatus();
+        if (beforeCleaning.Phase == ConversionPhase.CleanupPending)
+            LogPhaseExit(ConversionPhase.CleanupPending, beforeCleaning);
         SetConversionPhase(ConversionPhase.Cleaning, ConversionStage.Cleanup, failure: null);
         LogPhaseEnter(ConversionPhase.Cleaning, _state.ReadStatus());
         progress?.Report(new ConversionProgress("cleaning", cleanup.TotalChunks, cleanup.TotalChunks));
@@ -184,15 +194,18 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// Runs one frozen conversion and writes every report of it into the live status. The runner
-    /// owns the plan, the recovery record, the synthesis, the export, the finalization, and the
-    /// cleanup; this workflow maps each report to the status and the screen's progress, and only
-    /// completes the book once the runner has removed the conversion's work tree, so a failure
-    /// leaves the offer in place.
+    /// receives the attempt's one precomputed plan and owns the recovery record, the synthesis,
+    /// the export, the finalization, and the cleanup; this workflow maps each report to the status
+    /// and the screen's progress, and only completes the book once the runner has removed the
+    /// conversion's work tree, so a failure leaves the offer in place.
     /// </summary>
     private async Task RunFrozenConversionAsync(
-        FrozenAttempt attempt, FrozenRunContext context, IProgress<ConversionProgress>? progress)
+        FrozenAttempt attempt,
+        FrozenRunContext context,
+        PartPlan plan,
+        IProgress<ConversionProgress>? progress)
     {
-        FrozenConversionOutcome outcome = await new FrozenConversionRunner(attempt, context)
+        FrozenConversionOutcome outcome = await new FrozenConversionRunner(attempt, context, plan)
             .RunAsync()
             .ConfigureAwait(false);
         LogPhaseExit(ConversionPhase.Cleaning, _state.ReadStatus());
@@ -332,7 +345,7 @@ public sealed partial class BookWorkflow
         or ConversionPhase.Cleaning
         or ConversionPhase.CleanupPending;
 
-    private void LogAttemptStart(ConversionAttemptMode mode, ConversionAttempt attempt)
+    private void LogAttemptStart(ConversionAttemptMode mode, ConversionAttempt attempt, PartPlan? plan)
     {
         switch (attempt)
         {
@@ -341,11 +354,12 @@ public sealed partial class BookWorkflow
                 string providers = string.Join(
                     ", ",
                     run.Attempt.Identity.Providers.Select(provider =>
-                        $"{provider.ProviderId} (model {snapshot.Revisions.Model}, "
-                        + $"package {provider.PackageRevision}, runtime {provider.RuntimeRevision})"));
+                        $"{provider.ProviderId} package {provider.PackageRevision} "
+                        + $"runtime {provider.RuntimeRevision} device {provider.Device ?? "unspecified"}"));
                 Log.Information(
                     "Conversion {ConversionEvent}: {Mode} {ConversionId} ({BookStem}), "
-                    + "{CommittedChunks}/{TotalChunks} chunks, {TotalParts} parts, providers {Providers}, "
+                    + "{CommittedChunks}/{TotalChunks} chunks, {TotalParts} parts, "
+                    + "analysis model {AnalysisModel}, providers {Providers}, "
                     + "policy {OutputPolicy}, work {WorkRoot}, output {OutputFolder} under {BooksParent}.",
                     "attempt-start",
                     ModeName(mode),
@@ -353,7 +367,9 @@ public sealed partial class BookWorkflow
                     snapshot.Book.BookStem,
                     run.Attempt.Baseline.Entries.Count,
                     snapshot.Chunks.Count,
-                    ChapterPartPlanner.Plan(snapshot, DataRoot).TotalParts,
+                    plan?.TotalParts
+                        ?? throw new InvalidOperationException("A frozen run was admitted without a part plan."),
+                    snapshot.Revisions.Model,
                     providers,
                     DescribePolicy(snapshot.OutputPolicy),
                     run.Attempt.Tree.Root,
@@ -470,6 +486,7 @@ public sealed partial class BookWorkflow
         if (failure.Stage == ConversionStage.Cleanup)
         {
             SetConversionPhase(ConversionPhase.CleanupPending, failure.Stage, ToFailure(failure));
+            LogPhaseEnter(ConversionPhase.CleanupPending, _state.ReadStatus());
             return;
         }
         SetConversionPhase(ConversionPhase.Failed, failure.Stage, ToFailure(failure));
