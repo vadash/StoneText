@@ -65,6 +65,7 @@ public sealed class BookNlpWorkerClient
     public WorkerRunOutcome Run(WorkerRunOptions options, CancellationToken cancellation)
     {
         string correlationId = Guid.NewGuid().ToString("D");
+        CurrentWorkerProcessId = 0;
         var elapsed = Stopwatch.StartNew();
         bool succeeded = false;
         try
