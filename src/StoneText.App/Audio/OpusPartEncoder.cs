@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Serilog;
 
 namespace StoneText.App.Audio;
 
@@ -70,6 +72,8 @@ internal interface IOpusPartEncoder : IDisposable
 /// </summary>
 internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncoder
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<BundledOpusPartEncoder>();
+
     /// <summary>One part encode is short work; a runaway child is killed and named.</summary>
     public static readonly TimeSpan EncodeDeadline = TimeSpan.FromMinutes(30);
 
@@ -88,6 +92,13 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         }
 
         Directory.CreateDirectory(request.WorkDirectory);
+        string fileName = Path.GetFileName(request.DestinationPath);
+        Log.Debug(
+            "Part encode started: {PartTitle}, {ChunkCount} chunks, {FileName}.",
+            request.Title,
+            request.SourceAudioPaths.Count,
+            fileName);
+        Stopwatch elapsed = Stopwatch.StartNew();
         string graphPath = FilterGraphPath(request.WorkDirectory, request.DestinationPath, Guid.NewGuid().ToString("N"));
         try
         {
@@ -96,6 +107,12 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
             EncodedPart measured = Probe(request.DestinationPath, cancellation);
             AssertMatchesPolicy(measured, request);
             VerifyDecodes(request.DestinationPath, cancellation);
+            Log.Debug(
+                "Part encode finished: {PartTitle}, {ChunkCount} chunks, {FileName}, {ElapsedMs} ms.",
+                request.Title,
+                request.SourceAudioPaths.Count,
+                fileName,
+                elapsed.ElapsedMilliseconds);
             return measured;
         }
         finally

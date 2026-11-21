@@ -1,0 +1,194 @@
+using System.Globalization;
+using Serilog.Events;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Conversion;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Logging;
+
+/// <summary>
+/// The conversion lifecycle in the log: one attempt start, one entry and one exit per phase, one
+/// completion, and no per-chunk Information line. A failed attempt owns one Error and no
+/// completion line; a cancelled attempt owns one cancellation line; a kept pop names each chunk at
+/// Debug and the run warns once with the total.
+/// </summary>
+[Collection("Logging")]
+public sealed class ConversionLoggingTests
+{
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
+
+    [Fact]
+    public async Task A_successful_conversion_logs_one_start_phase_lines_and_one_completion()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-logging-success");
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
+        using var logs = new LogCapture();
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait);
+
+        LogEvent start = Assert.Single(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => Text(logEvent, "ConversionEvent") == "attempt-start");
+        Assert.Equal("fresh", Text(start, "Mode"));
+        Assert.Equal(ReadyWorkflow.ConversionId, Text(start, "ConversionId"));
+        Assert.Equal(8, Number(start, "TotalChunks"));
+        Assert.Equal(2, Number(start, "TotalParts"));
+        Assert.Equal(0, Number(start, "CommittedChunks"));
+        Assert.Contains(ScriptedProviderDescriptions.Edge.ProviderId, Text(start, "Providers"), StringComparison.Ordinal);
+        Assert.NotEmpty(Text(start, "OutputPolicy")!);
+        Assert.NotEmpty(Text(start, "WorkRoot")!);
+        Assert.NotEmpty(Text(start, "OutputFolder")!);
+
+        foreach (string phase in new[] { "Synthesizing", "Exporting", "Finalizing", "Finalized", "Cleaning" })
+        {
+            Assert.Contains(
+                logs.AtLevel(LogEventLevel.Information),
+                logEvent => Text(logEvent, "ConversionEvent") == "phase-enter" && Text(logEvent, "Phase") == phase);
+            Assert.Contains(
+                logs.AtLevel(LogEventLevel.Information),
+                logEvent => Text(logEvent, "ConversionEvent") == "phase-exit" && Text(logEvent, "Phase") == phase);
+        }
+
+        LogEvent completion = Assert.Single(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => Text(logEvent, "ConversionEvent") == "attempt-complete");
+        Assert.Equal(8, Number(completion, "CompletedChunks"));
+        Assert.Equal(8, Number(completion, "TotalChunks"));
+        Assert.Equal(2, Number(completion, "CompletedParts"));
+        Assert.Equal(2, Number(completion, "TotalParts"));
+        Assert.True(long.TryParse(Text(completion, "ElapsedMs"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long elapsedMs));
+        Assert.True(elapsedMs >= 0);
+        Assert.Equal(ConversionTestSupport.BookFolder(ready), Text(completion, "OutputFolder"));
+
+        Assert.DoesNotContain(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => logEvent.RenderMessage().Contains("chunk-0", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task A_conversion_the_workflow_did_not_type_logs_one_error_and_no_completion()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-logging-failure");
+        const string message = "The synthesis identity reader stopped.";
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            provider,
+            identitySource: _ => throw new InvalidOperationException(message));
+        using var logs = new LogCapture();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+
+        LogEvent error = Assert.Single(logs.AtLevel(LogEventLevel.Error));
+        Assert.IsType<InvalidOperationException>(error.Exception);
+        Assert.Equal(message, error.Exception!.Message);
+        Assert.DoesNotContain(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => Text(logEvent, "ConversionEvent") == "attempt-complete");
+    }
+
+    [Fact]
+    public async Task A_cancelled_conversion_logs_one_cancellation_line_with_its_committed_counts()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-logging-cancel");
+        using var logs = new LogCapture();
+
+        await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+
+        LogEvent cancelled = Assert.Single(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => Text(logEvent, "ConversionEvent") == "attempt-cancelled");
+        Assert.Equal(2, Number(cancelled, "CompletedChunks"));
+        Assert.Contains("cancelled", cancelled.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => Text(logEvent, "ConversionEvent") == "attempt-complete");
+    }
+
+    [Fact]
+    public async Task A_kept_pop_chunk_is_one_debug_line_and_one_warning_summary()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-logging-pop");
+        ScriptedProvider provider = PopProvider(call => call switch
+        {
+            1 => PopWav(marker: 1000),
+            2 => PopWav(marker: 1500),
+            _ => ConversionTestSupport.WavFrames(PopFrames),
+        });
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            provider,
+            requestedConcurrency: 1,
+            voiceProvider: ScriptedProviderDescriptions.WavProviderId,
+            sampleDecoder: new WavPcmSampleDecoder());
+        using var logs = new LogCapture();
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait);
+
+        string kept = Assert.Single(ready.Workflow.ReadSnapshot().Conversion.PopKeptChunks);
+        LogEvent chunk = Assert.Single(
+            logs.AtLevel(LogEventLevel.Debug),
+            logEvent => Text(logEvent, "ChunkId") == kept);
+        Assert.Contains(kept, chunk.RenderMessage(), StringComparison.Ordinal);
+
+        LogEvent summary = Assert.Single(logs.AtLevel(LogEventLevel.Warning));
+        Assert.Equal(1, Number(summary, "PopKeptChunks"));
+    }
+
+    private const int PopFrames = 24000;
+
+    private const int WavHeaderBytes = 44;
+
+    private const int PopSample = PopFrames / 2;
+
+    private static byte[] PopWav(short marker = 0)
+    {
+        byte[] audio = ConversionTestSupport.WavFrames(PopFrames);
+        WriteSample(audio, PopSample, 30000);
+        if (marker != 0)
+            WriteSample(audio, 0, marker);
+        return audio;
+    }
+
+    private static void WriteSample(byte[] audio, int index, short value) =>
+        BitConverter.GetBytes(value).CopyTo(audio, WavHeaderBytes + (index * sizeof(short)));
+
+    private static ScriptedProvider PopProvider(Func<int, byte[]> audioForCall)
+    {
+        var calls = 0;
+        return new ScriptedProvider(
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Female),
+                (ReadyBook.TomVoice, VoiceGender.Male),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+            (request, _, _) =>
+            {
+                byte[] audio = audioForCall(Interlocked.Increment(ref calls));
+                Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+                File.WriteAllBytes(request.DestinationPath, audio);
+                return ScriptedProvider.WavResult(request, PopFrames);
+            },
+            ScriptedProviderDescriptions.Wav);
+    }
+
+    private static ScriptedProvider Scripted() =>
+        new(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+
+    private static string? Text(LogEvent logEvent, string property) =>
+        logEvent.Properties.TryGetValue(property, out LogEventPropertyValue? value)
+            && value is ScalarValue { Value: not null } scalar
+            ? Convert.ToString(scalar.Value, CultureInfo.InvariantCulture)
+            : null;
+
+    private static int? Number(LogEvent logEvent, string property) =>
+        int.TryParse(Text(logEvent, property), NumberStyles.Integer, CultureInfo.InvariantCulture, out int number)
+            ? number
+            : null;
+}

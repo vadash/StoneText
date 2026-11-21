@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using StoneText.App.Conversion;
 using StoneText.App.Speech;
 using StoneText.App.Workspace;
@@ -7,6 +8,16 @@ namespace StoneText.App.Workflow;
 /// <summary>Driving a frozen conversion run to its end, settling its stage, and recording its failure.</summary>
 public sealed partial class BookWorkflow
 {
+    private int _popKeptChunks;
+
+    /// <summary>What one admitted attempt does: a fresh checkpoint, a resume, or cleanup alone.</summary>
+    private enum ConversionAttemptMode
+    {
+        Fresh,
+        Resume,
+        Cleanup,
+    }
+
     /// <summary>
     /// One admitted conversion attempt. A run carries the frozen attempt its preparation built;
     /// cleanup-only carries the finalized tree and the counts its settled line reports.
@@ -20,11 +31,15 @@ public sealed partial class BookWorkflow
         internal sealed record Run(FrozenAttempt Attempt) : ConversionAttempt;
 
         /// <summary>
-        /// Removing the working data of an already-finalized conversion: the tree and the
-        /// completed chunk and part counts.
+        /// Removing the working data of an already-finalized conversion: the tree, the book stem
+        /// the output folder is named from, and the completed chunk and part counts.
         /// </summary>
         internal sealed record Cleanup(
-            ConversionWorkTree Tree, int CommittedChunks, int TotalChunks, int FinalParts)
+            ConversionWorkTree Tree,
+            string BookStem,
+            int CommittedChunks,
+            int TotalChunks,
+            int FinalParts)
             : ConversionAttempt;
     }
 
@@ -36,6 +51,7 @@ public sealed partial class BookWorkflow
     /// a run records Cancelled, while cleanup-only keeps the phase because nothing was deleted.
     /// </summary>
     private async Task ExecuteAttemptAsync(
+        ConversionAttemptMode mode,
         ConversionFailureKind unexpectedKind,
         Func<Task<ConversionAttempt>> prepare,
         bool cancellationKeepsPhase,
@@ -43,9 +59,19 @@ public sealed partial class BookWorkflow
         CancellationToken cancellation)
     {
         BookState.RunScope scope = _state.BeginConversionRun();
+        Volatile.Write(ref _popKeptChunks, 0);
+        ConversionPhase phaseBeforePrepare = _state.ReadStatus().Phase;
+        Stopwatch elapsed = Stopwatch.StartNew();
+        ConversionAttempt? attempt = null;
         try
         {
-            ConversionAttempt attempt = await prepare().ConfigureAwait(false);
+            attempt = await prepare().ConfigureAwait(false);
+            ConversionStatus started = _state.ReadStatus();
+            LogAttemptStart(mode, attempt);
+            // A preparation that froze the checkpoint already entered Synthesizing before any
+            // runner report; the report only repeats that phase, so its first line is logged here.
+            if (started.Phase != phaseBeforePrepare && TracesLifecyclePhase(started.Phase))
+                LogPhaseEnter(started.Phase, started);
             switch (attempt)
             {
                 case ConversionAttempt.Run run:
@@ -82,6 +108,7 @@ public sealed partial class BookWorkflow
                 default:
                     throw new InvalidOperationException("Unknown conversion attempt.");
             }
+            LogAttemptComplete(attempt, elapsed);
         }
         catch (ConversionFailedException failure)
         {
@@ -90,6 +117,8 @@ public sealed partial class BookWorkflow
         }
         catch (OperationCanceledException)
         {
+            if (attempt is not null)
+                LogAttemptCancelled(attempt, _state.ReadStatus());
             // Cleanup deleted nothing, so its phase stays exactly as it was.
             if (!cancellationKeepsPhase)
                 SetConversionPhase(ConversionPhase.Cancelled, _state.ReadStatus().Stage, failure: null);
@@ -102,6 +131,13 @@ public sealed partial class BookWorkflow
         }
         finally
         {
+            int popKept = Volatile.Read(ref _popKeptChunks);
+            if (popKept > 0)
+            {
+                Log.Warning(
+                    "Conversion kept {PopKeptChunks} chunk(s) whose regeneration still carried a native pop.",
+                    popKept);
+            }
             // Refresh before Dispose so ConversionSettled observers read the settled disk state.
             RefreshRecoveryOffers();
             // Dispose settles the run once and raises ConversionSettled after the status is final.
@@ -129,11 +165,13 @@ public sealed partial class BookWorkflow
             TotalParts = cleanup.FinalParts,
         });
         SetConversionPhase(ConversionPhase.Cleaning, ConversionStage.Cleanup, failure: null);
+        LogPhaseEnter(ConversionPhase.Cleaning, _state.ReadStatus());
         progress?.Report(new ConversionProgress("cleaning", cleanup.TotalChunks, cleanup.TotalChunks));
         // The delete itself is never cancelled: a half-deleted tree only leaves residue the next
         // attempt has to remove anyway, and the committed outputs are already final.
         await Task.Run(() => ConversionCleanup.Run(cleanup.Tree, _workspace.WorkParent), CancellationToken.None)
             .ConfigureAwait(false);
+        LogPhaseExit(ConversionPhase.Cleaning, _state.ReadStatus());
         CompleteBook();
         ConversionStatus settled = _state.ReadStatus();
         progress?.Report(new ConversionProgress(
@@ -157,6 +195,7 @@ public sealed partial class BookWorkflow
         FrozenConversionOutcome outcome = await new FrozenConversionRunner(attempt, context)
             .RunAsync()
             .ConfigureAwait(false);
+        LogPhaseExit(ConversionPhase.Cleaning, _state.ReadStatus());
         CompleteBook();
         progress?.Report(new ConversionProgress(
             "completed", outcome.CompletedChunks, outcome.TotalChunks, outcome.CompletedParts, outcome.TotalParts));
@@ -171,6 +210,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     private void OnConversionUpdate(FrozenConversionUpdate update, IProgress<ConversionProgress>? progress)
     {
+        ConversionPhase previousPhase = _state.ReadStatus().Phase;
         ConversionStatus status = _state.Update(facts =>
         {
             ConversionStatus next = facts.ConversionStatus;
@@ -214,9 +254,16 @@ public sealed partial class BookWorkflow
             facts.ConversionStatus = next;
             return next;
         });
+        if (update.Phase is { } nextPhase && nextPhase != previousPhase && TracesLifecyclePhase(nextPhase))
+        {
+            if (TracesLifecyclePhase(previousPhase))
+                LogPhaseExit(previousPhase, status);
+            LogPhaseEnter(nextPhase, status);
+        }
         if (update.PopKeptChunk is { } chunkId)
         {
-            Log.Warning(
+            Interlocked.Increment(ref _popKeptChunks);
+            Log.Debug(
                 "Chunk {ChunkId} kept its first attempt: a native pop came back after its one regeneration.",
                 chunkId);
         }
@@ -275,6 +322,142 @@ public sealed partial class BookWorkflow
         part.PartCount,
         part.Chunks.Count,
         part.FileName);
+
+    /// <summary>A phase whose entry and exit the run traces between its start and completion lines.</summary>
+    private static bool TracesLifecyclePhase(ConversionPhase phase) => phase is
+        ConversionPhase.Synthesizing
+        or ConversionPhase.Exporting
+        or ConversionPhase.Finalizing
+        or ConversionPhase.Finalized
+        or ConversionPhase.Cleaning
+        or ConversionPhase.CleanupPending;
+
+    private void LogAttemptStart(ConversionAttemptMode mode, ConversionAttempt attempt)
+    {
+        switch (attempt)
+        {
+            case ConversionAttempt.Run run:
+                ConversionSnapshot snapshot = run.Attempt.Snapshot;
+                string providers = string.Join(
+                    ", ",
+                    run.Attempt.Identity.Providers.Select(provider =>
+                        $"{provider.ProviderId} (model {snapshot.Revisions.Model}, "
+                        + $"package {provider.PackageRevision}, runtime {provider.RuntimeRevision})"));
+                Log.Information(
+                    "Conversion {ConversionEvent}: {Mode} {ConversionId} ({BookStem}), "
+                    + "{CommittedChunks}/{TotalChunks} chunks, {TotalParts} parts, providers {Providers}, "
+                    + "policy {OutputPolicy}, work {WorkRoot}, output {OutputFolder} under {BooksParent}.",
+                    "attempt-start",
+                    ModeName(mode),
+                    snapshot.ConversionId,
+                    snapshot.Book.BookStem,
+                    run.Attempt.Baseline.Entries.Count,
+                    snapshot.Chunks.Count,
+                    ChapterPartPlanner.Plan(snapshot, DataRoot).TotalParts,
+                    providers,
+                    DescribePolicy(snapshot.OutputPolicy),
+                    run.Attempt.Tree.Root,
+                    BookOutput.DirectoryFor(_workspace.BooksParent, snapshot.Book.BookStem, snapshot.ConversionId),
+                    _workspace.BooksParent);
+                break;
+            case ConversionAttempt.Cleanup cleanup:
+                Log.Information(
+                    "Conversion {ConversionEvent}: {Mode} {ConversionId} ({BookStem}), "
+                    + "{CommittedChunks}/{TotalChunks} chunks, {TotalParts} parts, "
+                    + "work {WorkRoot}, output {OutputFolder} under {BooksParent}.",
+                    "attempt-start",
+                    ModeName(mode),
+                    cleanup.Tree.ConversionId,
+                    cleanup.BookStem,
+                    cleanup.CommittedChunks,
+                    cleanup.TotalChunks,
+                    cleanup.FinalParts,
+                    cleanup.Tree.Root,
+                    BookOutput.DirectoryFor(_workspace.BooksParent, cleanup.BookStem, cleanup.Tree.ConversionId),
+                    _workspace.BooksParent);
+                break;
+        }
+    }
+
+    private void LogAttemptComplete(ConversionAttempt attempt, Stopwatch elapsed)
+    {
+        ConversionStatus status = _state.ReadStatus();
+        string outputFolder = attempt switch
+        {
+            ConversionAttempt.Run run => status.OutputFolder
+                ?? BookOutput.DirectoryFor(
+                    _workspace.BooksParent, run.Attempt.Snapshot.Book.BookStem, run.Attempt.Snapshot.ConversionId),
+            ConversionAttempt.Cleanup cleanup => BookOutput.DirectoryFor(
+                _workspace.BooksParent, cleanup.BookStem, cleanup.Tree.ConversionId),
+            _ => "",
+        };
+        Log.Information(
+            "Conversion {ConversionEvent}: {ConversionId} completed in {ElapsedMs} ms, "
+            + "{CompletedChunks}/{TotalChunks} chunks, {CompletedParts}/{TotalParts} parts, "
+            + "output {OutputFolder}.",
+            "attempt-complete",
+            ConversionIdOf(attempt),
+            elapsed.ElapsedMilliseconds,
+            status.CompletedChunks,
+            status.TotalChunks,
+            status.CompletedParts,
+            status.TotalParts,
+            outputFolder);
+    }
+
+    private static void LogAttemptCancelled(ConversionAttempt attempt, ConversionStatus status) =>
+        Log.Information(
+            "Conversion {ConversionEvent}: {ConversionId} cancelled with {CompletedChunks}/{TotalChunks} chunks, "
+            + "{CompletedParts}/{TotalParts} parts committed.",
+            "attempt-cancelled",
+            ConversionIdOf(attempt),
+            status.CompletedChunks,
+            status.TotalChunks,
+            status.CompletedParts,
+            status.TotalParts);
+
+    private static void LogPhaseEnter(ConversionPhase phase, ConversionStatus status) =>
+        Log.Information(
+            "Conversion {ConversionEvent}: phase {Phase} entered at {CompletedChunks}/{TotalChunks} chunks, "
+            + "{CompletedParts}/{TotalParts} parts.",
+            "phase-enter",
+            phase.ToString(),
+            status.CompletedChunks,
+            status.TotalChunks,
+            status.CompletedParts,
+            status.TotalParts);
+
+    private static void LogPhaseExit(ConversionPhase phase, ConversionStatus status) =>
+        Log.Information(
+            "Conversion {ConversionEvent}: phase {Phase} exited at {CompletedChunks}/{TotalChunks} chunks, "
+            + "{CompletedParts}/{TotalParts} parts.",
+            "phase-exit",
+            phase.ToString(),
+            status.CompletedChunks,
+            status.TotalChunks,
+            status.CompletedParts,
+            status.TotalParts);
+
+    private static string ConversionIdOf(ConversionAttempt attempt) => attempt switch
+    {
+        ConversionAttempt.Run run => run.Attempt.Snapshot.ConversionId,
+        ConversionAttempt.Cleanup cleanup => cleanup.Tree.ConversionId,
+        _ => "",
+    };
+
+    private static string ModeName(ConversionAttemptMode mode) => mode switch
+    {
+        ConversionAttemptMode.Fresh => "fresh",
+        ConversionAttemptMode.Resume => "resume",
+        ConversionAttemptMode.Cleanup => "cleanup",
+        _ => "unknown",
+    };
+
+    private static string DescribePolicy(OutputPolicy policy) =>
+        $"{policy.Container} {policy.RateControl} {policy.NominalBitrateBps} bps, "
+        + $"compression {policy.CompressionLevel}, "
+        + $"gaps {policy.SentenceGapMs}/{policy.ParagraphGapMs}/{policy.ChapterGapMs} ms, "
+        + $"naming {policy.NamingScheme} width {policy.NamingWidth}";
 
     /// <summary>
     /// Sets the settled failure phase. A cleanup failure is not a lost conversion — every output

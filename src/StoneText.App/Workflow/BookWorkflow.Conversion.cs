@@ -94,6 +94,7 @@ public sealed partial class BookWorkflow
             throw new InvalidOperationException(start.Message);
 
         await ExecuteAttemptAsync(
+            ConversionAttemptMode.Fresh,
             ConversionFailureKind.StartStopped,
             () => Task.FromResult(Prepare()),
             cancellationKeepsPhase: false,
@@ -218,6 +219,7 @@ public sealed partial class BookWorkflow
         if (offered.FinalizeState == ConversionFinalizeState.Finalized)
         {
             await ExecuteAttemptAsync(
+                ConversionAttemptMode.Cleanup,
                 ConversionFailureKind.ResumeStopped,
                 () => Task.FromResult(PrepareCleanup()),
                 cancellationKeepsPhase: true,
@@ -231,6 +233,7 @@ public sealed partial class BookWorkflow
             throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
         await ExecuteAttemptAsync(
+            ConversionAttemptMode.Resume,
             ConversionFailureKind.ResumeStopped,
             PrepareRunAsync,
             cancellationKeepsPhase: false,
@@ -324,7 +327,7 @@ public sealed partial class BookWorkflow
             if (offered.Pair is null && ConversionRecovery.TryLoadCleanupMarker(offered.Tree) is { } marker)
                 finalParts = marker.Recovery.Parts?.Count ?? 0;
             return new ConversionAttempt.Cleanup(
-                offered.Tree, offered.CommittedChunks, offered.TotalChunks, finalParts);
+                offered.Tree, offered.BookStem, offered.CommittedChunks, offered.TotalChunks, finalParts);
         }
     }
 }
