@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Serilog;
 using StoneText.App.Analysis;
 
 namespace StoneText.App.Analysis.Online;
@@ -21,6 +22,7 @@ public sealed class OnlineWireClient : IDisposable
     private static readonly TimeSpan DefaultAttemptTimeout = TimeSpan.FromMinutes(4);
     private const int RateLimitParksPerEntry = 2;
     private const string EndpointSuffix = "/chat/completions";
+    private static readonly ILogger Log = Serilog.Log.ForContext<OnlineWireClient>();
 
     private readonly HttpClient _http;
     private readonly IReadOnlyList<OnlineEntry> _entries;
@@ -88,6 +90,13 @@ public sealed class OnlineWireClient : IDisposable
         _attemptTimeout = attemptTimeout;
         _inFlight = new SemaphoreSlim(_cap, _cap);
         _gate = new RateLimitGate(clock, delay, _cap);
+        Log.Information(
+            "Online wire {OnlineEvent}: {Entries} entries ({EntryList}); concurrency cap {Concurrency}; app directory {AppDirectory}.",
+            "wire-start",
+            _entries.Count,
+            string.Join("; ", _entries.Select(entry => entry.Name + " (" + entry.Model + ")")),
+            _cap,
+            _appDirectory);
     }
 
     /// <summary>Creates the shared transport: 15s connect, no overall timeout.</summary>
@@ -242,6 +251,7 @@ public sealed class OnlineWireClient : IDisposable
                         .ConfigureAwait(false);
                 if (reply is null)
                 {
+                    LogFailover(entry, blockName, "no response");
                     return null;
                 }
 
@@ -254,6 +264,7 @@ public sealed class OnlineWireClient : IDisposable
                     {
                         return content;
                     }
+                    LogFailover(entry, blockName, "empty reply");
                     return null;
                 }
 
@@ -264,14 +275,17 @@ public sealed class OnlineWireClient : IDisposable
                     parks++;
                     if (parks > RateLimitParksPerEntry)
                     {
+                        LogFailover(entry, blockName, "rate limit 429, parks exhausted");
                         return null;
                     }
+                    LogFailover(entry, blockName, "rate limit 429, park " + parks);
                     await _gate.WaitTurnAsync(cancellationToken).ConfigureAwait(false);
                     break;
                 }
 
                 if (reply.Value.status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                 {
+                    LogFailover(entry, blockName, $"auth refused (HTTP {(int)reply.Value.status})");
                     return null;
                 }
 
@@ -280,9 +294,11 @@ public sealed class OnlineWireClient : IDisposable
                     && MentionsFormat(reply.Value.payload))
                 {
                     downgraded = true;
+                    LogFailover(entry, blockName, "format downgrade, retrying without response_format");
                     continue;
                 }
 
+                LogFailover(entry, blockName, $"HTTP {(int)reply.Value.status} {reply.Value.status}");
                 return null;
             }
         }
@@ -406,6 +422,14 @@ public sealed class OnlineWireClient : IDisposable
             return payload.Contains("response_format", StringComparison.OrdinalIgnoreCase);
         }
     }
+
+    private static void LogFailover(OnlineEntry entry, string blockName, string outcome) =>
+        Log.Debug(
+            "Online wire {OnlineEvent}: entry {EntryName} did not answer block {BlockName} ({Outcome}).",
+            "entry-failover",
+            entry.Name,
+            blockName,
+            outcome);
 
     private static Analysis.AnalysisFailedException ProbeFailure(
         OnlineEntry entry,

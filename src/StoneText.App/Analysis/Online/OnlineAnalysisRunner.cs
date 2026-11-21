@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
+using Serilog;
 using StoneText.App.BookProcessing;
 
 namespace StoneText.App.Analysis.Online;
@@ -18,6 +20,7 @@ public sealed record OnlineAnalysisOptions(
 /// </summary>
 public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> createClient)
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<OnlineAnalysisRunner>();
     private readonly Func<int, string, OnlineWireClient> _createClient =
         createClient ?? throw new ArgumentNullException(nameof(createClient));
 
@@ -34,13 +37,27 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         ArgumentNullException.ThrowIfNull(chapters);
         ArgumentNullException.ThrowIfNull(options);
         int cap = Math.Max(1, options.MaxConcurrency);
+        var elapsed = Stopwatch.StartNew();
         using OnlineWireClient wire = _createClient(cap, options.AppDirectory);
 
-        IReadOnlyList<SplitSentence> sentences = SplitChapters(chapters);
+        List<SplitSentence> sentences = SplitChapters(chapters);
         IReadOnlyList<SplitBlock> extractBlocks = SentenceSplitter.SplitIntoBlocks(
             sentences, SentenceSplitter.BlockTargetTokens, SentenceSplitter.BlockHardCapTokens);
+        Log.Information(
+            "Online pipeline {OnlineEvent}: {Sentences} sentences in {ExtractBlocks} extract blocks; cap {Concurrency}, QA {UseQa}, streaming {Streaming}.",
+            "pipeline-start",
+            sentences.Count,
+            extractBlocks.Count,
+            cap,
+            options.UseQa,
+            options.Streaming);
         IReadOnlyList<OnlineCharacter> extracted =
             await ExtractAsync(wire, extractBlocks, options, cap, progress, cancellationToken).ConfigureAwait(false);
+        Log.Information(
+            "Online pipeline {OnlineEvent}: {Characters} characters from {Blocks} extract blocks.",
+            "extract-complete",
+            extracted.Count,
+            extractBlocks.Count);
         if (extracted.Count == 0)
         {
             throw new AnalysisFailedException(
@@ -56,12 +73,26 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             : extracted;
         IReadOnlyList<OnlineCharacter> merged = await MergeAsync(wire, culled, options, progress, cancellationToken)
             .ConfigureAwait(false);
-        IReadOnlyList<OnlineCharacter> roster = DedupeRoster(merged);
+        Log.Information(
+            "Online pipeline {OnlineEvent}: {Input} input characters, {Merged} after merge.",
+            "merge-complete",
+            culled.Count,
+            merged.Count);
+        List<OnlineCharacter> roster = DedupeRoster(merged);
         IReadOnlyDictionary<int, string> speakerBySentence =
             await AssignAsync(wire, sentences, roster, options, progress, cancellationToken).ConfigureAwait(false);
         try
         {
-            return OnlineAttribution.Build(sentences, roster, speakerBySentence);
+            AnalysisResult result = OnlineAttribution.Build(sentences, roster, speakerBySentence);
+            Log.Information(
+                "Online pipeline {OnlineEvent}: {ElapsedMs} ms, roster {Roster}, {AttributedSentences} attributed sentences, {Characters} characters, {UnknownSpans} unknown spans.",
+                "pipeline-complete",
+                elapsed.ElapsedMilliseconds,
+                roster.Count,
+                result.Characters.Sum(character => character.PassageCount),
+                result.Characters.Count,
+                result.UnknownSpans.Count);
+            return result;
         }
         catch (NoAttributionException)
         {
@@ -113,7 +144,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                     null,
                     options.Streaming,
                     token).ConfigureAwait(false);
-                perBlock[entry.index] = ParseExtractCharacters(json);
+                perBlock[entry.index] = ParseExtractCharacters(json, "extract/block-" + entry.index);
                 int finished = Interlocked.Increment(ref done);
                 progress?.Report(new WorkerProtocol.AnalysisProgress(
                     finished * 40 / Math.Max(1, blocks.Count),
@@ -123,7 +154,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         return perBlock.SelectMany(characters => characters ?? []).ToList();
     }
 
-    private static List<OnlineCharacter> ParseExtractCharacters(string json)
+    private static List<OnlineCharacter> ParseExtractCharacters(string json, string blockName)
     {
         try
         {
@@ -133,6 +164,10 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 || !root.TryGetProperty("characters", out JsonElement characters)
                 || characters.ValueKind != JsonValueKind.Array)
             {
+                Log.Warning(
+                    "Online analysis {OnlineEvent}: block {BlockName} returned an unusable characters payload; treating it as empty.",
+                    "extract-block-malformed",
+                    blockName);
                 return [];
             }
 
@@ -174,8 +209,13 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
 
             return roster;
         }
-        catch (JsonException)
+        catch (JsonException exception)
         {
+            Log.Warning(
+                exception,
+                "Online analysis {OnlineEvent}: block {BlockName} returned malformed JSON; treating it as empty.",
+                "extract-block-malformed",
+                blockName);
             return [];
         }
     }
@@ -202,9 +242,20 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             RunnerTransport,
             options.MaxConcurrency,
             fixedTemperature,
-            (attempt, ok, survivors) => progress?.Report(new WorkerProtocol.AnalysisProgress(
-                45,
-                "merge vote " + Math.Min(survivors, 5) + "/5" + (ok ? "" : " (vote " + attempt + " failed, replacing)"))),
+            (attempt, ok, survivors) =>
+            {
+                if (!ok)
+                {
+                    Log.Warning(
+                        "Online analysis {OnlineEvent}: merge vote {Attempt} failed; a replacement vote continues.",
+                        "merge-vote-failed",
+                        attempt);
+                }
+                progress?.Report(new WorkerProtocol.AnalysisProgress(
+                    45,
+                    "merge vote " + Math.Min(survivors, 5) + "/5"
+                        + (ok ? "" : " (vote " + attempt + " failed, replacing)")));
+            },
             cancellationToken).ConfigureAwait(false);
         return merged;
 
@@ -282,7 +333,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             IReadOnlyList<string> blockTexts = block.Sentences
                 .Select(sentence => sentence.Text)
                 .ToArray();
-            perBlock[index] = await AssignWithQa.AssignBlockAsync(
+            IReadOnlyDictionary<int, string> assignments = await AssignWithQa.AssignBlockAsync(
                 roster,
                 nameToCode,
                 blockTexts,
@@ -290,6 +341,15 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 overlap,
                 Transport,
                 options.UseQa).ConfigureAwait(false);
+            perBlock[index] = assignments;
+            if (assignments.Count == 0)
+            {
+                Log.Warning(
+                    "Online analysis {OnlineEvent}: block {BlockName} returned no assignments for {SentenceCount} sentences; those sentences stay unattributed.",
+                    "assign-block-empty",
+                    "assign/block-" + index,
+                    block.Sentences.Count);
+            }
             progress?.Report(new WorkerProtocol.AnalysisProgress(
                 50 + (index + 1) * 50 / Math.Max(1, blocks.Count),
                 "assign " + (index + 1) + "/" + blocks.Count));
@@ -323,6 +383,11 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             }
         }
 
+        Log.Information(
+            "Online pipeline {OnlineEvent}: {AttributedSentences} attributed sentences across {Blocks} assign blocks.",
+            "assign-complete",
+            speakerBySentence.Count,
+            blocks.Count);
         return speakerBySentence;
     }
 }

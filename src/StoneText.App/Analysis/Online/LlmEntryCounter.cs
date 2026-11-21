@@ -1,3 +1,5 @@
+using Serilog;
+
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>
@@ -7,6 +9,8 @@ namespace StoneText.App.Analysis.Online;
 /// </summary>
 internal sealed class LlmEntryCounter(string appDirectory)
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<LlmEntryCounter>();
+
     public int Count()
     {
         string path = Path.Combine(appDirectory, ".env");
@@ -16,12 +20,13 @@ internal sealed class LlmEntryCounter(string appDirectory)
         {
             return File.ReadLines(path).Count(line => line.Trim().Length > 0);
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return 0;
-        }
-        catch (UnauthorizedAccessException)
-        {
+            Log.Warning(
+                exception,
+                "Online entries {OnlineEvent}: could not read {Path}; online analysis stays disabled.",
+                "entries-unreadable",
+                path);
             return 0;
         }
     }

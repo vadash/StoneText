@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using Serilog.Events;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using StoneText.App.BookProcessing;
@@ -175,6 +177,113 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Pipeline_logs_stage_counts_and_the_run_totals()
+    {
+        FakeWire wire = ScriptedWire();
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        using var logs = new LogCapture();
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", "\"Hello Bob,\" said Alice. \"Hi Alice,\" replied Bob.")],
+            Options(wire.AppDirectory));
+
+        LogEvent start = Event(logs, LogEventLevel.Information, "pipeline-start");
+        Assert.True(Number(start, "Sentences") > 0);
+        Assert.Equal(1, Number(start, "ExtractBlocks"));
+        Assert.Equal(2, Number(start, "Concurrency"));
+        Assert.True(bool.Parse(Text(start, "UseQa")!));
+        Assert.False(bool.Parse(Text(start, "Streaming")!));
+
+        LogEvent extract = Event(logs, LogEventLevel.Information, "extract-complete");
+        Assert.Equal(2, Number(extract, "Characters"));
+        Assert.Equal(1, Number(extract, "Blocks"));
+
+        LogEvent merge = Event(logs, LogEventLevel.Information, "merge-complete");
+        Assert.Equal(2, Number(merge, "Input"));
+        Assert.Equal(2, Number(merge, "Merged"));
+
+        LogEvent assign = Event(logs, LogEventLevel.Information, "assign-complete");
+        Assert.Equal(2, Number(assign, "AttributedSentences"));
+        Assert.Equal(1, Number(assign, "Blocks"));
+
+        LogEvent complete = Event(logs, LogEventLevel.Information, "pipeline-complete");
+        Assert.Equal(2, Number(complete, "Roster"));
+        Assert.Equal(2, Number(complete, "AttributedSentences"));
+        Assert.Equal(2, Number(complete, "Characters"));
+        Assert.Equal(0, Number(complete, "UnknownSpans"));
+        Assert.True(Number(complete, "ElapsedMs") >= 0);
+        Assert.Empty(logs.AtLevel(LogEventLevel.Warning));
+        Assert.DoesNotContain(
+            logs.Events,
+            logEvent => logEvent.RenderMessage().Contains("key", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Malformed_extract_block_logs_one_warning_naming_the_block()
+    {
+        var wire = new FakeWire(
+            "not json",
+            """{"merges":[]}""",
+            """{"assignments":{}}""");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        using var logs = new LogCapture();
+
+        await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => runner.AnalyzeAsync(
+                [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice.")],
+                Options(wire.AppDirectory)));
+
+        LogEvent warning = Assert.Single(
+            logs.AtLevel(LogEventLevel.Warning),
+            logEvent => Text(logEvent, "OnlineEvent") == "extract-block-malformed");
+        Assert.Equal("extract/block-0", Text(warning, "BlockName"));
+    }
+
+    [Fact]
+    public async Task Empty_assign_block_logs_one_warning_naming_the_block()
+    {
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"}]}""",
+            """{"merges":[]}""",
+            """{"assignments":{}}""");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        using var logs = new LogCapture();
+
+        await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => runner.AnalyzeAsync(
+                [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice.")],
+                Options(wire.AppDirectory)));
+
+        LogEvent warning = Assert.Single(
+            logs.AtLevel(LogEventLevel.Warning),
+            logEvent => Text(logEvent, "OnlineEvent") == "assign-block-empty");
+        Assert.Equal("assign/block-0", Text(warning, "BlockName"));
+        Assert.True(Number(warning, "SentenceCount") > 0);
+    }
+
+    [Fact]
+    public async Task Failed_merge_vote_logs_one_warning_with_its_attempt()
+    {
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
+            """{"merges":[]}""",
+            """{"assignments":{"0":"S001","1":"S002"}}""",
+            mergeFailures: 1);
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        using var logs = new LogCapture();
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice. \"Hi,\" said Bob.")],
+            Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        LogEvent warning = Assert.Single(
+            logs.AtLevel(LogEventLevel.Warning),
+            logEvent => Text(logEvent, "OnlineEvent") == "merge-vote-failed");
+        Assert.True(Number(warning, "Attempt") >= 1);
+    }
+
+    [Fact]
     public async Task Extract_fans_out_under_cap_while_assign_runs_single_flight()
     {
         // Long paragraphs exceed one extract block, so two extract calls overlap under
@@ -279,6 +388,22 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.NotEmpty(alice.Spans);
     }
 
+    private static LogEvent Event(LogCapture logs, LogEventLevel level, string onlineEvent) =>
+        Assert.Single(
+            logs.AtLevel(level),
+            logEvent => Text(logEvent, "OnlineEvent") == onlineEvent);
+
+    private static string? Text(LogEvent logEvent, string property) =>
+        logEvent.Properties.TryGetValue(property, out LogEventPropertyValue? value)
+            && value is ScalarValue { Value: not null } scalar
+            ? Convert.ToString(scalar.Value, CultureInfo.InvariantCulture)
+            : null;
+
+    private static int? Number(LogEvent logEvent, string property) =>
+        int.TryParse(Text(logEvent, property), NumberStyles.Integer, CultureInfo.InvariantCulture, out int number)
+            ? number
+            : null;
+
     private static OnlineAnalysisOptions Options(string appDirectory, bool useQa = true, int maxConcurrency = 2) =>
         new(appDirectory, maxConcurrency, useQa, false);
 
@@ -295,6 +420,7 @@ public sealed class OnlineAnalysisRunnerTests
         private readonly string _assign;
         private readonly string _qa;
         private readonly int _sendDelayMilliseconds;
+        private int _mergeFailuresRemaining;
         private int _active;
         private int _maxInFlight;
         private int _extractActive;
@@ -302,13 +428,20 @@ public sealed class OnlineAnalysisRunnerTests
         private int _assignActive;
         private int _assignMaxInFlight;
 
-        internal FakeWire(string extract, string merge, string assign, string? qa = null, int sendDelayMilliseconds = 0)
+        internal FakeWire(
+            string extract,
+            string merge,
+            string assign,
+            string? qa = null,
+            int sendDelayMilliseconds = 0,
+            int mergeFailures = 0)
         {
             _extract = extract;
             _merge = merge;
             _assign = assign;
             _qa = qa ?? assign;
             _sendDelayMilliseconds = sendDelayMilliseconds;
+            _mergeFailuresRemaining = mergeFailures;
             AppDirectory = WorkPaths.NewCaseDirectory("online-runner");
         }
 
@@ -383,6 +516,14 @@ public sealed class OnlineAnalysisRunnerTests
                 if (_sendDelayMilliseconds > 0)
                 {
                     await Task.Delay(_sendDelayMilliseconds, CancellationToken.None).ConfigureAwait(false);
+                }
+                if (user.Contains("<character_list>", StringComparison.Ordinal)
+                    && Interlocked.Decrement(ref _mergeFailuresRemaining) >= 0)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+                    };
                 }
                 string content = Route(roles);
                 string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });

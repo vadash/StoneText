@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using Serilog.Events;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using StoneText.App.Tests.Infrastructure;
@@ -117,6 +119,65 @@ public sealed class OnlineWireClientTests
         Assert.Equal("Bearer key-first", handler.Requests[0].Authorization);
         Assert.Equal("https://two.example.com/v1/chat/completions", handler.Requests[1].Url);
         Assert.Equal("Bearer key-second", handler.Requests[1].Authorization);
+    }
+
+    [Fact]
+    public void Constructor_logs_entry_names_and_models_without_the_key()
+    {
+        var handler = new ScriptedHandler();
+        using var http = new HttpClient(handler);
+        string appDirectory = WorkPaths.NewCaseDirectory("online-wire-logs");
+        using var logs = new LogCapture();
+
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("primary"), Entry("backup")],
+            appDirectory: appDirectory);
+
+        LogEvent start = Assert.Single(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => Text(logEvent, "OnlineEvent") == "wire-start");
+        Assert.Equal(2, Number(start, "Entries"));
+        Assert.Equal(4, Number(start, "Concurrency"));
+        Assert.Equal(appDirectory, Text(start, "AppDirectory"));
+        string line = start.RenderMessage();
+        Assert.Contains("primary", line, StringComparison.Ordinal);
+        Assert.Contains("backup", line, StringComparison.Ordinal);
+        Assert.Contains("model-x", line, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            logs.Events,
+            logEvent => logEvent.RenderMessage().Contains("key-primary", StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            logs.Events,
+            logEvent => logEvent.RenderMessage().Contains("Bearer", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Failover_logs_one_debug_naming_the_failed_entry()
+    {
+        var handler = new ScriptedHandler(
+            new ScriptedReply(HttpStatusCode.InternalServerError, ErrorBody("boom", "server")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+        using var http = new HttpClient(handler);
+        string appDirectory = WorkPaths.NewCaseDirectory("online-wire-failover-logs");
+        using var logs = new LogCapture();
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("first"), Entry("second")],
+            appDirectory: appDirectory);
+
+        string result = await client.ChatAsync(Messages, "merge-1", null, false, CancellationToken.None);
+
+        Assert.Equal("kept", result);
+        LogEvent failover = Assert.Single(
+            logs.AtLevel(LogEventLevel.Debug),
+            logEvent => Text(logEvent, "OnlineEvent") == "entry-failover");
+        Assert.Equal("first", Text(failover, "EntryName"));
+        Assert.Equal("merge-1", Text(failover, "BlockName"));
+        Assert.Contains("500", Text(failover, "Outcome"), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            logs.Events,
+            logEvent => logEvent.RenderMessage().Contains("key-first", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -341,6 +402,17 @@ public sealed class OnlineWireClientTests
 
         Assert.Empty(handler.Requests);
     }
+
+    private static string? Text(LogEvent logEvent, string property) =>
+        logEvent.Properties.TryGetValue(property, out LogEventPropertyValue? value)
+            && value is ScalarValue { Value: not null } scalar
+            ? Convert.ToString(scalar.Value, CultureInfo.InvariantCulture)
+            : null;
+
+    private static int? Number(LogEvent logEvent, string property) =>
+        int.TryParse(Text(logEvent, property), NumberStyles.Integer, CultureInfo.InvariantCulture, out int number)
+            ? number
+            : null;
 
     private static OnlineWireClient Client(
         HttpClient http,
