@@ -673,6 +673,45 @@ public sealed partial class ActivityDockTests
     }
 
     [Fact]
+    public async Task A_skipped_warmup_voice_writes_one_warning_row_and_stays_collapsed()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("activity-warmup-warning");
+        int rejected = 0;
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (request, settings, cancellation) =>
+            {
+                if (Interlocked.Exchange(ref rejected, 1) == 0)
+                {
+                    throw new TtsFailedException(
+                        "The service rejected the request.",
+                        TtsFailureKind.WorkerReported,
+                        TtsFailureCategory.InvalidRequest);
+                }
+                return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
+                    request, settings, cancellation);
+            });
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
+        var model = new MainWindowViewModel(
+            ready.Workflow,
+            new TtsProviderRegistry(provider),
+            MarshalInline,
+            TestSettings.For(ready.Workflow.DataRoot),
+            new ScriptedPreviewPlayer(),
+            TestSettings.Document(ready.Workflow.DataRoot));
+        model.Activity.IsExpanded = false;
+
+        await model.Casting.RefreshAsync();
+        await model.Casting.WaitForWarmupAsync();
+
+        var rows = model.Activity.Groups.SelectMany(group => group.Rows).ToArray();
+        ActivityRowViewModel warning = Assert.Single(rows, row => row.Kind == ActivityKind.Warning);
+        Assert.Contains("could not be prepared", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(rows, row => row.Kind == ActivityKind.Error);
+        Assert.False(model.Activity.IsExpanded);
+    }
+
+    [Fact]
     public void Randomize_writes_a_filled_count_fact()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("activity-randomize");

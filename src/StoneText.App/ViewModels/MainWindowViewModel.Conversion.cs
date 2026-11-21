@@ -37,14 +37,22 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public string ConversionFailureText
     {
         get => _conversionFailureText;
-        private set
-        {
-            if (_conversionFailureText == value) return;
-            _conversionFailureText = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionFailureText)));
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasConversionFailure)));
+        private set => SetConversionFailureText(value, note: true);
+    }
+
+    /// <summary>
+    /// Publishes the failure line and, when <paramref name="note"/> is true, also appends its
+    /// Error row. A cleanup-pending settlement passes false because its run already ends with
+    /// the one generic Warning row, while the page line keeps the detailed reason.
+    /// </summary>
+    private void SetConversionFailureText(string value, bool note)
+    {
+        if (_conversionFailureText == value) return;
+        _conversionFailureText = value;
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionFailureText)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasConversionFailure)));
+        if (note)
             NoteFailure(AppScreen.Conversion, value);
-        }
     }
 
     /// <summary>Whether the settled conversion recorded a failure line.</summary>
@@ -260,7 +268,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             ReviewRows.Clear();
             Casting.ResetForNewImport();
         }
-        ConversionFailureText = status.FailureText;
+        // The cleanup-pending settlement already ends the run with its one Warning row. The page
+        // line keeps the detailed reason, which may name a path, so it must not become an Error row.
+        SetConversionFailureText(status.FailureText, note: status.Phase != ConversionPhase.CleanupPending);
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsConverting)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));

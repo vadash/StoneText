@@ -134,6 +134,40 @@ public sealed partial class ActivityDockTests
     }
 
     [Fact]
+    public async Task A_cleanup_pending_notes_one_warning_row_and_keeps_the_detailed_page_line()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("activity-cleanup-pending");
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
+        string workRoot = ready.Tree.Root;
+        using WorkTreeCapture retained = await FinalizedConversion.RetainAsync(ready);
+        string lockedPath = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000", "mp3");
+        BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
+        var model = new MainWindowViewModel(
+            workflow,
+            new TtsProviderRegistry(provider),
+            MarshalInline,
+            TestSettings.For(workflow.DataRoot),
+            new ScriptedPreviewPlayer(),
+            TestSettings.Document(workflow.DataRoot));
+        model.Activity.IsExpanded = false;
+
+        using (new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            await model.ResumeConversionAsync();
+
+        Assert.Equal(ConversionPhase.CleanupPending, workflow.ReadSnapshot().Conversion.Phase);
+        Assert.False(string.IsNullOrEmpty(model.ConversionFailureText));
+        IReadOnlyList<ActivityRowViewModel> rows = [.. model.Activity.Groups.SelectMany(group => group.Rows)];
+        ActivityRowViewModel warning = Assert.Single(rows, row => row.Kind == ActivityKind.Warning);
+        Assert.Contains("working data could not be removed", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(lockedPath, warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(rows, row => row.Kind == ActivityKind.Error);
+        Assert.False(model.Activity.IsExpanded);
+    }
+
+    [Fact]
     public void The_receipt_commands_hand_the_view_model_the_resolved_folder()
     {
         string dataRoot = WorkPaths.NewCaseDirectory("activity-receipt-commands");

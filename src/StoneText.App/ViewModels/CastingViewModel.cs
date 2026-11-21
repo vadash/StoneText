@@ -461,9 +461,10 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// The Casting screen's one non-modal failure line: the latest failed preview, warm-up
-    /// problem, catalog read, or refused assignment. Empty means no line; the window's bottom
-    /// line learns the same message through <see cref="FailureRecorded"/> or
-    /// <see cref="WarningRecorded"/>, depending on whether the run continued.
+    /// problem, catalog read, or refused assignment. Empty means no line. A failure reaches the
+    /// window's bottom line with the same message through <see cref="FailureRecorded"/>. A
+    /// degraded pass that continued reaches it through <see cref="WarningRecorded"/> with the
+    /// generic Activity fact, while this line may keep the detailed message and its ids.
     /// </summary>
     public string CastingFailureText
     {
