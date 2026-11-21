@@ -80,7 +80,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
         catch (Exception unexpected)
         {
-            Log.Error(unexpected, "Carry over cast failed.");
+            Log.Error(unexpected, "Carry over cast failed while reading {Path}.", path);
             _marshal(() => BookFailureText = $"Carry over cast failed: {unexpected.Message}");
         }
         finally

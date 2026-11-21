@@ -235,12 +235,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
         catch (ImportFailedException failure)
         {
-            Log.Error(failure, "Import failed.");
             _marshal(() => BookFailureText = failure.Message);
         }
         catch (Exception unexpected)
         {
-            Log.Error(unexpected, "Import failed.");
+            Log.Error(unexpected, "Import failed for {Path}.", path);
             _marshal(() => BookFailureText = $"Import failed: {unexpected.Message}");
         }
         finally
@@ -329,8 +328,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
         catch (AnalysisFailedException failure)
         {
-            if (failure.Kind != AnalysisFailureKind.Cancelled)
-                Log.Error(failure, "Analysis failed.");
             _marshal(() =>
             {
                 SetBookFailureText(failure.Message, noteLatest: failure.Kind != AnalysisFailureKind.Cancelled);
@@ -360,7 +357,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
         catch (Exception unexpected)
         {
-            Log.Error(unexpected, "Analysis failed.");
+            Log.Error(
+                unexpected,
+                "Analysis failed for {Source} over conversion {ConversionId}.",
+                SelectedAttributionSource,
+                book.Import?.ConversionId ?? "");
             _marshal(() =>
             {
                 BookFailureText = $"Analysis failed: {unexpected.Message}";
@@ -491,9 +492,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         IProgress<WorkerProtocol.AnalysisProgress> progress, CancellationToken cancellationToken)
     {
         if (_createOnlineRunner?.Invoke() is not { } runner)
-            throw new AnalysisFailedException(
+        {
+            var failure = new AnalysisFailedException(
                 "Online analysis needs one LLM entry in " + Path.Combine(_document.AppDirectory, OnlineEntry.FileName) + ".",
                 AnalysisFailureKind.WorkerReported);
+            // The workflow never sees this guard, so the layer that created it owns the log.
+            Log.Error(failure, "Online analysis is not configured with an LLM entry.");
+            throw failure;
+        }
         return _workflow.AnalyzeOnline(
             runner,
             new OnlineAnalysisOptions(

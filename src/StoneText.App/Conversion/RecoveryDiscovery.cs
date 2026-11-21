@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Serilog;
 using StoneText.App.BookProcessing;
 using StoneText.App.Persistence;
 using StoneText.App.Workflow;
@@ -10,6 +11,9 @@ namespace StoneText.App.Conversion;
 /// </summary>
 internal static class RecoveryDiscovery
 {
+    private static readonly ILogger Log =
+        Serilog.Log.ForContext("SourceContext", typeof(RecoveryDiscovery).FullName!);
+
     /// <summary>
     /// Every valid unfinished conversion under the work parent, newest committed record first: a
     /// full pair, or a cleanup-only entry when only the retained finalization marker survived.
@@ -69,6 +73,11 @@ internal static class RecoveryDiscovery
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            Log.Warning(
+                ex,
+                "Recovery discovery stopped early under {WorkParent} with {Candidates} candidate(s).",
+                workParent,
+                entries.Count);
             return entries;
         }
 
@@ -86,6 +95,7 @@ internal static class RecoveryDiscovery
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            Log.Debug(ex, "Could not read the last write time for {RecoveryPath}.", tree.Recovery);
             return DateTime.MinValue;
         }
     }

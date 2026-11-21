@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
@@ -185,39 +186,67 @@ public sealed partial class BookWorkflow
     public ImportResult Import(string epubPath)
     {
         _state.RequireUnlocked("Import");
-        if (!File.Exists(epubPath))
-            throw new ImportFailedException($"EPUB file not found: {epubPath}");
-
         string originalFileName = Path.GetFileName(epubPath);
-        string stem = SafeStem.FromFileName(originalFileName);
-        string conversionId = _newConversionId();
-        ConversionWorkTree tree = _workspace.CreateConversionTree(conversionId);
-
-        // A failed extraction keeps the owned work tree: only this conversion's disposable work is
-        // affected, and discarding owned work belongs to the later conversion-lifecycle tickets.
-        IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, tree.Extraction);
-        string sourceSha256 = AtomicFile.Sha256HexOfFile(epubPath);
-        var result = new ImportResult(conversionId, originalFileName, stem, tree, chapters, sourceSha256);
-        // Analysis belongs to one conversion: a fresh import drops the previous result and reopens
-        // the single analysis attempt in the same write.
-        // The cast belongs to one conversion too: choices and the automatic-casting notes reset
-        // with the analysis state they were built from. The voice catalog does not: it describes
-        // the providers, not the book, and dropping it would empty the picker until a refresh.
-        _state.Update(facts =>
+        var elapsed = Stopwatch.StartNew();
+        try
         {
-            facts.Import = result;
-            facts.Analysis = null;
-            facts.AnalysisAttempted = false;
-            facts.CarryOver = null;
-            facts.CarriedCast = null;
-            facts.Assignments.Clear();
-            facts.CastingNotes.Clear();
-            facts.RestoredCharacters = [];
-            facts.AccentSelection = new AccentSelection(true, true, false);
-            facts.CastRound = 0;
-            facts.ConversionStatus = IdleStatus();
-        });
-        return result;
+            if (!File.Exists(epubPath))
+                throw new ImportFailedException($"EPUB file not found: {epubPath}");
+            Log.Information(
+                "Import {BookEvent}: reading {Path} ({FileName}).",
+                "import-start",
+                epubPath,
+                originalFileName);
+            string stem = SafeStem.FromFileName(originalFileName);
+            string conversionId = _newConversionId();
+            ConversionWorkTree tree = _workspace.CreateConversionTree(conversionId);
+
+            // A failed extraction keeps the owned work tree: only this conversion's disposable work is
+            // affected, and discarding owned work belongs to the later conversion-lifecycle tickets.
+            IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, tree.Extraction);
+            string sourceSha256 = AtomicFile.Sha256HexOfFile(epubPath);
+            var result = new ImportResult(conversionId, originalFileName, stem, tree, chapters, sourceSha256);
+            // Analysis belongs to one conversion: a fresh import drops the previous result and reopens
+            // the single analysis attempt in the same write.
+            // The cast belongs to one conversion too: choices and the automatic-casting notes reset
+            // with the analysis state they were built from. The voice catalog does not: it describes
+            // the providers, not the book, and dropping it would empty the picker until a refresh.
+            _state.Update(facts =>
+            {
+                facts.Import = result;
+                facts.Analysis = null;
+                facts.AnalysisAttempted = false;
+                facts.CarryOver = null;
+                facts.CarriedCast = null;
+                facts.Assignments.Clear();
+                facts.CastingNotes.Clear();
+                facts.RestoredCharacters = [];
+                facts.AccentSelection = new AccentSelection(true, true, false);
+                facts.CastRound = 0;
+                facts.ConversionStatus = IdleStatus();
+            });
+            Log.Information(
+                "Import {BookEvent}: {ConversionId} ({BookStem}) in {ElapsedMs} ms, {Chapters} chapters "
+                + "({IncludedChapters} included), sha {SourceSha256}.",
+                "import-complete",
+                result.ConversionId,
+                result.BookStem,
+                elapsed.ElapsedMilliseconds,
+                result.Chapters.Count,
+                result.Chapters.Count(chapter => chapter.Included),
+                result.SourceSha256);
+            return result;
+        }
+        catch (ImportFailedException failure)
+        {
+            Log.Error(
+                failure,
+                "Import {BookEvent}: {Path} ({FileName}) failed.",
+                "import-refused",
+                epubPath,
+                originalFileName);
+            throw;
+        }
     }
 
     /// <summary>
@@ -237,16 +266,31 @@ public sealed partial class BookWorkflow
         CancellationToken cancellationToken = default)
     {
         _state.RequireUnlocked("Analysis");
-        BookSnapshot book = ReadSnapshot();
-        ImportResult import = book.Import
-            ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
-        _state.ClaimAnalysisAttempt(import.ConversionId, book.Analysis is not null);
-        IReadOnlyList<Chapter> included = import.IncludedChapters;
-        if (included.Count == 0)
-            throw new AnalysisFailedException("Nothing to analyze: no chapter is included.", AnalysisFailureKind.WorkerReported);
+        bool started = false;
+        string conversionId = "";
+        try
+        {
+            BookSnapshot book = ReadSnapshot();
+            ImportResult import = book.Import
+                ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
+            conversionId = import.ConversionId;
+            _state.ClaimAnalysisAttempt(import.ConversionId, book.Analysis is not null);
+            IReadOnlyList<Chapter> included = import.IncludedChapters;
+            if (included.Count == 0)
+                throw new AnalysisFailedException("Nothing to analyze: no chapter is included.", AnalysisFailureKind.WorkerReported);
 
-        AnalysisJob job = WorkerAssets.CreateJob(import, included);
-        return CommitResult(import, _analyzeRun(job, cancellationToken, progress, workerStarted));
+            started = true;
+            return RunAnalysis(import, included, "local", () =>
+            {
+                AnalysisJob job = WorkerAssets.CreateJob(import, included);
+                return _analyzeRun(job, cancellationToken, progress, workerStarted);
+            });
+        }
+        catch (AnalysisFailedException failure) when (failure.Kind != AnalysisFailureKind.Cancelled)
+        {
+            LogAnalysisFailure(failure, "local", conversionId, started);
+            throw;
+        }
     }
 
     /// <summary>
@@ -263,21 +307,82 @@ public sealed partial class BookWorkflow
         ArgumentNullException.ThrowIfNull(runner);
         ArgumentNullException.ThrowIfNull(options);
         _state.RequireUnlocked("Analysis");
-        BookSnapshot book = ReadSnapshot();
-        ImportResult import = book.Import
-            ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
-        _state.ClaimAnalysisAttempt(import.ConversionId, book.Analysis is not null);
-        IReadOnlyList<Chapter> included = import.IncludedChapters;
-        if (included.Count == 0)
-            throw new AnalysisFailedException("Nothing to analyze: no chapter is included.", AnalysisFailureKind.WorkerReported);
-        if (OnlineEntry.Load(options.AppDirectory).Count == 0)
-            throw new AnalysisFailedException(
-                "Online analysis needs one LLM entry in " + Path.Combine(options.AppDirectory, OnlineEntry.FileName) + ".",
-                AnalysisFailureKind.WorkerReported);
+        bool started = false;
+        string conversionId = "";
+        try
+        {
+            BookSnapshot book = ReadSnapshot();
+            ImportResult import = book.Import
+                ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
+            conversionId = import.ConversionId;
+            _state.ClaimAnalysisAttempt(import.ConversionId, book.Analysis is not null);
+            IReadOnlyList<Chapter> included = import.IncludedChapters;
+            if (included.Count == 0)
+                throw new AnalysisFailedException("Nothing to analyze: no chapter is included.", AnalysisFailureKind.WorkerReported);
+            if (OnlineEntry.Load(options.AppDirectory).Count == 0)
+                throw new AnalysisFailedException(
+                    "Online analysis needs one LLM entry in " + Path.Combine(options.AppDirectory, OnlineEntry.FileName) + ".",
+                    AnalysisFailureKind.WorkerReported);
 
-        return CommitResult(
-            import,
-            runner.AnalyzeAsync(included, options, progress, cancellationToken).GetAwaiter().GetResult());
+            started = true;
+            return RunAnalysis(
+                import,
+                included,
+                "online",
+                () => runner.AnalyzeAsync(included, options, progress, cancellationToken).GetAwaiter().GetResult());
+        }
+        catch (AnalysisFailedException failure) when (failure.Kind != AnalysisFailureKind.Cancelled)
+        {
+            LogAnalysisFailure(failure, "online", conversionId, started);
+            throw;
+        }
+    }
+
+    private AnalysisResult RunAnalysis(
+        ImportResult import,
+        IReadOnlyList<Chapter> included,
+        string source,
+        Func<AnalysisResult> run)
+    {
+        Log.Information(
+            "Analysis {BookEvent}: {Source} analysis of {ConversionId} over {IncludedChapters} included chapters.",
+            "analysis-start",
+            source,
+            import.ConversionId,
+            included.Count);
+        var elapsed = Stopwatch.StartNew();
+        AnalysisResult result = CommitResult(import, run());
+        Log.Information(
+            "Analysis {BookEvent}: {Source} {ConversionId} in {ElapsedMs} ms, {Characters} characters, {Passages} passages.",
+            "analysis-complete",
+            source,
+            import.ConversionId,
+            elapsed.ElapsedMilliseconds,
+            result.Characters.Count,
+            result.Characters.Sum(character => character.PassageCount));
+        return result;
+    }
+
+    private static void LogAnalysisFailure(
+        AnalysisFailedException failure, string source, string conversionId, bool started)
+    {
+        if (started)
+        {
+            Log.Error(
+                failure,
+                "Analysis {BookEvent}: {Source} analysis of {ConversionId} failed.",
+                "analysis-failed",
+                source,
+                conversionId);
+            return;
+        }
+        // A guard refusal is the user's own state, not an unexpected failure.
+        Log.Warning(
+            failure,
+            "Analysis {BookEvent}: {Source} analysis of {ConversionId} was refused before it started.",
+            "analysis-refused",
+            source,
+            conversionId);
     }
 
     private AnalysisResult CommitResult(ImportResult import, AnalysisResult result)
@@ -286,6 +391,10 @@ public sealed partial class BookWorkflow
         // result and the previous book voices are never visible at the same time. The cast lands
         // at round 0 with the automatic choices dropped and the manual choices for surviving
         // roles kept, in the same write that publishes the new roles.
+        string? sourceFileName = null;
+        int applied = 0;
+        int dropped = 0;
+        int conflicts = 0;
         _state.Update(facts =>
         {
             facts.Analysis = result;
@@ -310,7 +419,24 @@ public sealed partial class BookWorkflow
                     _excludedVoices(),
                     _providers)
                 : null;
+            if (facts.CarryOver is { } carried)
+            {
+                sourceFileName = carried.FileName;
+                applied = facts.CarriedCast?.Rows.Count(row => row.Applied) ?? 0;
+                dropped = facts.CarriedCast?.Rows.Count(row => !row.Applied && !row.UserDropped) ?? 0;
+                conflicts = facts.CarriedCast?.Rows.Count(row => row.Ambiguous) ?? 0;
+            }
         });
+        if (sourceFileName is not null)
+        {
+            Log.Information(
+                "Carry over {BookEvent}: {SourceFileName} applied {Applied}, dropped {Dropped}, conflicts {Conflicts}.",
+                "carry-over-applied",
+                sourceFileName,
+                applied,
+                dropped,
+                conflicts);
+        }
         return result;
     }
 
@@ -323,15 +449,37 @@ public sealed partial class BookWorkflow
     public AnalysisResult RenameCharacter(string characterId, string displayName)
     {
         _state.RequireUnlocked("Renaming a character");
-        return _state.Update(facts =>
+        try
         {
-            CharacterReview character = RequireCharacter(facts, characterId);
-            AnalysisResult updated = facts.Analysis!.WithCharacters(
-                facts.Analysis.Characters.Select(row =>
-                    row.CharacterId == characterId ? character with { DisplayName = displayName } : row));
-            facts.Analysis = updated;
+            string beforeName = "";
+            AnalysisResult updated = _state.Update(facts =>
+            {
+                CharacterReview character = RequireCharacter(facts, characterId);
+                beforeName = character.DisplayName;
+                AnalysisResult renamed = facts.Analysis!.WithCharacters(
+                    facts.Analysis.Characters.Select(row =>
+                        row.CharacterId == characterId ? character with { DisplayName = displayName } : row));
+                facts.Analysis = renamed;
+                return renamed;
+            });
+            Log.Information(
+                "Review {BookEvent}: {CharacterId} renamed {BeforeName} to {AfterName}; {Characters} characters remain.",
+                "review-rename",
+                characterId,
+                beforeName,
+                displayName,
+                updated.Characters.Count);
             return updated;
-        });
+        }
+        catch (ArgumentException refusal)
+        {
+            Log.Warning(
+                refusal,
+                "Review {BookEvent} refused: {CharacterId} is not a review character.",
+                "review-rename-refused",
+                characterId);
+            throw;
+        }
     }
 
     /// <summary>
@@ -352,7 +500,26 @@ public sealed partial class BookWorkflow
     public AnalysisResult MergeCharacters(params string[]? characterIds)
     {
         _state.RequireUnlocked("Merging characters");
-        return _state.Update(facts => MergeCharactersCore(facts, characterIds));
+        string mergedIds = string.Join(",", characterIds ?? []);
+        try
+        {
+            AnalysisResult updated = _state.Update(facts => MergeCharactersCore(facts, characterIds));
+            Log.Information(
+                "Review {BookEvent}: merged {MergedIds}; {Characters} characters remain.",
+                "review-merge",
+                mergedIds,
+                updated.Characters.Count);
+            return updated;
+        }
+        catch (ArgumentException refusal)
+        {
+            Log.Warning(
+                refusal,
+                "Review {BookEvent} refused: {MergedIds} is not a pair of current review characters.",
+                "review-merge-refused",
+                mergedIds);
+            throw;
+        }
     }
 
     private static AnalysisResult MergeCharactersCore(BookFacts facts, string[]? characterIds)

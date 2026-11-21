@@ -12,12 +12,24 @@ public sealed partial class BookWorkflow
     /// book still holds that conversion and has no analysis; otherwise it is a no-op, which is the
     /// stale read after a new import or the read that outlived its own analysis.
     /// </summary>
-    internal void AttachCarryOver(string conversionId, CarryOverSource source) =>
+    internal void AttachCarryOver(string conversionId, CarryOverSource source)
+    {
+        bool attached = false;
         _state.Update(facts =>
         {
             if (facts.Import?.ConversionId == conversionId && facts.Analysis is null)
+            {
                 facts.CarryOver = source;
+                attached = true;
+            }
         });
+        Log.Information(
+            "Carry over {BookEvent}: {ConversionId} source {SourceFileName} ({Attached}).",
+            "carry-over-attached",
+            conversionId,
+            source.FileName,
+            attached);
+    }
 
     /// <summary>
     /// Drops the carried assignment one row wrote: the cast loses the assignment while the role

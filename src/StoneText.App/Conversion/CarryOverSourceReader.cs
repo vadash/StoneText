@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.Json;
+using Serilog;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.Conversion;
@@ -19,26 +21,56 @@ internal static class CarryOverSourceReader
         PropertyNameCaseInsensitive = true,
     };
 
+    private static readonly ILogger Log =
+        Serilog.Log.ForContext("SourceContext", typeof(CarryOverSourceReader).FullName!);
+
     public static CarryOverSource Read(string path)
     {
         string fileName = Path.GetFileName(path);
-        MetadataDocument? document;
+        Log.Information(
+            "Carry over {BookEvent}: reading {Path} ({FileName}).",
+            "carry-over-start",
+            path,
+            fileName);
+        var elapsed = Stopwatch.StartNew();
         try
         {
-            using FileStream stream = File.OpenRead(path);
-            document = JsonSerializer.Deserialize<MetadataDocument>(stream, Options);
+            MetadataDocument? document;
+            try
+            {
+                using FileStream stream = File.OpenRead(path);
+                document = JsonSerializer.Deserialize<MetadataDocument>(stream, Options);
+            }
+            catch (JsonException)
+            {
+                throw new CarryOverSourceException(NotMetadata(fileName));
+            }
+            if (document is null)
+                throw new CarryOverSourceException(NotMetadata(fileName));
+            if (document.Characters is null)
+                throw new CarryOverSourceException("Carry over cast refused: the document has no characters array.");
+            if (document.Assignments is null)
+                throw new CarryOverSourceException("Carry over cast refused: the document has no assignments array.");
+            var source = new CarryOverSource(fileName, document.Characters, document.Assignments);
+            Log.Information(
+                "Carry over {BookEvent}: {FileName} in {ElapsedMs} ms, {Characters} characters, {Assignments} assignments.",
+                "carry-over-complete",
+                fileName,
+                elapsed.ElapsedMilliseconds,
+                source.Characters.Count,
+                source.Assignments.Count);
+            return source;
         }
-        catch (JsonException)
+        catch (CarryOverSourceException failure)
         {
-            throw new CarryOverSourceException(NotMetadata(fileName));
+            Log.Error(
+                failure,
+                "Carry over {BookEvent}: {Path} ({FileName}) refused.",
+                "carry-over-refused",
+                path,
+                fileName);
+            throw;
         }
-        if (document is null)
-            throw new CarryOverSourceException(NotMetadata(fileName));
-        if (document.Characters is null)
-            throw new CarryOverSourceException("Carry over cast refused: the document has no characters array.");
-        if (document.Assignments is null)
-            throw new CarryOverSourceException("Carry over cast refused: the document has no assignments array.");
-        return new CarryOverSource(fileName, document.Characters, document.Assignments);
     }
 
     private static string NotMetadata(string fileName) =>

@@ -34,11 +34,19 @@ public sealed partial class BookWorkflow
         try
         {
             ConversionCleanup.Run(work.Tree, _workspace.WorkParent);
+            IReadOnlyList<UnfinishedConversion> remaining = [];
             _state.Update(facts =>
             {
                 ResetBookStateCore(facts);
-                PublishRecoveryCore(facts, RecoveryDiscovery.Discover(_workspace.WorkParent));
+                remaining = RecoveryDiscovery.Discover(_workspace.WorkParent);
+                PublishRecoveryCore(facts, remaining);
             });
+            Log.Information(
+                "Recovery {BookEvent}: discarded {ConversionId} at {TreeRoot}.",
+                "recovery-discard",
+                work.ConversionId,
+                work.Tree.Root);
+            LogRecoveryDiscovery(remaining);
         }
         catch (ConversionCleanupException failure)
         {
@@ -66,6 +74,19 @@ public sealed partial class BookWorkflow
         {
             PublishRecoveryCore(facts, candidates);
         });
+        LogRecoveryDiscovery(candidates);
+    }
+
+    private static void LogRecoveryDiscovery(IReadOnlyList<UnfinishedConversion> candidates)
+    {
+        UnfinishedConversion? chosen = candidates.Count == 0 ? null : candidates[0];
+        Log.Information(
+            "Recovery {BookEvent}: {CandidateCount} candidate(s); chose {ConversionId} ({BookStem}) at {TreeRoot}.",
+            "recovery-discover",
+            candidates.Count,
+            chosen?.ConversionId ?? "",
+            chosen?.BookStem ?? "",
+            chosen?.Tree.Root ?? "");
     }
 
     /// <summary>The offer publication itself, called with the book state's gate held.</summary>
@@ -101,6 +122,16 @@ public sealed partial class BookWorkflow
                 CheckpointWritten = true,
             };
         });
+        Log.Information(
+            "Recovery {BookEvent}: {ConversionId} restored with {CommittedChunks}/{TotalChunks} chunks, "
+            + "{Parts} parts, {Characters} characters at {TreeRoot}.",
+            "recovery-restore",
+            snapshot.ConversionId,
+            record.Recovery.Chunks.Count,
+            snapshot.Chunks.Count,
+            record.Recovery.Parts?.Count ?? 0,
+            snapshot.Characters.Count,
+            record.Tree.Root);
     }
 
     /// <summary>
