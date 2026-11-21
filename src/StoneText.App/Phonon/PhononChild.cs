@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
+using Serilog;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 
@@ -17,6 +18,8 @@ namespace StoneText.App.Phonon;
 /// </summary>
 internal sealed class PhononChild
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<PhononChild>();
+
     private static readonly TimeSpan ReaderDrainLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan KillReapLimit = TimeSpan.FromSeconds(5);
 
@@ -62,6 +65,15 @@ internal sealed class PhononChild
                 TtsFailureKind.SpawnFailed, TtsFailureCategory.ProviderUnavailable);
         }
 
+        var elapsed = Stopwatch.StartNew();
+        Log.Debug(
+            "Phonon child {WorkerEvent}: pid {ProcessId}, voice {VoiceId}, file {FileName}, executable {Executable}.",
+            "spawn",
+            child.ProcessId,
+            voiceId,
+            Path.GetFileName(destinationPath),
+            Options.Variant.ExecutableName);
+
         try
         {
             try
@@ -84,7 +96,10 @@ internal sealed class PhononChild
             int exitCode = child.ExitCode;
             bool producedOutput = File.Exists(destinationPath) && new FileInfo(destinationPath).Length > 0;
             if (exitCode == 0 && producedOutput)
+            {
+                LogStderrTail(child.ProcessId, standardError);
                 return;
+            }
 
             // Whatever a failed child left behind is discarded: the commit path must never measure a
             // partial file as audio.
@@ -99,6 +114,7 @@ internal sealed class PhononChild
         finally
         {
             resume.Dispose();
+            LogExit(child, elapsed);
             child.Dispose();
         }
     }
@@ -150,6 +166,37 @@ internal sealed class PhononChild
         IReadOnlyList<ChildLaunchSlot> slots = Options.LaunchPlan.Slots;
         int index = unchecked(Interlocked.Increment(ref _nextSlot)) % slots.Count;
         return slots[index];
+    }
+
+    private static void LogExit(WinProcess.StartedChild child, Stopwatch elapsed)
+    {
+        if (child.WaitForExit(0))
+        {
+            Log.Debug(
+                "Phonon child {WorkerEvent}: pid {ProcessId} exited with code {ExitCode} after {ElapsedMs} ms.",
+                "exit",
+                child.ProcessId,
+                child.ExitCode,
+                elapsed.ElapsedMilliseconds);
+            return;
+        }
+
+        Log.Debug(
+            "Phonon child {WorkerEvent}: pid {ProcessId} did not exit after {ElapsedMs} ms.",
+            "exit",
+            child.ProcessId,
+            elapsed.ElapsedMilliseconds);
+    }
+
+    private static void LogStderrTail(int processId, string standardError)
+    {
+        if (standardError.Length == 0)
+            return;
+        Log.Debug(
+            "Phonon child {WorkerEvent}: pid {ProcessId}, stderr tail: {StderrTail}.",
+            "stderr-tail",
+            processId,
+            standardError.Length <= 2000 ? standardError : standardError[..2000] + "…");
     }
 
     private static void KillAndReap(WinProcess.StartedChild child, string destinationPath)

@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Serilog;
 
 namespace StoneText.App.WorkerClient;
 
@@ -17,6 +19,8 @@ namespace StoneText.App.WorkerClient;
 /// </summary>
 internal sealed class ResidentWorkerClient : IDisposable
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<ResidentWorkerClient>();
+
     private const int StdErrTailLines = 100;
 
     private const string TimeoutSentinel = "\0__timeout__";
@@ -111,6 +115,7 @@ internal sealed class ResidentWorkerClient : IDisposable
 
     private Session Start()
     {
+        var elapsed = Stopwatch.StartNew();
         IWorkerChild child;
         try
         {
@@ -159,10 +164,18 @@ internal sealed class ResidentWorkerClient : IDisposable
             Encoding.UTF8,
             detectEncodingFromByteOrderMarks: false,
             bufferSize: 4096);
-        var session = new Session(child, stdout, new LineReader(stdout), stderrTail);
+        var session = new Session(child, stdout, new LineReader(stdout), stderrTail, elapsed);
         try
         {
             ExpectStarted(session);
+            session.Announced = true;
+            Log.Information(
+                "Resident worker {WorkerEvent}: pid {ProcessId}, {Executable} {Arguments} in {WorkingDirectory}.",
+                "spawn",
+                child.ProcessId,
+                _launch.Executable,
+                _launch.Arguments,
+                _launch.WorkingDirectory);
             return session;
         }
         catch
@@ -352,6 +365,7 @@ internal sealed class ResidentWorkerClient : IDisposable
                 committedResultFile,
                 Tail(session.StderrTail)));
         }
+        LogStderrTail(session.Child.ProcessId, session.StderrTail);
         return new WorkerClientDone(done.Id ?? "", done, doneLine, session.StderrTail.ToArray());
     }
 
@@ -417,6 +431,17 @@ internal sealed class ResidentWorkerClient : IDisposable
         }
     }
 
+    private static void LogStderrTail(int processId, ConcurrentQueue<string> stderrTail)
+    {
+        if (stderrTail.IsEmpty)
+            return;
+        Log.Debug(
+            "Resident worker {WorkerEvent}: pid {ProcessId}, stderr tail: {StderrTail}.",
+            "stderr-tail",
+            processId,
+            Truncate(string.Join(" | ", stderrTail.TakeLast(5))));
+    }
+
     private static string Tail(ConcurrentQueue<string> stderrTail) =>
         stderrTail.IsEmpty ? "Worker stderr was empty." :
         "Worker stderr tail: " + Truncate(string.Join(" | ", stderrTail.TakeLast(5)));
@@ -425,7 +450,12 @@ internal sealed class ResidentWorkerClient : IDisposable
 
     /// <summary>One live worker plus the readers bound to its pipes. Disposing the session kills
     /// and reaps a child that has not exited, then releases the pipes.</summary>
-    private sealed class Session(IWorkerChild child, StreamReader stdout, LineReader lines, ConcurrentQueue<string> stderrTail) :
+    private sealed class Session(
+        IWorkerChild child,
+        StreamReader stdout,
+        LineReader lines,
+        ConcurrentQueue<string> stderrTail,
+        Stopwatch elapsed) :
         IDisposable
     {
         public IWorkerChild Child { get; } = child;
@@ -434,6 +464,10 @@ internal sealed class ResidentWorkerClient : IDisposable
 
         public ConcurrentQueue<string> StderrTail { get; } = stderrTail;
 
+        public Stopwatch Elapsed { get; } = elapsed;
+
+        public bool Announced { get; set; }
+
         public void Dispose()
         {
             stdout.Dispose();
@@ -441,6 +475,26 @@ internal sealed class ResidentWorkerClient : IDisposable
             {
                 Child.Kill();
                 Child.WaitForExit(10_000);
+            }
+            if (Announced)
+            {
+                if (Child.WaitForExit(0))
+                {
+                    Log.Information(
+                        "Resident worker {WorkerEvent}: pid {ProcessId} exited with code {ExitCode} after {ElapsedMs} ms.",
+                        "stop",
+                        Child.ProcessId,
+                        Child.ExitCode,
+                        Elapsed.ElapsedMilliseconds);
+                }
+                else
+                {
+                    Log.Information(
+                        "Resident worker {WorkerEvent}: pid {ProcessId} did not exit after {ElapsedMs} ms.",
+                        "stop",
+                        Child.ProcessId,
+                        Elapsed.ElapsedMilliseconds);
+                }
             }
             Child.Dispose();
         }

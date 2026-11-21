@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Serilog;
 
 namespace StoneText.App.WorkerClient;
 
@@ -15,6 +17,8 @@ namespace StoneText.App.WorkerClient;
 /// </summary>
 internal sealed class WorkerClientMachine(IWorkerTransport transport)
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<WorkerClientMachine>();
+
     private const int StdErrTailLines = 100;
 
     private const string TimeoutSentinel = "\0__timeout__";
@@ -33,64 +37,82 @@ internal sealed class WorkerClientMachine(IWorkerTransport transport)
             throw new WorkerClientStopException(WorkerStopReason.SpawnFailed, error.Message, "");
         }
 
+        var elapsed = Stopwatch.StartNew();
+        Log.Debug(
+            "Worker {WorkerEvent}: pid {ProcessId}, {Executable} {Arguments} in {WorkingDirectory}.",
+            "spawn",
+            child.ProcessId,
+            run.Executable,
+            run.Arguments,
+            run.WorkingDirectory);
+
         run.ProcessStarted?.Invoke(child.ProcessId);
 
         var stderrTail = new ConcurrentQueue<string>();
         using (child)
         {
-            IWorkerSuspension suspension = child.Suspension;
             try
             {
+                IWorkerSuspension suspension = child.Suspension;
                 try
                 {
-                    transport.AssignToJob(child.ProcessHandle);
-                }
-                catch (Exception error)
-                {
-                    // The child is suspended and outside the job. Terminate and reap it here;
-                    // resuming it would run worker code with no kill-on-close protection, and
-                    // leaving it suspended would strand the process and its pipes forever.
-                    child.Kill();
-                    child.WaitForExit(10_000);
-                    throw new WorkerClientStopException(WorkerStopReason.JobAssignmentFailed, error.Message, "");
-                }
-                // From here the child is inside the job before any work runs.
-                suspension.Resume();
-            }
-            finally
-            {
-                // Every exit releases the duplicated thread handle; Dispose never resumes.
-                suspension.Dispose();
-            }
-
-            try
-            {
-                var stderrThread = new Thread(() => DrainStdErr(child.Stderr, stderrTail)) { IsBackground = true };
-                stderrThread.Start();
-
-                using var stdout = new StreamReader(
-                    child.Stdout,
-                    Encoding.UTF8,
-                    detectEncodingFromByteOrderMarks: false,
-                    bufferSize: 4096);
-                var lines = new LineReader(stdout);
-
-                try
-                {
-                    return RunCore(run, child, lines, stderrTail, cancellation);
+                    try
+                    {
+                        transport.AssignToJob(child.ProcessHandle);
+                    }
+                    catch (Exception error)
+                    {
+                        // The child is suspended and outside the job. Terminate and reap it here;
+                        // resuming it would run worker code with no kill-on-close protection, and
+                        // leaving it suspended would strand the process and its pipes forever.
+                        child.Kill();
+                        child.WaitForExit(10_000);
+                        throw new WorkerClientStopException(WorkerStopReason.JobAssignmentFailed, error.Message, "");
+                    }
+                    // From here the child is inside the job before any work runs.
+                    suspension.Resume();
                 }
                 finally
                 {
+                    // Every exit releases the duplicated thread handle; Dispose never resumes.
+                    suspension.Dispose();
+                }
+
+                try
+                {
+                    var stderrThread = new Thread(() => DrainStdErr(child.Stderr, stderrTail)) { IsBackground = true };
+                    stderrThread.Start();
+
+                    using var stdout = new StreamReader(
+                        child.Stdout,
+                        Encoding.UTF8,
+                        detectEncodingFromByteOrderMarks: false,
+                        bufferSize: 4096);
+                    var lines = new LineReader(stdout);
+
+                    try
+                    {
+                        WorkerClientDone done = RunCore(run, child, lines, stderrTail, cancellation);
+                        LogStderrTail(child.ProcessId, done.StdErrTail);
+                        return done;
+                    }
+                    finally
+                    {
+                        Reap(child);
+                    }
+                }
+                catch
+                {
+                    // A failure between Resume and RunCore's own cleanup (stderr thread or stdout
+                    // stream construction) leaves the worker running: terminate and reap it here so
+                    // a failed run never outlives the run method, then let the cause propagate.
                     Reap(child);
+                    throw;
                 }
             }
-            catch
+            finally
             {
-                // A failure between Resume and RunCore's own cleanup (stderr thread or stdout
-                // stream construction) leaves the worker running: terminate and reap it here so
-                // a failed run never outlives the run method, then let the cause propagate.
-                Reap(child);
-                throw;
+                LogExit(child, elapsed);
             }
         }
     }
@@ -363,6 +385,37 @@ internal sealed class WorkerClientMachine(IWorkerTransport transport)
 
     private static WorkerClientStopException Stop(WorkerStopReason reason, string detail, ConcurrentQueue<string> stderrTail) =>
         new(reason, detail, Tail(stderrTail));
+
+    private static void LogExit(IWorkerChild child, Stopwatch elapsed)
+    {
+        if (child.WaitForExit(0))
+        {
+            Log.Debug(
+                "Worker {WorkerEvent}: pid {ProcessId} exited with code {ExitCode} after {ElapsedMs} ms.",
+                "exit",
+                child.ProcessId,
+                child.ExitCode,
+                elapsed.ElapsedMilliseconds);
+            return;
+        }
+
+        Log.Debug(
+            "Worker {WorkerEvent}: pid {ProcessId} did not exit after {ElapsedMs} ms.",
+            "exit",
+            child.ProcessId,
+            elapsed.ElapsedMilliseconds);
+    }
+
+    private static void LogStderrTail(int processId, IReadOnlyList<string> stderrTail)
+    {
+        if (stderrTail.Count == 0)
+            return;
+        Log.Debug(
+            "Worker {WorkerEvent}: pid {ProcessId}, stderr tail: {StderrTail}.",
+            "stderr-tail",
+            processId,
+            Truncate(string.Join(" | ", stderrTail.TakeLast(5))));
+    }
 
     private static string Tail(ConcurrentQueue<string> stderrTail) =>
         stderrTail.IsEmpty ? "Worker stderr was empty." :

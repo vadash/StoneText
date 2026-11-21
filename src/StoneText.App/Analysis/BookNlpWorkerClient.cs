@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Serilog;
 using StoneText.App.ProcessControl;
 using StoneText.App.WorkerClient;
 
@@ -49,6 +51,8 @@ public sealed record WorkerRunOutcome : WorkerRunOutcome<WorkerProtocol.WorkerEv
 /// </summary>
 public sealed class BookNlpWorkerClient
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<BookNlpWorkerClient>();
+
     private readonly WorkerClientMachine _machine;
 
     /// <summary>The started worker's pid, valid once a run has spawned its process.</summary>
@@ -61,47 +65,71 @@ public sealed class BookNlpWorkerClient
     public WorkerRunOutcome Run(WorkerRunOptions options, CancellationToken cancellation)
     {
         string correlationId = Guid.NewGuid().ToString("D");
-        WorkerClientDone done;
+        var elapsed = Stopwatch.StartNew();
+        bool succeeded = false;
         try
         {
-            done = _machine.Run(WorkerClientLaunch.Run(
-                options,
-                WorkerProtocol.Version,
-                requestLine: WorkerProtocol.AnalyzeRequest(
-                    correlationId, options.InputFile, options.OutputDirectory, options.ResultFile, options.ModelsRoot),
-                cancelLine: WorkerProtocol.CancelRequest(correlationId),
-                correlationId,
-                committedResultFile: options.ResultFile,
-                progress: options.Progress,
-                processStarted: pid =>
-                {
-                    CurrentWorkerProcessId = pid;
-                    options.ProcessStarted?.Invoke(pid);
-                }) with
+            WorkerClientDone done;
+            try
             {
-                HandshakeTimeout = options.HandshakeTimeout,
-                TotalTimeout = options.TotalTimeout,
-                ExitTimeout = options.ExitTimeout,
-                CancelGracePeriod = options.CancelGracePeriod,
-            }, cancellation);
-        }
-        catch (WorkerClientStopException stop)
-        {
-            throw Translate(stop, correlationId);
-        }
+                done = _machine.Run(WorkerClientLaunch.Run(
+                    options,
+                    WorkerProtocol.Version,
+                    requestLine: WorkerProtocol.AnalyzeRequest(
+                        correlationId, options.InputFile, options.OutputDirectory, options.ResultFile, options.ModelsRoot),
+                    cancelLine: WorkerProtocol.CancelRequest(correlationId),
+                    correlationId,
+                    committedResultFile: options.ResultFile,
+                    progress: options.Progress,
+                    processStarted: pid =>
+                    {
+                        CurrentWorkerProcessId = pid;
+                        Log.Information(
+                            "BookNLP analysis worker {WorkerEvent}: pid {ProcessId}, script {WorkerScript} in {WorkingDirectory}.",
+                            "spawn",
+                            pid,
+                            options.WorkerScript,
+                            options.WorkingDirectory);
+                        options.ProcessStarted?.Invoke(pid);
+                    }) with
+                {
+                    HandshakeTimeout = options.HandshakeTimeout,
+                    TotalTimeout = options.TotalTimeout,
+                    ExitTimeout = options.ExitTimeout,
+                    CancelGracePeriod = options.CancelGracePeriod,
+                }, cancellation);
+            }
+            catch (WorkerClientStopException stop)
+            {
+                throw Translate(stop, correlationId);
+            }
 
-        return new WorkerRunOutcome(
-            done.CorrelationId,
-            new WorkerProtocol.WorkerEvent(
-                done.DoneEvent.Protocol,
-                done.DoneEvent.Id,
-                done.DoneEvent.Event,
-                done.DoneEvent.Message,
-                done.DoneEvent.Result,
-                done.DoneEvent.Measurements,
-                done.DoneEvent.Percent,
-                done.DoneEvent.Stage),
-            done.StdErrTail);
+            succeeded = true;
+            return new WorkerRunOutcome(
+                done.CorrelationId,
+                new WorkerProtocol.WorkerEvent(
+                    done.DoneEvent.Protocol,
+                    done.DoneEvent.Id,
+                    done.DoneEvent.Event,
+                    done.DoneEvent.Message,
+                    done.DoneEvent.Result,
+                    done.DoneEvent.Measurements,
+                    done.DoneEvent.Percent,
+                    done.DoneEvent.Stage),
+                done.StdErrTail);
+        }
+        finally
+        {
+            if (CurrentWorkerProcessId != 0)
+            {
+                Log.Information(
+                    "BookNLP analysis worker {WorkerEvent}: pid {ProcessId}, {Outcome} after {ElapsedMs} ms.",
+                    "exit",
+                    CurrentWorkerProcessId,
+                    succeeded ? "succeeded" : "failed",
+                    elapsed.ElapsedMilliseconds);
+            }
+        }
     }
 
     /// <summary>Renders the machine's neutral stops as the exact analysis failures this client has
