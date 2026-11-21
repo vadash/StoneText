@@ -246,4 +246,45 @@ public sealed class ConversionRecoveryTests
         Assert.NotNull(ReadyWorkflow.Open(dataRoot, provider).ReadSnapshot().Unfinished);
     }
 
+    [Fact]
+    public async Task A_torn_recovery_json_is_rebuilt_from_chunk_records_and_resumed_without_resynthesis()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-torn-salvage");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        string dataRoot = ready.DataRoot;
+        string recoveryPath = ready.Tree.Recovery;
+        string chunk0Path = Path.Combine(ready.Tree.Native, "chunk-000000.mp3");
+        byte[] chunk0Bytes = File.ReadAllBytes(chunk0Path);
+        DateTime chunk0Written = File.GetLastWriteTimeUtc(chunk0Path);
+
+        // The frozen-PC condition: the OS died mid-rewrite, so the file kept its size but lost
+        // every byte.
+        File.WriteAllBytes(recoveryPath, new byte[new FileInfo(recoveryPath).Length]);
+
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        BookWorkflow reopened = ReadyWorkflow.Open(dataRoot, provider);
+
+        UnfinishedConversion? offer = reopened.ReadSnapshot().Unfinished;
+        Assert.NotNull(offer);
+        Assert.Equal(ReadyWorkflow.ConversionId, offer.ConversionId);
+        Assert.Equal(2, offer.CommittedChunks);
+        Assert.Equal(8, offer.TotalChunks);
+        Assert.Empty(provider.Requests);
+
+        using var completed = new WorkTreeCapture(
+            ready.Tree.Root, Path.Combine(caseDirectory, "completed-work"));
+        await reopened.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
+
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
+        Assert.Equal(8, reopened.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(6, provider.Requests.Count);
+        string completedNative = ConversionWorkTree.Open(completed.CopyRoot).Native;
+        Assert.Equal(chunk0Bytes, File.ReadAllBytes(Path.Combine(completedNative, "chunk-000000.mp3")));
+        Assert.Equal(chunk0Written, File.GetLastWriteTimeUtc(Path.Combine(completedNative, "chunk-000000.mp3")));
+        JsonNode final = ConversionTestSupport.ReadNode(ConversionWorkTree.Open(completed.CopyRoot).Recovery);
+        Assert.Equal(8, final["chunks"]!.AsArray().Count);
+        Assert.Null(final["failure"]);
+    }
+
 }

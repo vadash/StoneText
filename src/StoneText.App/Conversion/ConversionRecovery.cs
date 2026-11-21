@@ -82,66 +82,64 @@ internal static class ConversionRecovery
     /// Loads one work tree's pair, or null when the pair is absent, unreadable, or invalid. A
     /// phase outside synthesis, export, and finalization is invalid, a finalization phase without
     /// its finalization state is invalid, and a finalization state that contradicts itself, does
-    /// not keep cleanup pending, or contradicts the frozen identity is invalid.
+    /// not keep cleanup pending, or contradicts the frozen identity is invalid. A recovery file
+    /// that parses but disagrees is distrusted outright and never salvaged; a recovery file that
+    /// is missing or torn (an OS freeze mid-rewrite leaves a correctly-sized zero-filled file)
+    /// is rebuilt from the per-chunk records the commits wrote before their recovery entries,
+    /// so the committed audio is offered again instead of silently dropped.
     /// </summary>
     public static ConversionRecoveryRecord? TryLoad(ConversionWorkTree tree)
     {
         string fullRoot = tree.Root;
         string snapshotPath = tree.Snapshot;
         string recoveryPath = tree.Recovery;
-        if (!File.Exists(snapshotPath) || !File.Exists(recoveryPath))
+        if (!File.Exists(snapshotPath))
             return null;
 
         ConversionSnapshot? snapshot;
-        RecoveryDocument? recovery;
         byte[] snapshotBytes;
         try
         {
             snapshotBytes = File.ReadAllBytes(snapshotPath);
             snapshot = JsonSerializer.Deserialize<ConversionSnapshot>(snapshotBytes, ConversionJson.Options);
-            recovery = JsonSerializer.Deserialize<RecoveryDocument>(
-                File.ReadAllBytes(recoveryPath), ConversionJson.Options);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             return null;
         }
 
-        if (snapshot is null || recovery is null)
+        if (snapshot is null)
             return null;
         string folderName = Path.GetFileName(fullRoot);
-        bool finalizing = string.Equals(
-            recovery.Phase, ConversionRecoveryLedger.FinalizePhase, StringComparison.Ordinal);
-        bool validFinalization = true;
-        if (recovery.Finalization is { } recordedFinalization)
-        {
-            string? bookFolder;
-            try
-            {
-                bookFolder = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
-            }
-            catch (InvalidOperationException)
-            {
-                bookFolder = null;
-            }
-            validFinalization = bookFolder is not null
-                && RecoveryIdentity.IsValidFinalization(bookFolder, recordedFinalization);
-        }
         if (snapshot.SchemaVersion != ConversionSnapshot.CurrentSchemaVersion
-            || recovery.SchemaVersion != RecoverySchemaVersion
             || string.IsNullOrEmpty(snapshot.ConversionId)
-            || !string.Equals(folderName, snapshot.ConversionId, StringComparison.Ordinal)
-            || !string.Equals(recovery.ConversionId, snapshot.ConversionId, StringComparison.Ordinal)
-            || !RecoveryIdentity.IsValidPhase(recovery.Phase)
-            || finalizing != (recovery.Finalization is not null)
-            || !validFinalization)
+            || !string.Equals(folderName, snapshot.ConversionId, StringComparison.Ordinal))
         {
             return null;
         }
 
-        string snapshotSha256 = AtomicFile.Sha256Hex(snapshotBytes);
-        if (!string.Equals(recovery.SnapshotSha256, snapshotSha256, StringComparison.OrdinalIgnoreCase))
-            return null;
+        RecoveryDocument? recovery = null;
+        bool recoveryUnreadable = false;
+        if (File.Exists(recoveryPath))
+        {
+            try
+            {
+                recovery = JsonSerializer.Deserialize<RecoveryDocument>(
+                    File.ReadAllBytes(recoveryPath), ConversionJson.Options);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                recoveryUnreadable = true;
+            }
+
+            if (recovery is null && !recoveryUnreadable)
+                return null;
+        }
+        else
+        {
+            recoveryUnreadable = true;
+        }
+
         // A checkpoint written before the planner refused unspeakable chunks can carry one, and
         // no provider synthesizes it. It never has committed audio, so removing it from the frozen
         // view lets the resume finish; the part plan is rebuilt over the remaining chunks, and the
@@ -150,6 +148,119 @@ internal static class ConversionRecovery
         {
             Chunks = [.. snapshot.Chunks.Where(chunk => SynthesisChunkPlanner.IsSpeakable(chunk.Text))],
         };
+        string snapshotSha256 = AtomicFile.Sha256Hex(snapshotBytes);
+        if (recovery is not null)
+        {
+            bool finalizing = string.Equals(
+                recovery.Phase, ConversionRecoveryLedger.FinalizePhase, StringComparison.Ordinal);
+            bool validFinalization = true;
+            if (recovery.Finalization is { } recordedFinalization)
+            {
+                string? bookFolder;
+                try
+                {
+                    bookFolder = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
+                }
+                catch (InvalidOperationException)
+                {
+                    bookFolder = null;
+                }
+                validFinalization = bookFolder is not null
+                    && RecoveryIdentity.IsValidFinalization(bookFolder, recordedFinalization);
+            }
+            if (recovery.SchemaVersion != RecoverySchemaVersion
+                || !string.Equals(recovery.ConversionId, snapshot.ConversionId, StringComparison.Ordinal)
+                || !RecoveryIdentity.IsValidPhase(recovery.Phase)
+                || finalizing != (recovery.Finalization is not null)
+                || !validFinalization
+                || !string.Equals(recovery.SnapshotSha256, snapshotSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+            return new ConversionRecoveryRecord(snapshot, recovery, tree, snapshotSha256);
+        }
+
+        return SalvageFromChunkRecords(tree, snapshot, snapshotSha256);
+    }
+
+    /// <summary>
+    /// Rebuilds the recovery document from the per-chunk records when recovery.json itself is
+    /// missing or torn: every commit writes its chunk record before its recovery entry, so the
+    /// records are a complete journal of the committed chunks. Only records that name this
+    /// conversion and match a frozen chunk are kept, in chunk index order; the resume
+    /// re-validates each entry's audio against the snapshot before reusing it, and rewrites a
+    /// clean recovery file. Export and finalization progress lived only in the lost document, so
+    /// the salvaged record restarts at the synthesis phase and re-exports. Null when no usable
+    /// record survived, which keeps a pre-commit tree unoffered exactly as before.
+    /// </summary>
+    private static ConversionRecoveryRecord? SalvageFromChunkRecords(
+        ConversionWorkTree tree, ConversionSnapshot snapshot, string snapshotSha256)
+    {
+        Dictionary<int, SynthesisChunk> chunksByIndex;
+        try
+        {
+            chunksByIndex = snapshot.Chunks.ToDictionary(chunk => chunk.Index);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+
+        string[] recordPaths;
+        try
+        {
+            if (!Directory.Exists(tree.Native))
+                return null;
+            recordPaths = Directory.GetFiles(tree.Native, "*.json", SearchOption.TopDirectoryOnly);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        Array.Sort(recordPaths, StringComparer.Ordinal);
+        var entries = new List<RecoveryChunk>();
+        var seen = new HashSet<int>();
+        foreach (string recordPath in recordPaths)
+        {
+            ChunkRecordDocument? document;
+            try
+            {
+                document = JsonSerializer.Deserialize<ChunkRecordDocument>(
+                    File.ReadAllBytes(recordPath), ConversionJson.Options);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                continue;
+            }
+
+            if (document is null
+                || document.SchemaVersion != RecoverySchemaVersion
+                || !string.Equals(document.ConversionId, snapshot.ConversionId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            RecoveryChunk entry = document.Chunk;
+            if (!chunksByIndex.TryGetValue(entry.ChunkIndex, out SynthesisChunk? snapshotChunk)
+                || !string.Equals(snapshotChunk.ChunkId, entry.ChunkId, StringComparison.Ordinal)
+                || !seen.Add(entry.ChunkIndex))
+            {
+                continue;
+            }
+
+            entries.Add(entry);
+        }
+
+        if (entries.Count == 0)
+            return null;
+        var recovery = new RecoveryDocument(
+            RecoverySchemaVersion,
+            snapshot.ConversionId,
+            snapshotSha256,
+            ConversionRecoveryLedger.TtsPhase,
+            Failure: null,
+            entries.OrderBy(entry => entry.ChunkIndex).ToArray());
         return new ConversionRecoveryRecord(snapshot, recovery, tree, snapshotSha256);
     }
 
