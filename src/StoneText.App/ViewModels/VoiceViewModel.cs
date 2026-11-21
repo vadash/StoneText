@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Windows.Input;
 using Serilog;
 using StoneText.App.Speech;
@@ -273,12 +274,14 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         DisposePool();
         VoiceSourcePath = null;
         _sourcePaths = paths;
-        Log.Information("Voice review accepted {Count} file(s): {Files}.", paths.Count, string.Join(", ", paths));
+        Log.Information("Voice review batch started with {Count} file(s).", paths.Count);
+        Log.Debug("Voice review batch sources: {Files}.", string.Join(", ", paths));
         VoiceFailureText = "";
         ClearRows();
         int generation = ++_generation;
         IsTranscribing = true;
         string path = paths[0];
+        var batchStarted = Stopwatch.StartNew();
         try
         {
             if (_merge is not null)
@@ -293,7 +296,7 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
                 }
                 _pool = pool;
                 path = pool.MergedPath;
-            Log.Information("Voice review merged {Count} file(s) to {Merged}.", paths.Count, pool.MergedPath);
+                Log.Debug("Voice review merged {Count} file(s) to {Merged}.", paths.Count, pool.MergedPath);
             }
             else if (paths.Count > 1)
             {
@@ -309,7 +312,6 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
                 Log.Debug("Voice review superseded after transcription; discarding {Words} word(s).", words.Count);
                 return;
             }
-            Log.Information("Voice transcription returned {Words} word(s) for {File}.", words.Count, path);
             VoiceStageText = "Packing speaker clips.";
             VoicePackingResult packed = VoiceClipPacker.Pack(words, _packing);
             if (generation != _generation)
@@ -320,19 +322,26 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
                 return;
             }
             _review.SetPacking(packed);
-            Log.Information("Voice packing kept {Groups} of {Speakers} speaker(s), {Hidden} hidden.", packed.Groups.Count, packed.TotalSpeakers, packed.HiddenSpeakers);
             PublishGroups();
             VoiceStageText = "";
+            Log.Information(
+                "Voice review batch completed in {Elapsed:0.0} s: {Words} word(s), {Groups} speaker group(s), {Hidden} hidden, {Files} file(s).",
+                batchStarted.Elapsed.TotalSeconds,
+                words.Count,
+                packed.Groups.Count,
+                packed.HiddenSpeakers,
+                paths.Count);
         }
         catch (OperationCanceledException)
         {
-            Log.Information("Voice review cancelled for {Files}.", string.Join(", ", _sourcePaths));
+            Log.Information("Voice review batch cancelled with {Count} file(s).", paths.Count);
+            Log.Debug("Voice review batch sources: {Files}.", string.Join(", ", paths));
             VoiceStageText = "";
         }
         catch (Exception failure)
         {
             if (generation == _generation)
-                Fail($"Voice transcription failed: {failure.Message}");
+                Fail($"Voice transcription failed: {failure.Message}", failure);
         }
         finally
         {
@@ -379,11 +388,20 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         IsSaving = true;
         group.IsSaving = true;
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        Log.Information("Voice save started for {Name} with {Clips} clip(s).", arguments.Name, kept.Count);
+        Log.Debug("Voice save source for {Name}: {Source}", arguments.Name, arguments.SourcePath);
+        var saveStarted = Stopwatch.StartNew();
         try
         {
             // The await captures the caller's context, so the stage and failure lines publish
             // where the save started, the way the transcription path publishes its rows.
             Voice.VoicePackageSaveResult result = await _save(arguments, window).ConfigureAwait(true);
+            Log.Information(
+                "Voice save completed {Name} to {Package} with {Clips} clip(s) in {Elapsed:0.0} s.",
+                arguments.Name,
+                result.PackageDirectory,
+                kept.Count,
+                saveStarted.Elapsed.TotalSeconds);
             _lastSavedName = arguments.Name;
             Raise(nameof(SavedVoiceName));
             VoiceFailureText = "";
@@ -392,15 +410,18 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         }
         catch (OperationCanceledException)
         {
+            // User cancellation is not a failure and writes no log line.
         }
         catch (VoicePackageSaveException failure)
         {
             VoiceStageText = "";
+            Log.Warning(failure, "Voice save refused for {Name}: {Message}", arguments.Name, failure.Message);
             Refuse(failure.Message);
         }
         catch (Exception failure)
         {
             VoiceStageText = "";
+            Log.Error(failure, "Voice save failed for {Name}: {Message}", arguments.Name, failure.Message);
             Refuse(failure.Message);
         }
         finally
@@ -547,11 +568,14 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         _pool = null;
     }
 
-    private void Fail(string message)
+    private void Fail(string message, Exception? failure = null)
     {
         ClearRows();
         VoiceStageText = "";
-        Log.Error("Voice review failed: {Message}", message);
+        if (failure is null)
+            Log.Error("Voice review failed: {Message}", message);
+        else
+            Log.Error(failure, "Voice review failed: {Message}", message);
         Refuse(message);
     }
 

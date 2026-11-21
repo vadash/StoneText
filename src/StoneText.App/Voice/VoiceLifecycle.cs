@@ -172,7 +172,7 @@ internal sealed class VoiceLifecycle
     {
         using var job = ProcessControl.JobObject.CreateKillOnClose();
         var client = new Stt.SttWorkerClient(job);
-        Log.Information("Voice transcription started for {File} (batch {Batch}).", path, batchSize);
+        Log.Debug("Voice transcription started for {File} (batch {Batch}).", path, batchSize);
         string correlationId = Guid.NewGuid().ToString("D");
         var options = new Stt.SttWorkerRunOptions
         {
@@ -188,7 +188,7 @@ internal sealed class VoiceLifecycle
         };
         Stt.SttWorkerOutcome outcome = await Task.Run(
             () => client.Run(options, cancellation), cancellation).ConfigureAwait(false);
-        Log.Information("Voice worker returned {Words} word(s) for {File}.", outcome.Words.Count, path);
+        Log.Debug("Voice worker returned {Words} word(s) for {File}.", outcome.Words.Count, path);
         return outcome.Words;
     }
 

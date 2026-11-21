@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Input;
+using Serilog;
 using StoneText.App.Bootstrap;
 using StoneText.App.Persistence;
 using StoneText.App.ProcessControl;
@@ -25,6 +26,8 @@ namespace StoneText.App.ViewModels;
 /// </summary>
 internal sealed class SettingsViewModel : INotifyPropertyChanged
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<SettingsViewModel>();
+
     /// <summary>The one success wording: the file is written, the running app still uses the old values.</summary>
     internal const string RestartRequirement = "Saved. Restart StoneText to apply the new values.";
 
@@ -455,10 +458,21 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         try
         {
             imported = ConfigExchange.Import(path, _document.Current);
+        }
+        catch (BootstrapFailedException failure)
+        {
+            Log.Error(failure, "Configuration import failed to read {Path}: {Message}", path, failure.Message);
+            Fail(failure);
+            return;
+        }
+
+        try
+        {
             _document.Save(imported.Config);
         }
         catch (BootstrapFailedException failure)
         {
+            // ConfigDocument.Save already logs the write failure; this line only reports it.
             Fail(failure);
             return;
         }
@@ -466,6 +480,12 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         Reseed(imported.Config);
         StatusText =
             $"Imported {imported.Applied} values, kept {imported.Kept}, ignored {imported.Ignored}. Saved. Restart StoneText to apply the new values.";
+        Log.Information(
+            "Configuration imported from {Path}: applied {Applied}, kept {Kept}, ignored {Ignored}.",
+            path,
+            imported.Applied,
+            imported.Kept,
+            imported.Ignored);
         ConfigWritten?.Invoke();
     }
 

@@ -21,6 +21,8 @@ public static partial class ConfigStore
 {
     private const int SchemaVersion = 8;
 
+    internal static string PathFor(string appDirectory) => Path.Combine(appDirectory, "config.json");
+
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
 
     private static readonly IReadOnlyList<VoicePreference> NoVoices = Array.Empty<VoicePreference>();
@@ -67,7 +69,7 @@ public static partial class ConfigStore
     /// </summary>
     public static void Save(AppConfig config, string appDirectory)
     {
-        string path = Path.Combine(appDirectory, "config.json");
+        string path = PathFor(appDirectory);
         string json = Serialize(config);
         Parse(json, path, appDirectory);
 

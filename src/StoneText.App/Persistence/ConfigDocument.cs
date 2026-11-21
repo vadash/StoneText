@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Serilog;
+using StoneText.App.Bootstrap;
 using StoneText.App.Speech;
 
 namespace StoneText.App.Persistence;
@@ -13,6 +16,8 @@ namespace StoneText.App.Persistence;
 /// </summary>
 internal sealed class ConfigDocument
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<ConfigDocument>();
+
     public ConfigDocument(AppConfig config, string appDirectory)
     {
         Current = config;
@@ -51,11 +56,53 @@ internal sealed class ConfigDocument
 
     public void Save(AppConfig config)
     {
-        ConfigStore.Save(config, AppDirectory);
+        string path = ConfigStore.PathFor(AppDirectory);
+        try
+        {
+            ConfigStore.Save(config, AppDirectory);
+        }
+        catch (BootstrapFailedException failure)
+        {
+            Log.Error(failure, "Configuration write failed for {Path}: {Message}", path, failure.Message);
+            throw;
+        }
+
+        string[] changedFields = ChangedFields(Current, config);
+        if (changedFields.Length == 0)
+            Log.Debug("Configuration unchanged at {Path}.", path);
+        else
+            Log.Information("Configuration written to {Path}; changed {Fields}.", path, string.Join(", ", changedFields));
+
         bool changed = Current != config;
         Current = config;
         if (changed)
             Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// The top-level JSON property names whose serialized value differs between the two records.
+    /// The written document is the source of truth, so a list rebuilt with the same entries is
+    /// not reported as a change.
+    /// </summary>
+    private static string[] ChangedFields(AppConfig before, AppConfig after)
+    {
+        using JsonDocument previous = JsonDocument.Parse(ConfigStore.Serialize(before));
+        using JsonDocument next = JsonDocument.Parse(ConfigStore.Serialize(after));
+        var changed = new List<string>();
+        foreach (JsonProperty property in next.RootElement.EnumerateObject())
+        {
+            if (!previous.RootElement.TryGetProperty(property.Name, out JsonElement value)
+                || !JsonElement.DeepEquals(value, property.Value))
+            {
+                changed.Add(property.Name);
+            }
+        }
+        foreach (JsonProperty property in previous.RootElement.EnumerateObject())
+        {
+            if (!next.RootElement.TryGetProperty(property.Name, out _))
+                changed.Add(property.Name);
+        }
+        return [.. changed];
     }
 
     public void SetBanned(VoiceReference voice, bool banned) =>

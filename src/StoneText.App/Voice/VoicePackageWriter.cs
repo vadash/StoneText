@@ -301,7 +301,7 @@ internal sealed class BundledVoicePackageWriter(
         string reason = result.ExitCode == 0
             ? "the scan produced no readable loudnorm measurement"
             : $"FFmpeg exited with code {result.ExitCode}: {ToolErrorText.Tail(result.StandardError)}";
-        Log.Error(
+        Log.Warning(
             "The loudness scan for the clip at {Start:0.0} s was unusable; the voice is saved without loudness normalization: {Reason}",
             clip.Start,
             reason);

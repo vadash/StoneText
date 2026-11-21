@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Serilog.Events;
 using StoneText.App.Audio;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
@@ -350,10 +351,15 @@ public sealed class VoicePackageWriterTests
         string area = WorkPaths.NewCaseDirectory("voice-no-measure");
         Fixture fixture = Fixture.Create(area);
         fixture.Runner.MeasureOutput = scanOutput;
+        using var logs = new LogCapture();
 
         VoicePackageSaveResult result = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
             .Save(fixture.Request("Unmeasured Voice", ""), CancellationToken.None);
 
+        IReadOnlyList<LogEvent> degradations = logs.WithMessage("without loudness normalization");
+        Assert.NotEmpty(degradations);
+        Assert.All(degradations, logEvent => Assert.Equal(LogEventLevel.Warning, logEvent.Level));
+        Assert.DoesNotContain(logs.Events, logEvent => logEvent.Level == LogEventLevel.Error);
         Assert.Equal(3, result.ClipFiles.Count);
         Assert.True(File.Exists(result.MetadataPath));
         Assert.Equal(3, fixture.Runner.Encodes.Count);
