@@ -60,13 +60,12 @@ Output a JSON object containing a "characters" array.
    - If they have dialogue, they MUST be extracted.
    - CRITICAL: Extract EVERY named character who speaks, even mentors, shopkeepers, or background characters. If they have dialogue, they MUST be extracted.
 
-Write your reasoning inside the JSON "reasoning" field as terse drafts (max 5 words per step). Use shorthand: paragraph numbers, speaker codes, arrow notation. Skip obvious cases. Only note ambiguous or corrected items.
-Shorthand: "N: speaker(code)" for found characters, "voc" for vocatives to skip.
+Reasoning policy: set "reasoning" to null by default. Use one terse note, at most 5 words, only for an ambiguous speaker or a corrected extraction. Never enumerate characters or obvious cases. This overrides any general instruction to write reasoning.
 """;
 
     public const string ExtractSchemaText = """
 {
-  "reasoning": "Short step-by-step thinking here (or null)",
+  "reasoning": null,
   "characters": [
     {
       "canonicalName": "Best Name",
@@ -86,7 +85,7 @@ John smiled. "Good morning, Mary!"
 """.Trim(),
             """
 {
-  "reasoning": "John(beat). Mary('she replied'). Mary voc-listener.",
+  "reasoning": null,
   "characters": [
     {
       "canonicalName": "John",
@@ -110,7 +109,7 @@ I grabbed my sword. "Thanks."
 """.Trim(),
             """
 {
-  "reasoning": "Guard(shout). Protag('I'). Captain voc-only. System(bracket).",
+  "reasoning": null,
   "characters": [
     {
       "canonicalName": "Guard",
@@ -140,7 +139,7 @@ John shook his head. "No, not since yesterday."
 """.Trim(),
             """
 {
-  "reasoning": "Mary(tag q1,q3). John(tag q2, beat q4). John voc-q1. Marcus voc-only, skip.",
+  "reasoning": "Marcus voc-only, skip.",
   "characters": [
     {
       "canonicalName": "Mary",
@@ -165,7 +164,7 @@ The old wizard raised his staff. "You shall not pass!"
 """.Trim(),
             """
 {
-  "reasoning": "Wizard(beat+tag, 2x, his→M). Galdor(cried). System(bracket→F). 'He'=wizard, not voc.",
+  "reasoning": "'He'=wizard, not voc.",
   "characters": [
     {
       "canonicalName": "Wizard",

@@ -221,6 +221,56 @@ public sealed class OnlineWireClientTests
     }
 
     [Fact]
+    public async Task Length_finish_fails_over_to_the_next_entry()
+    {
+        var handler = new ScriptedHandler(
+            new ScriptedReply(HttpStatusCode.OK, LengthBody("partial")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("first"), Entry("second")]);
+
+        string result = await client.ChatAsync(Messages, "merge-1", null, false, CancellationToken.None);
+
+        Assert.Equal("kept", result);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Streaming_length_finish_fails_over_to_the_next_entry()
+    {
+        string truncated =
+            "data: " + DeltaBody("Hel") + "\n\n"
+            + "data: " + LengthDeltaBody("lo") + "\n\n"
+            + "data: [DONE]\n";
+        string complete = "data: " + DeltaBody("kept") + "\n\ndata: [DONE]\n";
+        var handler = new ScriptedHandler(
+            new ScriptedReply(HttpStatusCode.OK, truncated),
+            new ScriptedReply(HttpStatusCode.OK, complete));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("first"), Entry("second")]);
+
+        string result = await client.ChatAsync(Messages, "merge-1", null, true, CancellationToken.None);
+
+        Assert.Equal("kept", result);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Length_finish_exhaustion_throws_naming_entry_and_block()
+    {
+        var handler = new ScriptedHandler(new ScriptedReply(HttpStatusCode.OK, LengthBody("partial")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("only")]);
+
+        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => client.ChatAsync(Messages, "merge/vote-1", null, false, CancellationToken.None));
+
+        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
+        Assert.Contains("only", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("merge/vote-1", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Empty_content_fails_over_to_the_next_entry()
     {
         var handler = new ScriptedHandler(
@@ -461,6 +511,12 @@ public sealed class OnlineWireClientTests
 
     private static string DeltaBody(string content) =>
         JsonSerializer.Serialize(new { choices = new[] { new { delta = new { content } } } });
+
+    private static string LengthBody(string content) =>
+        JsonSerializer.Serialize(new { choices = new[] { new { message = new { content }, finish_reason = "length" } } });
+
+    private static string LengthDeltaBody(string content) =>
+        JsonSerializer.Serialize(new { choices = new[] { new { delta = new { content }, finish_reason = "length" } } });
 
     private sealed record ScriptedReply(
         HttpStatusCode Status,

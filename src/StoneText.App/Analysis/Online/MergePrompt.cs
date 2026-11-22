@@ -40,13 +40,12 @@ Output an array of "merges". Each merge is a list of ID numbers that belong to t
    If no proper name exists, use the most descriptive title.
    Example: 0 is "Irogh". 1 is "The Most Handsome Man". The group should be [0, 1] because "Irogh" is the proper name.
 
-Write your reasoning inside the JSON "reasoning" field as terse drafts (max 5 words per step). Use shorthand: paragraph numbers, speaker codes, arrow notation. Skip obvious cases. Only note ambiguous or corrected items.
-Shorthand: "X+Y→X" for merges, "uniq" for no-match characters, "sys" for system entities.
+Reasoning policy: set "reasoning" to null by default. Use one terse note, at most 5 words, only for an ambiguous identity or a corrected merge. Never enumerate merges or obvious cases. This overrides any general instruction to write reasoning.
 """;
 
     public const string MergeSchemaText = """
 {
-  "reasoning": "Short thinking about who is the same person (or null)",
+  "reasoning": null,
   "merges": [
     [KEEP_ID, ABSORB_ID],
     [KEEP_ID, ABSORB_ID, ABSORB_ID2]
@@ -72,7 +71,7 @@ CRITICAL FORMAT RULES:
 """.Trim(),
             """
 {
-  "reasoning": "0+1: sys. 3+2: shared 'Alex', both M. 4: uniq.",
+  "reasoning": null,
   "merges": [
     [0, 1],
     [3, 2]
@@ -90,7 +89,7 @@ CRITICAL FORMAT RULES:
 """.Trim(),
             """
 {
-  "reasoning": "0+1+3+4: all sys entities. 3=best name→[3,0,1,4].",
+  "reasoning": null,
   "merges": [
     [3, 0, 1, 4]
   ]
@@ -105,7 +104,7 @@ CRITICAL FORMAT RULES:
 """.Trim(),
             """
 {
-  "reasoning": "No shared names/roles.",
+  "reasoning": null,
   "merges": []
 }
 """.Trim(),
@@ -119,7 +118,7 @@ CRITICAL FORMAT RULES:
 """.Trim(),
             """
 {
-  "reasoning": "0+1: protag=Marcus(M, MC). 1=better name→[1,0]. Elena≠Lyra.",
+  "reasoning": "0+1: protag=Marcus.",
   "merges": [
     [1, 0]
   ]

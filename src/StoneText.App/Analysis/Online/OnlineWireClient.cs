@@ -208,7 +208,7 @@ public sealed class OnlineWireClient : IDisposable
                     (string? model, int inputTokens, int outputTokens) = ReadProbeMeta(reply.Value.payload);
                     if (string.IsNullOrEmpty(content) || string.IsNullOrEmpty(model))
                     {
-                        throw ProbeFailure(entry, blockName, "empty reply");
+                        throw ProbeFailure(entry, blockName, "empty or truncated reply");
                     }
                     return new ProbeOutcome(content, model, inputTokens, outputTokens);
                 }
@@ -264,7 +264,7 @@ public sealed class OnlineWireClient : IDisposable
                     {
                         return content;
                     }
-                    LogFailover(entry, blockName, "empty reply");
+                    LogFailover(entry, blockName, "empty or truncated reply");
                     return null;
                 }
 
@@ -494,6 +494,7 @@ public sealed class OnlineWireClient : IDisposable
             }
             JsonElement choice = choices[0];
             if (choice.ValueKind != JsonValueKind.Object
+                || IsLengthFinish(choice)
                 || !choice.TryGetProperty("message", out JsonElement message)
                 || message.ValueKind != JsonValueKind.Object
                 || !message.TryGetProperty("content", out JsonElement content)
@@ -522,8 +523,8 @@ public sealed class OnlineWireClient : IDisposable
                 {
                     break;
                 }
-                string? delta = ReadDelta(data);
-                if (delta is null)
+                (string? delta, bool lengthFinish) = ReadDelta(data);
+                if (delta is null || lengthFinish)
                 {
                     return null;
                 }
@@ -533,7 +534,7 @@ public sealed class OnlineWireClient : IDisposable
         return builder.ToString();
     }
 
-    private static string? ReadDelta(string data)
+    private static (string? Delta, bool LengthFinish) ReadDelta(string data)
     {
         try
         {
@@ -544,24 +545,40 @@ public sealed class OnlineWireClient : IDisposable
                 || choices.ValueKind != JsonValueKind.Array
                 || choices.GetArrayLength() == 0)
             {
-                return null;
+                return (null, false);
             }
             JsonElement choice = choices[0];
-            if (choice.ValueKind != JsonValueKind.Object
-                || !choice.TryGetProperty("delta", out JsonElement delta)
+            if (choice.ValueKind != JsonValueKind.Object)
+            {
+                return (null, false);
+            }
+            if (IsLengthFinish(choice))
+            {
+                return (null, true);
+            }
+            if (!choice.TryGetProperty("delta", out JsonElement delta)
                 || delta.ValueKind != JsonValueKind.Object
                 || !delta.TryGetProperty("content", out JsonElement content)
                 || content.ValueKind != JsonValueKind.String)
             {
-                return null;
+                return (null, false);
             }
-            return content.GetString();
+            return (content.GetString(), false);
         }
         catch (JsonException)
         {
-            return null;
+            return (null, false);
         }
     }
+
+    /// <summary>
+    /// A length finish means the provider cut the reply at the token cap. The content is
+    /// incomplete, so the call fails instead of parsing it into a partial answer.
+    /// </summary>
+    private static bool IsLengthFinish(JsonElement choice) =>
+        choice.TryGetProperty("finish_reason", out JsonElement finish)
+        && finish.ValueKind == JsonValueKind.String
+        && string.Equals(finish.GetString(), "length", StringComparison.Ordinal);
 
     private static long? RetryAfterMs(Dictionary<string, string> headers)
     {

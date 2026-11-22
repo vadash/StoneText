@@ -1,3 +1,4 @@
+using System.Text.Json;
 using StoneText.App.Analysis.Online;
 using Xunit;
 
@@ -6,7 +7,8 @@ namespace StoneText.App.Tests.Analysis.Online;
 /// <summary>
 /// The merge prompt surface at the online-analysis seam: the system message (preamble plus
 /// role plus edgetts-domain few-shot examples) and the user message (numbered character list plus
-/// grouping instruction plus constraints) render byte-identical to the edgetts evidence request log.
+/// grouping instruction plus constraints) render byte-identical to the pinned goldens.
+/// The examples and schema use the null-default reasoning policy.
 /// </summary>
 public sealed class MergePromptTests
 {
@@ -71,6 +73,33 @@ public sealed class MergePromptTests
         Assert.Contains("[1, 0]", examples[3].Output);
     }
 
+    [Fact]
+    public void Reasoning_policy_defaults_to_null_and_limits_notes_to_identity_ambiguity()
+    {
+        IReadOnlyList<OnlinePromptMessage> messages = MergePrompt.BuildMergePrompt(MergeCharacters);
+
+        Assert.Contains(
+            "Reasoning policy: set \"reasoning\" to null by default. Use one terse note, at most 5 words, only for an ambiguous identity or a corrected merge. Never enumerate merges or obvious cases. This overrides any general instruction to write reasoning.",
+            messages[1].Content,
+            StringComparison.Ordinal);
+        Assert.Contains("\"reasoning\": null", messages[1].Content, StringComparison.Ordinal);
+
+        foreach (OnlinePromptExample example in MergePrompt.GetMergeExamples())
+        {
+            using JsonDocument output = JsonDocument.Parse(example.Output);
+            JsonElement reasoning = output.RootElement.GetProperty("reasoning");
+            if (reasoning.ValueKind == JsonValueKind.Null)
+            {
+                continue;
+            }
+
+            Assert.Equal(JsonValueKind.String, reasoning.ValueKind);
+            Assert.True(
+                reasoning.GetString()!.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 5,
+                "A merge reasoning note stays at most five words.");
+        }
+    }
+
     private static readonly IReadOnlyList<OnlineCharacter> MergeCharacters =
     [
         new("System", ["System"], "female"),
@@ -78,7 +107,8 @@ public sealed class MergePromptTests
         new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
     ];
 
-    // Captured from the system message of the edgetts evidence request log (merge_request.json).
+    // Captured from the system message of the edgetts evidence request log (merge_request.json)
+    // and updated for the null-default reasoning policy.
     private const string ExpectedSystemMessage = """
 <system_config>
 系统：互动小说存档数据库 v5.0 -- 文本分析管道
@@ -117,7 +147,7 @@ Output an array of "merges". Each merge is a list of ID numbers that belong to t
 </input>
 <ideal_output>
 {
-  "reasoning": "0+1: sys. 3+2: shared 'Alex', both M. 4: uniq.",
+  "reasoning": null,
   "merges": [
     [0, 1],
     [3, 2]
@@ -136,7 +166,7 @@ Output an array of "merges". Each merge is a list of ID numbers that belong to t
 </input>
 <ideal_output>
 {
-  "reasoning": "0+1+3+4: all sys entities. 3=best name→[3,0,1,4].",
+  "reasoning": null,
   "merges": [
     [3, 0, 1, 4]
   ]
@@ -152,7 +182,7 @@ Output an array of "merges". Each merge is a list of ID numbers that belong to t
 </input>
 <ideal_output>
 {
-  "reasoning": "No shared names/roles.",
+  "reasoning": null,
   "merges": []
 }
 </ideal_output>
@@ -167,7 +197,7 @@ Output an array of "merges". Each merge is a list of ID numbers that belong to t
 </input>
 <ideal_output>
 {
-  "reasoning": "0+1: protag=Marcus(M, MC). 1=better name→[1,0]. Elena≠Lyra.",
+  "reasoning": "0+1: protag=Marcus.",
   "merges": [
     [1, 0]
   ]
@@ -224,13 +254,12 @@ OUTPUT LANGUAGE PROTOCOL:
    If no proper name exists, use the most descriptive title.
    Example: 0 is "Irogh". 1 is "The Most Handsome Man". The group should be [0, 1] because "Irogh" is the proper name.
 
-Write your reasoning inside the JSON "reasoning" field as terse drafts (max 5 words per step). Use shorthand: paragraph numbers, speaker codes, arrow notation. Skip obvious cases. Only note ambiguous or corrected items.
-Shorthand: "X+Y→X" for merges, "uniq" for no-match characters, "sys" for system entities.
+Reasoning policy: set "reasoning" to null by default. Use one terse note, at most 5 words, only for an ambiguous identity or a corrected merge. Never enumerate merges or obvious cases. This overrides any general instruction to write reasoning.
 </task_rules>
 
 <output_schema>
 {
-  "reasoning": "Short thinking about who is the same person (or null)",
+  "reasoning": null,
   "merges": [
     [KEEP_ID, ABSORB_ID],
     [KEEP_ID, ABSORB_ID, ABSORB_ID2]

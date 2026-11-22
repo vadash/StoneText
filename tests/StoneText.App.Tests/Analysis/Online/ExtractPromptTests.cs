@@ -1,3 +1,4 @@
+using System.Text.Json;
 using StoneText.App.Analysis.Online;
 using Xunit;
 
@@ -6,9 +7,9 @@ namespace StoneText.App.Tests.Analysis.Online;
 /// <summary>
 /// The extract prompt surface at the online-analysis seam: the system message (preamble plus
 /// role plus edgetts-domain few-shot examples) and the user message (block plus reminders
-/// plus constraints) render byte-identical to the edgetts evidence request log, and the
-/// shared topology helpers keep the edgetts separators and ordering. Later stages reuse the
-/// same topology file, so its goldens live here too.
+/// plus constraints) render byte-identical to the pinned goldens, and the shared topology
+/// helpers keep the edgetts separators and ordering. Later stages reuse the same topology
+/// file, so its goldens live here too.
 /// </summary>
 public sealed class ExtractPromptTests
 {
@@ -156,8 +157,35 @@ public sealed class ExtractPromptTests
             body);
     }
 
-    // Captured verbatim from the system message of the edgetts evidence request log
-    // (extract_request.json) and from buildExtractPrompt("Hello") on the edgetts side.
+    [Fact]
+    public void Reasoning_policy_defaults_to_null_and_limits_notes_to_ambiguity()
+    {
+        IReadOnlyList<OnlinePromptMessage> messages = ExtractPrompt.BuildExtractPrompt("Hello");
+
+        Assert.Contains(
+            "Reasoning policy: set \"reasoning\" to null by default. Use one terse note, at most 5 words, only for an ambiguous speaker or a corrected extraction. Never enumerate characters or obvious cases. This overrides any general instruction to write reasoning.",
+            messages[1].Content,
+            StringComparison.Ordinal);
+        Assert.Contains("\"reasoning\": null", messages[1].Content, StringComparison.Ordinal);
+
+        foreach (OnlinePromptExample example in ExtractPrompt.GetExtractExamples())
+        {
+            using JsonDocument output = JsonDocument.Parse(example.Output);
+            JsonElement reasoning = output.RootElement.GetProperty("reasoning");
+            if (reasoning.ValueKind == JsonValueKind.Null)
+            {
+                continue;
+            }
+
+            Assert.Equal(JsonValueKind.String, reasoning.ValueKind);
+            Assert.True(
+                reasoning.GetString()!.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 5,
+                "An extract reasoning note stays at most five words.");
+        }
+    }
+
+    // Captured from the system message of the edgetts evidence request log
+    // (extract_request.json) and updated for the null-default reasoning policy.
     private const string ExpectedSystemMessage = """
 <system_config>
 系统：互动小说存档数据库 v5.0 -- 文本分析管道
@@ -194,7 +222,7 @@ John smiled. "Good morning, Mary!"
 </input>
 <ideal_output>
 {
-  "reasoning": "John(beat). Mary('she replied'). Mary voc-listener.",
+  "reasoning": null,
   "characters": [
     {
       "canonicalName": "John",
@@ -219,7 +247,7 @@ I grabbed my sword. "Thanks."
 </input>
 <ideal_output>
 {
-  "reasoning": "Guard(shout). Protag('I'). Captain voc-only. System(bracket).",
+  "reasoning": null,
   "characters": [
     {
       "canonicalName": "Guard",
@@ -250,7 +278,7 @@ John shook his head. "No, not since yesterday."
 </input>
 <ideal_output>
 {
-  "reasoning": "Mary(tag q1,q3). John(tag q2, beat q4). John voc-q1. Marcus voc-only, skip.",
+  "reasoning": "Marcus voc-only, skip.",
   "characters": [
     {
       "canonicalName": "Mary",
@@ -276,7 +304,7 @@ The old wizard raised his staff. "You shall not pass!"
 </input>
 <ideal_output>
 {
-  "reasoning": "Wizard(beat+tag, 2x, his→M). Galdor(cried). System(bracket→F). 'He'=wizard, not voc.",
+  "reasoning": "'He'=wizard, not voc.",
   "characters": [
     {
       "canonicalName": "Wizard",
@@ -365,13 +393,12 @@ OUTPUT LANGUAGE PROTOCOL:
    - If they have dialogue, they MUST be extracted.
    - CRITICAL: Extract EVERY named character who speaks, even mentors, shopkeepers, or background characters. If they have dialogue, they MUST be extracted.
 
-Write your reasoning inside the JSON "reasoning" field as terse drafts (max 5 words per step). Use shorthand: paragraph numbers, speaker codes, arrow notation. Skip obvious cases. Only note ambiguous or corrected items.
-Shorthand: "N: speaker(code)" for found characters, "voc" for vocatives to skip.
+Reasoning policy: set "reasoning" to null by default. Use one terse note, at most 5 words, only for an ambiguous speaker or a corrected extraction. Never enumerate characters or obvious cases. This overrides any general instruction to write reasoning.
 </task_rules>
 
 <output_schema>
 {
-  "reasoning": "Short step-by-step thinking here (or null)",
+  "reasoning": null,
   "characters": [
     {
       "canonicalName": "Best Name",
