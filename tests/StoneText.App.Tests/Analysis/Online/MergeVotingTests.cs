@@ -4,43 +4,249 @@ using Xunit;
 namespace StoneText.App.Tests.Analysis.Online;
 
 /// <summary>
-/// The merge vote at the online-analysis seam: five scripted votes elect the edgetts
-/// consensus groups, a lone pair merges nothing, the most-voted keep wins, gender tags
-/// pass through untouched, failed votes are replaced, and fewer than two surviving votes
-/// keep the original characters.
+/// The merge vote at the online-analysis seam: a deterministic token-link prepass shrinks
+/// the candidate roster before five scripted votes elect the edgetts consensus groups, a
+/// lone pair merges nothing, the most-voted keep wins, gender tags pass through untouched,
+/// failed votes are replaced, and a missed quorum keeps the prepass roster.
 /// </summary>
 public sealed class MergeVotingTests
 {
     [Fact]
-    public async Task Five_votes_on_the_canned_list_reproduce_the_edgetts_response_groups()
+    public async Task Pre_pass_folds_the_r12a_duplicates_before_the_votes()
     {
         IReadOnlyList<OnlineCharacter> merged =
-            await MergeVoting.MergeAsync(CannedCharacters, (_, _) => Task.FromResult<string?>(CannedMergesJson), parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+            await MergeVoting.MergeAsync(
+                R12Characters,
+                (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+                parallel: 5,
+                fixedTemperature: null,
+                onVoteSettled: null,
+                cancellationToken: CancellationToken.None,
+                chapterText: "Sykora met Grant. Grant nodded. Sykora left. Grant smiled. Grant waved. Narika watched. Vora bowed. Vora spoke. Konia smiled.");
 
-        Assert.Equal(30, merged.Count);
         Assert.Equal(
-            ["Simon Belias", "Diamante Collodi", "Elsa Nightingale", "Ludwig Bert", "Fake Carlo", "Fake Coil"],
-            merged.Take(6).Select(character => character.CanonicalName).ToArray());
+            ["Sykora", "Grant", "Baroness Arenta Konia", "Princess Narika of the Glory Banner", "Vora", "Brigadier Hyax", "Helen", "Meena", "Ajax"],
+            merged.Select(character => character.CanonicalName).ToArray());
         Assert.Equal(
-            ["Simon Belias", "Simon", "Mr. Belias", "Your Majesty", "Simon Magnos", "the Overlord", "prophet"],
-            ByName(merged, "Simon Belias").Variations.ToArray());
+            ["Majesty", "Princess of the Taiikari", "Batty", "Princess Sykora", "dove", "the Princess", "Sykora", "Kora", "Wen"],
+            ByName(merged, "Sykora").Variations.ToArray());
         Assert.Equal(
-            ["Diamante Collodi", "Diamante", "their host", "my diamond"],
-            ByName(merged, "Diamante Collodi").Variations.ToArray());
+            ["Grantyde", "Prince Consort", "Grant Hyde", "Maekyonite", "dove", "sire", "hubby", "baby", "love", "Grant", "Grantyde of the Black Pike", "dearheart", "lover", "darling"],
+            ByName(merged, "Grant").Variations.ToArray());
+        Assert.Equal("female", ByName(merged, "Sykora").Gender);
+        Assert.Equal("male", ByName(merged, "Grant").Gender);
+    }
+
+    [Fact]
+    public async Task Token_link_folds_Sykora_and_Princess_Sykora()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sykora", ["Majesty", "Princess of the Taiikari", "Batty", "Princess Sykora", "dove", "the Princess"], "female"),
+            new("Princess Sykora", ["Sykora", "Kora", "Majesty", "Wen"], "female"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None,
+            chapterText: "Sykora spoke. Sykora left.");
+
+        OnlineCharacter only = Assert.Single(merged);
+        Assert.Equal("Sykora", only.CanonicalName);
+        Assert.Contains("Princess Sykora", only.Variations);
+        Assert.Contains("Kora", only.Variations);
+        Assert.Equal("female", only.Gender);
+    }
+
+    [Fact]
+    public async Task Token_link_folds_the_Grant_quad()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Grant", ["Grantyde", "Prince Consort", "Grant Hyde", "Maekyonite", "dove", "sire", "hubby", "baby", "love"], "male"),
+            new("Grantyde", ["Grant", "Prince Consort", "Grantyde of the Black Pike"], "male"),
+            new("Grantyde of Maekyon", ["Grantyde", "Grant", "Grantyde of the Black Pike"], "male"),
+            new("Grant Hyde", ["Grant", "Grantyde", "dearheart", "lover", "baby", "darling"], "male"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        OnlineCharacter only = Assert.Single(merged);
+        Assert.Equal("Grantyde of Maekyon", only.CanonicalName);
+        Assert.Contains("Grant", only.Variations);
+        Assert.Contains("Grant Hyde", only.Variations);
+        Assert.Equal("male", only.Gender);
+    }
+
+    [Fact]
+    public async Task Token_link_folds_the_Konia_trio()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Arenta Konia", ["Baroness Konia", "Baroness Arenta Konia", "Konia", "snapdragon"], "female"),
+            new("Baroness Konia", ["Konia", "Arenta Konia", "milady", "Baroness Arenta Konia"], "female"),
+            new("Baroness Arenta Konia", ["Baroness Konia", "Konia"], "female"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        OnlineCharacter only = Assert.Single(merged);
+        Assert.Equal("Baroness Arenta Konia", only.CanonicalName);
+        Assert.Contains("Arenta Konia", only.Variations);
+        Assert.Contains("Baroness Konia", only.Variations);
+    }
+
+    [Fact]
+    public async Task Majesty_sharers_do_not_fold()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sykora", ["Majesty", "Princess Sykora", "Batty"], "female"),
+            new("Princess Narika of the Glory Banner", ["Narika", "Majesty", "Princess Narika"], "female"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
         Assert.Equal(
-            ["Elsa Nightingale", "a viper", "Silk", "Velvet", "Elsa", "spider", "Assassin", "sisters", "the Rogue", "The Rogue"],
-            ByName(merged, "Elsa Nightingale").Variations.ToArray());
-        Assert.Equal(
-            ["Ludwig Bert", "Bert", "Mr. Bert", "puppet"],
-            ByName(merged, "Ludwig Bert").Variations.ToArray());
-        Assert.Equal(
-            ["Fake Carlo", "Carlo of Muse", "the man", "the puppet", "the Carlo impostor", "the false Crafter", "one of the two Carlos", "the other duplicate", "Carlos", "the puppet Carlo", "fake Carlo", "puppet Crafter"],
-            ByName(merged, "Fake Carlo").Variations.ToArray());
-        Assert.Equal(
-            ["Fake Coil", "Jym Coil", "the Coil impostor", "the fake Coil", "Jym", "Coil", "the man", "the inventor", "her husband", "his husband", "Mr. Coil"],
-            ByName(merged, "Fake Coil").Variations.ToArray());
-        Assert.Equal("female", ByName(merged, "System").Gender);
-        Assert.Empty(ByName(merged, "System").Variations);
+            ["Sykora", "Princess Narika of the Glory Banner"],
+            merged.Select(character => character.CanonicalName).ToArray());
+    }
+
+    [Fact]
+    public async Task Dove_sharers_do_not_fold()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sykora", ["Majesty", "Princess Sykora", "dove"], "female"),
+            new("Grant", ["Grantyde", "dove", "hubby"], "male"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(["Sykora", "Grant"], merged.Select(character => character.CanonicalName).ToArray());
+    }
+
+    [Fact]
+    public async Task Lowercase_pet_names_do_not_fold()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Grant", ["Grantyde", "dove", "baby", "hubby", "love"], "male"),
+            new("Sykora", ["dove", "baby", "wifey", "beloved"], "female"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(["Grant", "Sykora"], merged.Select(character => character.CanonicalName).ToArray());
+    }
+
+    [Fact]
+    public async Task Exact_shared_variation_still_folds_without_a_canonical_token()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
+            new("Mary", ["Mary", "Alex"], "female"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        OnlineCharacter only = Assert.Single(merged);
+        Assert.Equal("Alexander Gray", only.CanonicalName);
+        Assert.Contains("Alex", only.Variations);
+        Assert.Equal("male", only.Gender);
+    }
+
+    [Fact]
+    public async Task Votes_run_on_the_shrunken_list_after_the_pre_pass()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sykora", ["Majesty", "Batty", "Princess Sykora", "dove"], "female"),
+            new("Princess Sykora", ["Sykora", "Kora", "Wen"], "female"),
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
+        ];
+        List<string> prompts = [];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
+        {
+            prompts.Add(string.Join("\n", prompt.Select(message => message.Content)));
+            return Task.FromResult<string?>( """{"merges":[[1,2]]}""");
+        }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None,
+        chapterText: "Sykora spoke. Sykora left.");
+
+        Assert.Equal(["Ann", "Sykora"], merged.Select(character => character.CanonicalName).ToArray());
+        Assert.NotEmpty(prompts);
+        Assert.All(prompts, prompt =>
+        {
+            string characterList = prompt[prompt.IndexOf("<character_list>", StringComparison.Ordinal)..];
+            Assert.Equal(3, characterList.Split("canonicalName:").Length - 1);
+            Assert.Contains("0. canonicalName: \"Sykora\"", characterList, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task Missed_quorum_keeps_the_pre_merged_roster()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sykora", ["Majesty", "Batty", "Princess Sykora", "dove"], "female"),
+            new("Princess Sykora", ["Sykora", "Kora", "Wen"], "female"),
+            new("Ann", ["Ann"], "female"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>(null),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None,
+            chapterText: "Sykora spoke. Sykora left.");
+
+        Assert.Equal(["Sykora", "Ann"], merged.Select(character => character.CanonicalName).ToArray());
+        Assert.Contains("Batty", ByName(merged, "Sykora").Variations);
     }
 
     [Fact]
@@ -205,7 +411,7 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
+            new("Ann", ["Ann"], "female"),
             new("Mary", ["Mary"], "female"),
         ];
         int calls = 0;
@@ -217,7 +423,7 @@ public sealed class MergeVotingTests
         }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
 
         Assert.Equal(2, merged.Count);
-        Assert.Equal("Alexander Gray", merged[0].CanonicalName);
+        Assert.Equal("Ann", merged[0].CanonicalName);
         Assert.Equal("Mary", merged[1].CanonicalName);
     }
 
@@ -227,7 +433,7 @@ public sealed class MergeVotingTests
         IReadOnlyList<OnlineCharacter> characters =
         [
             new("Alex", ["Alex"], "male"),
-            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
+            new("Alexander Gray", ["Alexander Gray"], "male"),
         ];
         int calls = 0;
 
@@ -287,8 +493,8 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
-            new("Alex", ["Alex"], "male"),
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
         ];
         List<double> seenTemps = [];
         int calls = 0;
@@ -311,7 +517,7 @@ public sealed class MergeVotingTests
         }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
 
         Assert.Single(merged);
-        Assert.Equal("Alexander Gray", merged[0].CanonicalName);
+        Assert.Equal("Ann", merged[0].CanonicalName);
         Assert.Equal(7, calls);
         Assert.Equal(seenTemps.Count, seenTemps.Distinct().Count());
     }
@@ -319,12 +525,18 @@ public sealed class MergeVotingTests
     [Fact]
     public async Task No_surviving_votes_returns_the_original_characters()
     {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
+        ];
+
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
-            CannedCharacters,
+            characters,
             (_, _) => Task.FromResult<string?>(null), parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
 
-        Assert.Equal(CannedCharacters.Count, merged.Count);
-        Assert.Equal(CannedCharacters.Select(character => character.CanonicalName).ToArray(), merged.Select(character => character.CanonicalName).ToArray());
+        Assert.Equal(characters.Count, merged.Count);
+        Assert.Equal(characters.Select(character => character.CanonicalName).ToArray(), merged.Select(character => character.CanonicalName).ToArray());
     }
 
     [Fact]
@@ -332,8 +544,8 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
-            new("Alex", ["Alex"], "male"),
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
         ];
         int calls = 0;
 
@@ -346,7 +558,7 @@ public sealed class MergeVotingTests
         }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
 
         Assert.Single(merged);
-        Assert.Equal("Alexander Gray", merged[0].CanonicalName);
+        Assert.Equal("Ann", merged[0].CanonicalName);
     }
 
     [Fact]
@@ -354,8 +566,8 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
-            new("Alex", ["Alex"], "male"),
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
         ];
         int calls = 0;
 
@@ -375,8 +587,8 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
-            new("Alex", ["Alex"], "male"),
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
         ];
         int active = 0;
         int peak = 0;
@@ -416,8 +628,8 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
-            new("Alex", ["Alex"], "male"),
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
         ];
         List<double> seenTemps = [];
 
@@ -441,16 +653,21 @@ public sealed class MergeVotingTests
     [Fact]
     public async Task A_single_surviving_vote_returns_the_original_characters()
     {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
+        ];
         int calls = 0;
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
-            CannedCharacters,
+            characters,
             (prompt, temp) =>
             {
                 calls++;
                 if (calls == 1)
                 {
-                    return Task.FromResult<string?>(CannedMergesJson);
+                    return Task.FromResult<string?>( """{"merges":[[0,1]]}""");
                 }
 
                 throw new InvalidOperationException("vote blew up");
@@ -460,53 +677,32 @@ public sealed class MergeVotingTests
             onVoteSettled: null,
             cancellationToken: CancellationToken.None);
 
-        Assert.Equal(CannedCharacters.Count, merged.Count);
-        Assert.Equal("Simon", merged[2].CanonicalName);
+        Assert.Equal(characters.Count, merged.Count);
+        Assert.Equal("Bob", merged[1].CanonicalName);
     }
 
     private static OnlineCharacter ByName(IReadOnlyList<OnlineCharacter> characters, string name) =>
         characters.Single(character => character.CanonicalName == name);
 
-    private const string CannedMergesJson = """{"merges":[[2,4],[9,13],[10,18,20],[19,21],[28,32],[5,29]]}""";
-
-    private static readonly IReadOnlyList<OnlineCharacter> CannedCharacters =
+    private static readonly IReadOnlyList<OnlineCharacter> R12Characters =
     [
-        new("Voltobauta", ["Voltobauta", "the Necromancer", "the vampire captain", "the pirate king"], "male"),
-        new("Captain Peter", ["Captain Peter", "Peter", "the captain"], "male"),
-        new("Simon", ["Simon", "Simon Belias", "Mr. Belias", "Your Majesty", "master", "Simon Magnos", "I", "he", "him", "his", "the Overlord", "prophet"], "male"),
-        new("Magda", ["Magda", "the woman", "Miss Magda", "his wife", "her", "Magda Florenz", "she", "wife"], "female"),
-        new("Simon Belias", ["Simon Belias", "Simon", "you"], "male"),
-        new("Jym Coil", ["Jym Coil", "Jym", "Coil", "the man", "the inventor", "her husband", "his husband", "Mr. Coil", "sir"], "male"),
-        new("Shopkeeper", ["Shopkeeper", "the man"], "unknown"),
-        new("Study Writer", ["Study Writer", "they"], "unknown"),
-        new("Shabram", ["Shabram", "she", "her", "Mom", "spymistress"], "female"),
-        new("Diamante Collodi", ["Diamante Collodi", "Diamante", "their host", "my diamond"], "male"),
-        new("Velvet", ["Velvet", "Elsa", "Elsa Nightingale", "she", "her", "spider", "Assassin", "hers"], "female"),
-        new("Agrat", ["Agrat", "Her", "she", "her", "Agrat Bat Mahlat", "archfiend Agrat Bat Mahlat"], "female"),
-        new("Imp", ["one of the imps", "imp", "Imp", "the demon", "he", "him"], "male"),
-        new("Diamante", ["Diamante"], "male"),
-        new("Hector", ["Hector"], "unknown"),
-        new("Duchar", ["Duchar", "the undead"], "male"),
-        new("Cassandra", ["Cassandra"], "female"),
-        new("Hyde Stevenson", ["Hyde Stevenson", "the man", "the puppet man", "Stevenson"], "male"),
-        new("Elsa Nightingale", ["Elsa Nightingale", "a viper", "Silk"], "female"),
-        new("Ludwig Bert", ["Ludwig Bert", "Bert", "Mr. Bert"], "male"),
-        new("Silk", ["Silk", "she", "her", "sisters", "hers", "the Rogue", "The Rogue"], "female"),
-        new("Bert", ["Bert", "Ludwig Bert", "puppet"], "male"),
-        new("Aleph", ["Aleph"], "unknown"),
-        new("Chrom Cruak", ["Chrom Cruak"], "unknown"),
-        new("Peter Wonder", ["Peter Wonder", "Wonder", "he", "him"], "male"),
-        new("Eole", ["Eole", "Lady Eole", "she", "her"], "female"),
-        new("Aegio", ["Aegio", "he", "him", "son", "boy"], "male"),
-        new("Gentleman", ["Gentleman", "the gentleman", "older, well-dressed gentleman"], "male"),
-        new("Fake Carlo", ["Fake Carlo", "Carlo of Muse", "the man", "the puppet", "the Carlo impostor", "the false Crafter", "one of the two Carlos", "the other duplicate"], "male"),
-        new("Fake Coil", ["Fake Coil", "Jym Coil", "the Coil impostor", "the fake Coil"], "male"),
-        new("Silk and Velvet", ["Silk and Velvet", "the twins"], "female"),
-        new("System", ["System"], "female"),
-        new("Carlos", ["Carlos", "one of the two Carlos", "the puppet Carlo", "fake Carlo", "puppet Crafter"], "unknown"),
-        new("Tower", ["the voice in the walls", "the Tower's voice", "the Godmind of the Mechanical Tower", "the Crafter Archetype"], "unknown"),
-        new("Gear Champion", ["Gear Champion", "the machine", "colossal humanoid form"], "unknown"),
-        new("Phul", ["Phul", "Dark Eidolon", "syncretic Dark Eidolon"], "unknown"),
-        new("Scientist", ["Scientist", "one of the scientists", "another", "human scientists"], "unknown"),
+        new("Sykora", ["Majesty", "Princess of the Taiikari", "Batty", "Princess Sykora", "dove", "the Princess"], "female"),
+        new("Princess Sykora", ["Sykora", "Kora", "Majesty", "Wen"], "female"),
+        new("Grant", ["Grantyde", "Prince Consort", "Grant Hyde", "Maekyonite", "dove", "sire", "hubby", "baby", "love"], "male"),
+        new("Grantyde", ["Grant", "Prince Consort", "Grantyde of the Black Pike"], "male"),
+        new("Grantyde of Maekyon", ["Grantyde", "Grant", "Grantyde of the Black Pike"], "male"),
+        new("Grant Hyde", ["Grant", "Grantyde", "dearheart", "lover", "baby", "darling"], "male"),
+        new("Arenta Konia", ["Baroness Konia", "Baroness Arenta Konia", "Konia", "snapdragon"], "female"),
+        new("Baroness Konia", ["Konia", "Arenta Konia", "milady", "Baroness Arenta Konia"], "female"),
+        new("Baroness Arenta Konia", ["Baroness Konia", "Konia"], "female"),
+        new("Princess Narika of the Glory Banner", ["Narika", "Majesty", "Princess Narika"], "female"),
+        new("Narika", ["Narika", "Princess Narika"], "female"),
+        new("Majordomo Vora", ["Vora"], "unknown"),
+        new("Vora", ["the majordomo", "majordomo", "Majordomo Vora", "Majordomo"], "unknown"),
+        new("Helen", [], "female"),
+        new("Meena", [], "female"),
+        new("Ajax", ["Jax", "Jaxy", "sire", "marine"], "male"),
+        new("Brigadier Hyax", ["Hyax"], "female"),
+        new("Hyax", ["Brigadier"], "female"),
     ];
 }

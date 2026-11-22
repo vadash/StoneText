@@ -57,12 +57,14 @@ public static class MergeVoting
                 ? character
                 : character with { Variations = variations });
         }
-        if (stripped.Count <= 1)
+
+        List<OnlineCharacter> linked = LinkSharedNames(stripped, chapterText);
+        if (linked.Count <= 1)
         {
-            return stripped;
+            return linked;
         }
 
-        IReadOnlyList<OnlinePromptMessage> prompt = MergePrompt.BuildMergePrompt(stripped);
+        IReadOnlyList<OnlinePromptMessage> prompt = MergePrompt.BuildMergePrompt(linked);
         int budget = Math.Min(60, (VoteCount + SafetyMargin) * (1 + MaxReplacementRounds));
         int cap = Math.Max(1, parallel);
         List<double> temps = fixedTemperature.HasValue
@@ -71,11 +73,123 @@ public static class MergeVoting
         List<List<int[]>> votes = await CollectVotesAsync(prompt, transport, temps, cap, onVoteSettled, cancellationToken).ConfigureAwait(false);
         if (votes.Count < RequiredVotes)
         {
-            return stripped;
+            return linked;
         }
 
-        return ApplyMergeGroups(stripped, BuildMergeConsensus(votes), chapterText);
+        return ApplyMergeGroups(linked, BuildMergeConsensus(votes), chapterText);
     }
+
+    /// <summary>
+    /// The deterministic prepass: entries whose name forms link fold before the votes, so the
+    /// votes only decide the residue. A whole form links when it carries a linkable token.
+    /// A linkable token is at least four characters, uppercase-first as extracted, and not a
+    /// pronoun, role label, or rank title. A token that appears in some canonical name links
+    /// every entry that shares it, which folds "Grant" into "Grantyde" while a shared "dove"
+    /// or "Majesty" variation links nothing.
+    /// </summary>
+    private static List<OnlineCharacter> LinkSharedNames(List<OnlineCharacter> characters, string? chapterText)
+    {
+        UnionFind unionFind = new();
+        Dictionary<string, int> formOwner = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, List<int>> tokenOwners = new(StringComparer.OrdinalIgnoreCase);
+
+        for (int index = 0; index < characters.Count; index++)
+        {
+            OnlineCharacter character = characters[index];
+            foreach (string form in Forms(character))
+            {
+                string trimmed = form.Trim();
+                if (trimmed.Length == 0 || !HasLinkToken(trimmed))
+                {
+                    continue;
+                }
+
+                if (formOwner.TryGetValue(trimmed, out int owner))
+                {
+                    unionFind.Union(owner, index);
+                }
+                else
+                {
+                    formOwner[trimmed] = index;
+                }
+            }
+
+            foreach (string token in Tokens(character))
+            {
+                if (!IsLinkToken(token))
+                {
+                    continue;
+                }
+
+                if (!tokenOwners.TryGetValue(token, out List<int>? owners))
+                {
+                    owners = [];
+                    tokenOwners[token] = owners;
+                }
+
+                if (owners.Count == 0 || owners[^1] != index)
+                {
+                    owners.Add(index);
+                }
+            }
+        }
+
+        foreach ((string token, List<int> owners) in tokenOwners)
+        {
+            if (owners.Count < 2
+                || !owners.Any(owner => Tokens(characters[owner].CanonicalName).Contains(token, StringComparer.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            for (int index = 1; index < owners.Count; index++)
+            {
+                unionFind.Union(owners[0], owners[index]);
+            }
+        }
+
+        List<int[]> groups = unionFind.Groups(characters.Count);
+        return groups.Count == 0 ? characters : ApplyMergeGroups(characters, groups, chapterText);
+    }
+
+    private static IEnumerable<string> Forms(OnlineCharacter character) =>
+        character.Variations.Prepend(character.CanonicalName);
+
+    private static IEnumerable<string> Tokens(OnlineCharacter character) =>
+        Forms(character).SelectMany(Tokens);
+
+    private static IEnumerable<string> Tokens(string value)
+    {
+        int start = -1;
+        for (int index = 0; index < value.Length; index++)
+        {
+            if (char.IsLetterOrDigit(value[index]))
+            {
+                start = start < 0 ? index : start;
+                continue;
+            }
+
+            if (start >= 0)
+            {
+                yield return value[start..index];
+                start = -1;
+            }
+        }
+
+        if (start >= 0)
+        {
+            yield return value[start..];
+        }
+    }
+
+    private static bool HasLinkToken(string value) => Tokens(value).Any(IsLinkToken);
+
+    private static bool IsLinkToken(string token) =>
+        token.Length >= 4
+        && char.IsUpper(token[0])
+        && !NameBlocklist.IsBlocked(token)
+        && !NameBlocklist.IsRoleLabel(token)
+        && !NameBlocklist.IsTitleStop(token);
 
 
     private static List<double> SpreadTemps(int count)
@@ -261,66 +375,101 @@ public static class MergeVoting
             }
         }
 
-        Dictionary<int, int> parent = [];
-        int Find(int x)
-        {
-            if (!parent.TryGetValue(x, out int p))
-            {
-                parent[x] = x;
-                return x;
-            }
-
-            if (p != x)
-            {
-                p = Find(p);
-                parent[x] = p;
-            }
-
-            return p;
-        }
-
-        void Union(int x, int y)
-        {
-            int px = Find(x);
-            int py = Find(y);
-            if (px != py)
-            {
-                parent[px] = py;
-            }
-        }
-
+        UnionFind unionFind = new();
         foreach ((int first, int second) in edges)
         {
-            Union(first, second);
+            unionFind.Union(first, second);
         }
 
-        Dictionary<int, List<int>> groups = [];
-        foreach (int node in parent.Keys.ToArray())
+        return unionFind.Groups();
+    }
+
+    private sealed class UnionFind
+    {
+        private readonly Dictionary<int, int> _parent = [];
+
+        public int Find(int node)
         {
-            int root = Find(node);
-            if (!groups.TryGetValue(root, out List<int>? members))
+            if (!_parent.TryGetValue(node, out int parent))
             {
-                members = [];
-                groups[root] = members;
+                _parent[node] = node;
+                return node;
             }
 
-            members.Add(node);
-        }
-
-        List<int[]> result = [];
-        foreach (List<int> members in groups.Values)
-        {
-            if (members.Count < 2)
+            if (parent != node)
             {
-                continue;
+                parent = Find(parent);
+                _parent[node] = parent;
             }
 
-            int[] ordered = [.. members];
-            Array.Sort(ordered);
-            result.Add(ordered);
+            return parent;
         }
 
-        return result;
+        public void Union(int first, int second)
+        {
+            int rootFirst = Find(first);
+            int rootSecond = Find(second);
+            if (rootFirst != rootSecond)
+            {
+                _parent[rootFirst] = rootSecond;
+            }
+        }
+
+        /// <summary>Groups the nodes touched by the union calls in insertion order.</summary>
+        public List<int[]> Groups()
+        {
+            Dictionary<int, List<int>> groups = [];
+            foreach (int node in _parent.Keys.ToArray())
+            {
+                int root = Find(node);
+                if (!groups.TryGetValue(root, out List<int>? members))
+                {
+                    members = [];
+                    groups[root] = members;
+                }
+
+                members.Add(node);
+            }
+
+            return Ordered(groups);
+        }
+
+        /// <summary>Groups every node in index order, which makes the prepass output stable.</summary>
+        public List<int[]> Groups(int count)
+        {
+            Dictionary<int, List<int>> groups = [];
+            for (int node = 0; node < count; node++)
+            {
+                int root = Find(node);
+                if (!groups.TryGetValue(root, out List<int>? members))
+                {
+                    members = [];
+                    groups[root] = members;
+                }
+
+                members.Add(node);
+            }
+
+            return Ordered(groups);
+        }
+
+        private static List<int[]> Ordered(Dictionary<int, List<int>> groups)
+        {
+            List<int[]> result = [];
+            foreach (List<int> members in groups.Values)
+            {
+                if (members.Count < 2)
+                {
+                    continue;
+                }
+
+                int[] ordered = [.. members];
+                Array.Sort(ordered);
+                result.Add(ordered);
+            }
+
+            return result;
+        }
     }
 
     private static List<OnlineCharacter> ApplyMergeGroups(

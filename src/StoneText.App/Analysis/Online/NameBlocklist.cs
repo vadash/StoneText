@@ -4,7 +4,9 @@ namespace StoneText.App.Analysis.Online;
 /// The shared roster-name guard: pronouns, honorifics, and generics name no person, and a
 /// role label is a weak canonical name. A variation equal to a blocked term, compared after
 /// trim and case folding, never reaches the merge prompt, because a shared pronoun would
-/// otherwise merge every speaker who uses it.
+/// otherwise merge every speaker who uses it. Court and rank titles stop token linking too:
+/// "Majesty" or "Princess" shared by two entries says they hold the same rank, not that they
+/// are the same person.
 /// </summary>
 internal static class NameBlocklist
 {
@@ -31,6 +33,13 @@ internal static class NameBlocklist
         "narrator", "protagonist", "system",
     };
 
+    private static readonly HashSet<string> TitleStops = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "majesty", "highness", "princess", "prince", "king", "queen", "emperor", "empress",
+        "duke", "duchess", "baron", "baroness", "count", "countess", "marquess", "lord",
+        "lady", "sergeant", "corporal", "brigadier", "general", "admiral", "doctor",
+    };
+
     private static readonly HashSet<string> RoleLabels = new(StringComparer.OrdinalIgnoreCase)
     {
         "protagonist", "narrator", "system", "guard", "captain", "soldier", "warrior",
@@ -41,6 +50,8 @@ internal static class NameBlocklist
     public static bool IsBlocked(string variation) => Blocked.Contains(variation.Trim());
 
     public static bool IsRoleLabel(string canonicalName) => RoleLabels.Contains(canonicalName.Trim());
+
+    public static bool IsTitleStop(string token) => TitleStops.Contains(token.Trim());
 
     public static IReadOnlyList<string> Strip(IReadOnlyList<string> variations)
     {
