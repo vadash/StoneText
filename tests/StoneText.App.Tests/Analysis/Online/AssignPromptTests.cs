@@ -114,6 +114,37 @@ public sealed class AssignPromptTests
         }
     }
 
+    [Fact]
+    public void Continuation_rule_keeps_adjacent_sentences_with_the_current_speaker()
+    {
+        Assert.Contains("Adjacent sentences in one scene keep the same speaker", AssignPrompt.AssignRules, StringComparison.Ordinal);
+        Assert.Contains("Continuity wins ties", AssignPrompt.AssignRules, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Continuation_tie_example_stays_with_the_current_speaker()
+    {
+        OnlinePromptExample example = AssignPrompt.GetAssignExamples()
+            .Single(example => example.Label == "(EN/AuthorityDirective)");
+
+        Assert.Contains("What do you need to make a working prototype?", example.Input, StringComparison.Ordinal);
+        Assert.Contains("\"h2\": \"D\"", example.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Mixed_paragraph_rule_bases_quoteless_sentences_on_dialogue_adjacency()
+    {
+        Assert.Contains("dialogue adjacency", AssignPrompt.AssignRules, StringComparison.Ordinal);
+        Assert.Contains("continue the speaker's turn", AssignPrompt.AssignRules, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Mention_of_a_character_in_narration_is_never_assignment()
+    {
+        Assert.Contains("merely mentioned", AssignPrompt.AssignRules, StringComparison.Ordinal);
+        Assert.Contains("never the speaker", AssignPrompt.AssignRules, StringComparison.Ordinal);
+    }
+
     private static void AssertHashedFormat(string prompt)
     {
         Assert.DoesNotMatch(@"\[\-?\d+\]", prompt);
@@ -314,15 +345,17 @@ Your job is to read the numbered sentences and assign a speaker code from the ro
 [Numbered Paragraphs]:
 [q5] "Explain." She folded her arms.
 [7z] "I will not suffer an illiterate educator in my house."
+[h2] "What do you need to make a working prototype?"
 [b1] I swallowed. "I can read, my Domina."
 [4n] The fire cracked in the hearth.
 </input>
 <ideal_output>
 {
-  "reasoning": "q5: directive + 'She'=Domina.",
+  "reasoning": "q5: directive + 'She'=Domina. h2: Domina continues her turn.",
   "assignments": {
     "q5": "D",
     "7z": "D",
+    "h2": "D",
     "b1": "P"
   }
 }
@@ -349,11 +382,12 @@ Your job is to read the numbered sentences and assign a speaker code from the ro
 
 [FINAL INSTRUCTION]:
 1. Assign a speaker code from <speaker_codes> to every sentence that has dialogue, thought, or a system message.
-2. SKIP pure narration. When a paragraph mixes a quote with narration, assign the quote's speaker.
+2. SKIP pure narration. In a mixed paragraph, the quote and the quoteless sentences in its turn take the quote's speaker; a name merely mentioned in narration is not a speaker.
 3. A name inside quotes is usually the listener. Check the tag or directive before flipping.
 4. ONLY use the codes in <speaker_codes>. NEVER use names.
 5. Use the exact bracketed keys from <numbered_paragraphs>. Never assign keys from <previous_context_do_not_assign>.
 6. Do not default to the Protagonist. Text evidence decides.
+7. Adjacent sentences keep the current speaker unless a tag, beat, address, or handoff names another. Continuity wins ties.
 Output the raw JSON now.
 
 <language_rules>
@@ -366,7 +400,7 @@ OUTPUT LANGUAGE PROTOCOL:
 
 <task_rules>
 1. SKIP NON-DIALOGUE:
-   If a paragraph has no dialogue, thought, or system message, do not assign it. A narration-only line stays unassigned. Never invent a speaker for pure narration.
+   If a paragraph has no dialogue, thought, or system message, do not assign it. A narration-only line stays unassigned, even when it names a character. Never invent a speaker for pure narration.
 
 2. SYSTEM MESSAGES = SYSTEM:
    If the text is a game message in brackets like [Level Up!], assign it to the System code.
@@ -398,14 +432,20 @@ OUTPUT LANGUAGE PROTOCOL:
    Example: "John, run!" -> John is NOT speaking. The other person in the scene is speaking.
    Check for a tag or a directive before you flip: never hand an addressed character's own line to the listener.
 
-9. MIXED PARAGRAPHS (DIALOGUE + NARRATION):
-   A paragraph that contains ANY dialogue with a clear speaker belongs to that speaker, even if most of the paragraph is narration after the quote.
-   The narration tail does NOT change the speaker.
+9. TURN CONTINUATION (DEFAULT):
+   Adjacent sentences in one scene keep the same speaker unless a tag, beat, address, or handoff signal names another speaker.
+   A short question, answer, or reply that follows a quote with no new speaker named stays with the current speaker. Continuity wins ties.
+   Example: "Explain." "What do you need first?" -> both belong to the same speaker until another character is tagged or answers.
 
-10. READ-ONLY CONTEXT:
+10. MIXED PARAGRAPHS (DIALOGUE + NARRATION):
+   A paragraph that contains ANY quoted dialogue with a clear speaker belongs to that speaker, even if most of the paragraph is narration after the quote.
+   Quoteless sentences inside that paragraph stay assignable because they continue the speaker's turn (dialogue adjacency), not because a name appears in them.
+   The narration tail does not start a new turn and does NOT change the speaker. A character merely mentioned in narration is never the speaker; a mention counts only when a tag or beat ties a quote to that character.
+
+11. READ-ONLY CONTEXT:
    Lines inside <previous_context_do_not_assign> are context only. Their keys are never assignment keys.
 
-11. PROTAGONIST BIAS (WARNING):
+12. PROTAGONIST BIAS (WARNING):
    Do not default to the Protagonist. Assign the Protagonist only when the text names them ("I", "me", "my") or a tag does.
    When unsure, keep the evidence from the tag or the directive. Never swap a tagged female or authority speaker for the male Protagonist.
 

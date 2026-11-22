@@ -437,6 +437,29 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.NotEmpty(alice.Spans);
     }
 
+    [Fact]
+    public async Task Numbered_canonical_splits_collapse_to_one_roster_identity()
+    {
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Domina_1","variations":["Domina_1","Domina"],"gender":"female"},{"canonicalName":"Domina_2","variations":["Domina_2","Domina"],"gender":"female"}]}""",
+            """{"merges":[]}""");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", "\"Explain.\" Domina folded her arms. \"What do you need first?\"")],
+            Options(wire.AppDirectory),
+            null,
+            CancellationToken.None);
+
+        CharacterReview domina = Assert.Single(result.Characters);
+        Assert.Equal("Domina", domina.DisplayName);
+        string speakerCodes = SpeakerCodeSection(Assert.Single(wire.AssignPrompts));
+        Assert.Contains(" = Domina [female]", speakerCodes, StringComparison.Ordinal);
+        Assert.DoesNotContain("Domina_1", speakerCodes, StringComparison.Ordinal);
+        Assert.DoesNotContain("Domina_2", speakerCodes, StringComparison.Ordinal);
+        Assert.Single(speakerCodes.Split('\n'));
+    }
+
     private static LogEvent Event(LogCapture logs, LogEventLevel level, string onlineEvent) =>
         Assert.Single(
             logs.AtLevel(level),

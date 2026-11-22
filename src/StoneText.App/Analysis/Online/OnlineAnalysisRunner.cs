@@ -279,28 +279,74 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         var indexByName = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (OnlineCharacter character in roster)
         {
-            if (!indexByName.TryGetValue(character.CanonicalName, out int index))
+            string identity = RosterIdentity(character.CanonicalName);
+            if (!indexByName.TryGetValue(identity, out int index))
             {
-                indexByName[character.CanonicalName] = merged.Count;
-                merged.Add(character);
+                var variations = new List<string>(character.Variations.Count);
+                foreach (string variation in character.Variations)
+                {
+                    AdoptVariation(variations, variation, identity);
+                }
+
+                indexByName[identity] = merged.Count;
+                merged.Add(character with { CanonicalName = identity, Variations = variations });
                 continue;
             }
 
             OnlineCharacter keep = merged[index];
-            List<string> variations = [.. keep.Variations];
+            List<string> mergedVariations = [.. keep.Variations];
+            AdoptVariation(mergedVariations, character.CanonicalName, identity);
             foreach (string variation in character.Variations)
             {
-                if (!variations.Contains(variation, StringComparer.Ordinal))
-                {
-                    variations.Add(variation);
-                }
+                AdoptVariation(mergedVariations, variation, identity);
             }
 
             string gender = keep.Gender == "unknown" ? character.Gender : keep.Gender;
-            merged[index] = keep with { Variations = variations, Gender = gender };
+            merged[index] = keep with { Variations = mergedVariations, Gender = gender };
         }
 
         return merged;
+    }
+
+    /// <summary>
+    /// The roster identity of a canonical name: a trailing "_" plus digits marks a numbered
+    /// split of the same character, so "Domina_1" and "Domina_2" share the identity "Domina"
+    /// and must collapse to one roster entry and one speaker code.
+    /// </summary>
+    private static string RosterIdentity(string canonicalName)
+    {
+        int split = canonicalName.LastIndexOf('_');
+        if (split <= 0 || split == canonicalName.Length - 1)
+        {
+            return canonicalName;
+        }
+
+        for (int index = split + 1; index < canonicalName.Length; index++)
+        {
+            if (!char.IsAsciiDigit(canonicalName[index]))
+            {
+                return canonicalName;
+            }
+        }
+
+        return canonicalName[..split];
+    }
+
+    /// <summary>
+    /// Keeps a surface form only when it is not a numbered split of the identity itself, so the
+    /// collapsed roster never advertises "Domina_1" or "Domina_2" as a separate alias.
+    /// </summary>
+    private static void AdoptVariation(List<string> variations, string variation, string identity)
+    {
+        if (variation != identity && RosterIdentity(variation) == identity)
+        {
+            return;
+        }
+
+        if (!variations.Contains(variation, StringComparer.Ordinal))
+        {
+            variations.Add(variation);
+        }
     }
 
     /// <summary>
