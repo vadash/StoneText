@@ -46,7 +46,7 @@ public static partial class FrequencyCull
         return kept.Count > 0 ? kept : characters.ToList();
     }
 
-    private static int CountWholeWord(string haystack, string needle)
+    internal static int CountWholeWord(string haystack, string needle)
     {
         int count = 0;
         int start = 0;

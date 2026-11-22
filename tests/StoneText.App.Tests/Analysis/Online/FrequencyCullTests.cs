@@ -52,6 +52,22 @@ public sealed class FrequencyCullTests
 
 
     [Fact]
+    public void A_stripped_role_only_row_still_dies_at_the_threshold()
+    {
+        var characters = new OnlineCharacter[]
+        {
+            new("Sulla", NameBlocklist.Strip(["Sulla", "he", "him"]), "male"),
+            new("Guard1", NameBlocklist.Strip(["Guard1", "guard", "he"]), "unknown"),
+        };
+        string text = "guard guard guard he he he Sulla Sulla Sulla Guard1";
+
+        IReadOnlyList<OnlineCharacter> kept = FrequencyCull.Cull(characters, text);
+
+        Assert.Single(kept);
+        Assert.Equal("Sulla", kept[0].CanonicalName);
+    }
+
+    [Fact]
     public void Variations_sum_toward_the_threshold()
     {
         var characters = new OnlineCharacter[] { new("Catherine", ["Catherine", "Cat"], "female") };

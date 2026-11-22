@@ -19,17 +19,17 @@ public sealed class MergeVotingTests
 
         Assert.Equal(30, merged.Count);
         Assert.Equal(
-            ["Simon", "Diamante Collodi", "Velvet", "Ludwig Bert", "Fake Carlo", "Jym Coil"],
+            ["Simon Belias", "Diamante Collodi", "Elsa Nightingale", "Ludwig Bert", "Fake Carlo", "Fake Coil"],
             merged.Take(6).Select(character => character.CanonicalName).ToArray());
         Assert.Equal(
-            ["Simon", "Simon Belias", "Mr. Belias", "Your Majesty", "master", "Simon Magnos", "I", "he", "him", "his", "the Overlord", "prophet", "you"],
-            ByName(merged, "Simon").Variations.ToArray());
+            ["Simon Belias", "Simon", "Mr. Belias", "Your Majesty", "Simon Magnos", "the Overlord", "prophet"],
+            ByName(merged, "Simon Belias").Variations.ToArray());
         Assert.Equal(
             ["Diamante Collodi", "Diamante", "their host", "my diamond"],
             ByName(merged, "Diamante Collodi").Variations.ToArray());
         Assert.Equal(
-            ["Velvet", "Elsa", "Elsa Nightingale", "she", "her", "spider", "Assassin", "hers", "a viper", "Silk", "sisters", "the Rogue", "The Rogue"],
-            ByName(merged, "Velvet").Variations.ToArray());
+            ["Elsa Nightingale", "a viper", "Silk", "Velvet", "Elsa", "spider", "Assassin", "sisters", "the Rogue", "The Rogue"],
+            ByName(merged, "Elsa Nightingale").Variations.ToArray());
         Assert.Equal(
             ["Ludwig Bert", "Bert", "Mr. Bert", "puppet"],
             ByName(merged, "Ludwig Bert").Variations.ToArray());
@@ -37,10 +37,144 @@ public sealed class MergeVotingTests
             ["Fake Carlo", "Carlo of Muse", "the man", "the puppet", "the Carlo impostor", "the false Crafter", "one of the two Carlos", "the other duplicate", "Carlos", "the puppet Carlo", "fake Carlo", "puppet Crafter"],
             ByName(merged, "Fake Carlo").Variations.ToArray());
         Assert.Equal(
-            ["Jym Coil", "Jym", "Coil", "the man", "the inventor", "her husband", "his husband", "Mr. Coil", "sir", "Fake Coil", "the Coil impostor", "the fake Coil"],
-            ByName(merged, "Jym Coil").Variations.ToArray());
+            ["Fake Coil", "Jym Coil", "the Coil impostor", "the fake Coil", "Jym", "Coil", "the man", "the inventor", "her husband", "his husband", "Mr. Coil"],
+            ByName(merged, "Fake Coil").Variations.ToArray());
         Assert.Equal("female", ByName(merged, "System").Gender);
-        Assert.Equal(["System"], ByName(merged, "System").Variations.ToArray());
+        Assert.Empty(ByName(merged, "System").Variations);
+    }
+
+    [Fact]
+    public async Task Banned_pronoun_variations_never_reach_the_merge_prompt_or_the_merged_roster()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sulla", ["Sulla", "he", " him ", "the general"], "male"),
+            new("Erf", ["Erf", "she", "her"], "female"),
+        ];
+        List<string> prompts = [];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
+        {
+            prompts.Add(string.Join("\n", prompt.Select(message => message.Content)));
+            return Task.FromResult<string?>( """{"merges":[]}""");
+        }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Equal(2, merged.Count);
+        Assert.All(prompts, prompt => Assert.DoesNotContain("\"he\"", prompt, StringComparison.OrdinalIgnoreCase));
+        Assert.All(prompts, prompt => Assert.DoesNotContain("\"him\"", prompt, StringComparison.OrdinalIgnoreCase));
+        Assert.All(prompts, prompt => Assert.DoesNotContain("\"she\"", prompt, StringComparison.OrdinalIgnoreCase));
+        Assert.All(prompts, prompt => Assert.DoesNotContain("\"her\"", prompt, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(["Sulla", "the general"], merged[0].Variations.ToArray());
+        Assert.Equal(["Erf"], merged[1].Variations.ToArray());
+    }
+
+    [Fact]
+    public async Task Shared_pronoun_no_longer_merges_two_characters()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sulla", ["Sulla", "he"], "male"),
+            new("Erf", ["Erf", "he"], "male"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
+        {
+            bool sharedPronoun = prompt.Any(message =>
+                message.Content.Contains("variations: [\"he\"", StringComparison.Ordinal)
+                || message.Content.Contains("\"Sulla\",\"he\"", StringComparison.Ordinal)
+                || message.Content.Contains("\"Erf\",\"he\"", StringComparison.Ordinal));
+            return Task.FromResult<string?>(sharedPronoun ? """{"merges":[[0,1]]}""" : """{"merges":[]}""");
+        }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Equal(2, merged.Count);
+        Assert.Equal(["Sulla"], merged[0].Variations.ToArray());
+        Assert.Equal(["Erf"], merged[1].Variations.ToArray());
+    }
+
+    [Fact]
+    public async Task Canonical_election_prefers_the_fuller_proper_name_over_the_keep_vote()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
+            new("Alex", ["Alex"], "male"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[[1,0]]}"""), parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Single(merged);
+        Assert.Equal("Alexander Gray", merged[0].CanonicalName);
+    }
+
+    [Fact]
+    public async Task Role_label_canonical_is_demoted_below_a_proper_name()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Protagonist", ["Protagonist", "Erf"], "male"),
+            new("Erf", ["Erf"], "male"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[[0,1]]}"""), parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Single(merged);
+        Assert.Equal("Erf", merged[0].CanonicalName);
+    }
+
+    [Fact]
+    public async Task Canonical_score_counts_chapter_frequency()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Bo", ["Bo"], "male"),
+            new("Bartholomew", ["Bartholomew"], "male"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[[1,0]]}"""), parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None,
+            chapterText: "Bo nodded. Bo spoke. Bo left. Bo smiled.");
+
+        Assert.Single(merged);
+        Assert.Equal("Bo", merged[0].CanonicalName);
+    }
+
+    [Fact]
+    public async Task Canonical_score_ties_go_to_the_longest_name()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Ann", ["Ann"], "female"),
+            new("Anne", ["Anne"], "female"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[[0,1]]}"""), parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Single(merged);
+        Assert.Equal("Anne", merged[0].CanonicalName);
+    }
+
+    [Fact]
+    public async Task Canonical_score_ties_stay_with_the_first_seen_name()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[[1,0]]}"""), parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Single(merged);
+        Assert.Equal("Ann", merged[0].CanonicalName);
     }
 
     [Fact]
@@ -65,7 +199,7 @@ public sealed class MergeVotingTests
     }
 
     [Fact]
-    public async Task Keep_election_prefers_the_most_voted_keep_index()
+    public async Task Canonical_election_ignores_the_voted_keep_index()
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
@@ -119,9 +253,9 @@ public sealed class MergeVotingTests
             (_, _) => Task.FromResult<string?>( """{"merges":[[0,1]]}"""), parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
 
         Assert.Equal(2, merged.Count);
-        Assert.Equal("System", merged[0].CanonicalName);
+        Assert.Equal("Interface", merged[0].CanonicalName);
         Assert.Equal("female", merged[0].Gender);
-        Assert.Equal(["System", "Interface"], merged[0].Variations.ToArray());
+        Assert.Equal(["Interface"], merged[0].Variations.ToArray());
         Assert.Equal("unknown", merged[1].Gender);
     }
 

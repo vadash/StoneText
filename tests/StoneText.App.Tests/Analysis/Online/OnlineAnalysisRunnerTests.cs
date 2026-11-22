@@ -485,6 +485,25 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.Equal(2, speakerCodes.Split('\n').Length);
     }
 
+    [Fact]
+    public async Task Extract_stage_drops_pronoun_variations_before_the_review_roster()
+    {
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice","she","Al"],"gender":"female"}]}""",
+            """{"merges":[]}""");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice.")],
+            Options(wire.AppDirectory),
+            null,
+            CancellationToken.None);
+
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal("Alice", alice.DisplayName);
+        Assert.Equal(["Al"], alice.Aliases);
+    }
+
     private static LogEvent Event(LogCapture logs, LogEventLevel level, string onlineEvent) =>
         Assert.Single(
             logs.AtLevel(level),

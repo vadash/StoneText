@@ -8,6 +8,8 @@ namespace StoneText.App.Analysis.Online;
 /// A null or thrown transport answer is a failed vote that a fresh temperature
 /// replaces under the shared fan-out cap; fewer than quorum survivors keep the input.
 /// An entry-fixed temperature skips the spread: the transport carries the value.
+/// Blocked pronoun and honorific variations are stripped before the prompt, and the
+/// canonical name elected from each group is the most name-like, not the voted keep.
 /// </summary>
 public static class MergeVoting
 {
@@ -33,6 +35,10 @@ public static class MergeVoting
     /// Entry-fixed temperature: every attempt carries it and no spread is drawn.
     /// </param>
     /// <param name="onVoteSettled">Per-vote progress: attempt number, success, and survivors so far.</param>
+    /// <param name="cancellationToken">Stops the vote fan-out.</param>
+    /// <param name="chapterText">
+    /// The source text used to score canonical names by mention frequency; null scores zero.
+    /// </param>
     /// <returns>The merged characters, or the input characters when quorum cannot form.</returns>
     public static async Task<IReadOnlyList<OnlineCharacter>> MergeAsync(
         IReadOnlyList<OnlineCharacter> characters,
@@ -40,14 +46,23 @@ public static class MergeVoting
         int parallel,
         double? fixedTemperature,
         Action<int, bool, int>? onVoteSettled,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? chapterText = null)
     {
-        if (characters.Count <= 1)
+        var stripped = new List<OnlineCharacter>(characters.Count);
+        foreach (OnlineCharacter character in characters)
         {
-            return characters;
+            IReadOnlyList<string> variations = NameBlocklist.Strip(character.Variations);
+            stripped.Add(variations.Count == character.Variations.Count
+                ? character
+                : character with { Variations = variations });
+        }
+        if (stripped.Count <= 1)
+        {
+            return stripped;
         }
 
-        IReadOnlyList<OnlinePromptMessage> prompt = MergePrompt.BuildMergePrompt(characters);
+        IReadOnlyList<OnlinePromptMessage> prompt = MergePrompt.BuildMergePrompt(stripped);
         int budget = Math.Min(60, (VoteCount + SafetyMargin) * (1 + MaxReplacementRounds));
         int cap = Math.Max(1, parallel);
         List<double> temps = fixedTemperature.HasValue
@@ -56,10 +71,10 @@ public static class MergeVoting
         List<List<int[]>> votes = await CollectVotesAsync(prompt, transport, temps, cap, onVoteSettled, cancellationToken).ConfigureAwait(false);
         if (votes.Count < RequiredVotes)
         {
-            return characters;
+            return stripped;
         }
 
-        return ApplyMergeGroups(characters, BuildMergeConsensus(votes));
+        return ApplyMergeGroups(stripped, BuildMergeConsensus(votes), chapterText);
     }
 
 
@@ -212,7 +227,6 @@ public static class MergeVoting
     private static List<int[]> BuildMergeConsensus(List<List<int[]>> votes)
     {
         Dictionary<string, int> pairCounts = new(StringComparer.Ordinal);
-        Dictionary<string, List<int>> keepVotes = new(StringComparer.Ordinal);
 
         foreach (List<int[]> vote in votes)
         {
@@ -223,7 +237,6 @@ public static class MergeVoting
                     continue;
                 }
 
-                int keep = group[0];
                 int[] sorted = [.. group];
                 Array.Sort(sorted);
 
@@ -233,13 +246,6 @@ public static class MergeVoting
                     {
                         string key = sorted[i] + "," + sorted[j];
                         pairCounts[key] = pairCounts.TryGetValue(key, out int count) ? count + 1 : 1;
-                        if (!keepVotes.TryGetValue(key, out List<int>? keeps))
-                        {
-                            keeps = [];
-                            keepVotes[key] = keeps;
-                        }
-
-                        keeps.Add(keep);
                     }
                 }
             }
@@ -309,49 +315,22 @@ public static class MergeVoting
                 continue;
             }
 
-            Dictionary<int, int> keepCounts = [];
-            int[] sorted = [.. members];
-            Array.Sort(sorted);
-            for (int i = 0; i < sorted.Length; i++)
-            {
-                for (int j = i + 1; j < sorted.Length; j++)
-                {
-                    if (keepVotes.TryGetValue(sorted[i] + "," + sorted[j], out List<int>? keeps))
-                    {
-                        foreach (int keep in keeps)
-                        {
-                            if (members.Contains(keep))
-                            {
-                                keepCounts[keep] = keepCounts.TryGetValue(keep, out int count) ? count + 1 : 1;
-                            }
-                        }
-                    }
-                }
-            }
-
-            int keepIndex = members.Min();
-            int maxVotes = 0;
-            foreach ((int index, int count) in keepCounts)
-            {
-                if (count > maxVotes)
-                {
-                    maxVotes = count;
-                    keepIndex = index;
-                }
-            }
-
-            List<int> ordered = [keepIndex];
-            ordered.AddRange(members.Where(member => member != keepIndex));
-            result.Add(ordered.ToArray());
+            int[] ordered = [.. members];
+            Array.Sort(ordered);
+            result.Add(ordered);
         }
 
         return result;
     }
 
-    private static List<OnlineCharacter> ApplyMergeGroups(IReadOnlyList<OnlineCharacter> characters, List<int[]> mergeGroups)
+    private static List<OnlineCharacter> ApplyMergeGroups(
+        List<OnlineCharacter> characters,
+        List<int[]> mergeGroups,
+        string? chapterText)
     {
         HashSet<int> mergedIndices = [];
         List<OnlineCharacter> result = [];
+        string? haystack = chapterText?.ToLowerInvariant();
 
         foreach (int[] group in mergeGroups)
         {
@@ -360,7 +339,7 @@ public static class MergeVoting
                 continue;
             }
 
-            int keepIndex = group[0];
+            int keepIndex = ElectCanonical(characters, group, haystack);
             if (keepIndex < 0 || keepIndex >= characters.Count)
             {
                 continue;
@@ -369,7 +348,7 @@ public static class MergeVoting
             OnlineCharacter keep = characters[keepIndex];
             List<string> variations = [.. keep.Variations];
             string gender = keep.Gender;
-            foreach (int index in group.Skip(1))
+            foreach (int index in group.Where(index => index != keepIndex))
             {
                 if (index < 0 || index >= characters.Count)
                 {
@@ -407,5 +386,53 @@ public static class MergeVoting
         }
 
         return result;
+    }
+
+    private static int ElectCanonical(
+        List<OnlineCharacter> characters,
+        int[] group,
+        string? haystack)
+    {
+        int keep = -1;
+        int keepScore = 0;
+        int keepLength = 0;
+        foreach (int index in group)
+        {
+            if (index < 0 || index >= characters.Count)
+            {
+                continue;
+            }
+
+            string canonical = characters[index].CanonicalName;
+            int score = CanonicalScore(canonical, haystack);
+            int length = canonical.Trim().Length;
+            bool wins = keep < 0
+                || score > keepScore
+                || (score == keepScore && length > keepLength)
+                || (score == keepScore && length == keepLength && index < keep);
+            if (!wins)
+            {
+                continue;
+            }
+
+            keep = index;
+            keepScore = score;
+            keepLength = length;
+        }
+
+        return keep;
+    }
+
+    private static int CanonicalScore(string canonicalName, string? haystack)
+    {
+        string canonical = canonicalName.Trim();
+        int properWords = canonical
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Count(word => char.IsUpper(word[0]));
+        int frequency = haystack is null || canonical.Length == 0
+            ? 0
+            : FrequencyCull.CountWholeWord(haystack, canonical.ToLowerInvariant());
+        int rolePenalty = NameBlocklist.IsRoleLabel(canonical) ? 2 : 0;
+        return properWords + frequency - rolePenalty;
     }
 }

@@ -159,6 +159,15 @@ public sealed class ExtractPromptTests
     }
 
     [Fact]
+    public void Extract_rules_limit_variations_to_proper_names_and_titles()
+    {
+        Assert.Contains(
+            "Proper names and titles only, never bare pronouns or standalone honorifics or generics.",
+            ExtractPrompt.ExtractRules,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Reasoning_policy_defaults_to_null_and_limits_notes_to_ambiguity()
     {
         IReadOnlyList<OnlinePromptMessage> messages = ExtractPrompt.BuildExtractPrompt("Hello");
@@ -378,6 +387,7 @@ OUTPUT LANGUAGE PROTOCOL:
 4. HOW TO FORMAT NAMES AND GENDER:
    - "canonicalName": The best, most complete name you can find (e.g., "Queen Elizabeth", "John Smith", "System", "Protagonist").
    - "variations": An array of ALL names used for this person (e.g., ["John Smith", "John", "Mr. Smith"]). MUST include the canonicalName itself!
+     Proper names and titles only, never bare pronouns or standalone honorifics or generics.
    - "gender": MUST be exactly one of these three English words: "male", "female", or "unknown".
      * If pronouns are he/him/his -> "male"
      * If pronouns are she/her/hers -> "female"

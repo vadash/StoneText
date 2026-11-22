@@ -71,7 +71,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         IReadOnlyList<OnlineCharacter> culled = extractBlocks.Count > 1
             ? FrequencyCull.Cull(extracted, fullText)
             : extracted;
-        IReadOnlyList<OnlineCharacter> merged = await MergeAsync(wire, culled, options, progress, cancellationToken)
+        IReadOnlyList<OnlineCharacter> merged = await MergeAsync(wire, culled, fullText, options, progress, cancellationToken)
             .ConfigureAwait(false);
         Log.Information(
             "Online pipeline {OnlineEvent}: {Input} input characters, {Merged} after merge.",
@@ -205,7 +205,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                     gender = rawGender.GetString()!;
                 }
 
-                roster.Add(new OnlineCharacter(name.GetString()!, variations, gender));
+                roster.Add(new OnlineCharacter(name.GetString()!, NameBlocklist.Strip(variations), gender));
             }
 
             return roster;
@@ -224,6 +224,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
     private static async Task<IReadOnlyList<OnlineCharacter>> MergeAsync(
         OnlineWireClient wire,
         IReadOnlyList<OnlineCharacter> extracted,
+        string chapterText,
         OnlineAnalysisOptions options,
         IProgress<WorkerProtocol.AnalysisProgress>? progress,
         CancellationToken cancellationToken)
@@ -257,7 +258,8 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                     "merge vote " + Math.Min(survivors, 5) + "/5"
                         + (ok ? "" : " (vote " + attempt + " failed, replacing)")));
             },
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken,
+            chapterText).ConfigureAwait(false);
         return merged;
 
         Task<string?> RunnerTransport(IReadOnlyList<OnlinePromptMessage> prompt, double temp)

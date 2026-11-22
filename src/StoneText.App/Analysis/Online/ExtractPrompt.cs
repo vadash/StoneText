@@ -44,6 +44,7 @@ Output a JSON object containing a "characters" array.
 4. HOW TO FORMAT NAMES AND GENDER:
    - "canonicalName": The best, most complete name you can find (e.g., "Queen Elizabeth", "John Smith", "System", "Protagonist").
    - "variations": An array of ALL names used for this person (e.g., ["John Smith", "John", "Mr. Smith"]). MUST include the canonicalName itself!
+     Proper names and titles only, never bare pronouns or standalone honorifics or generics.
    - "gender": MUST be exactly one of these three English words: "male", "female", or "unknown".
      * If pronouns are he/him/his -> "male"
      * If pronouns are she/her/hers -> "female"
