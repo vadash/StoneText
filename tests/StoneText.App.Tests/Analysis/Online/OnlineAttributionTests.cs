@@ -85,6 +85,30 @@ public sealed class OnlineAttributionTests
     }
 
     [Fact]
+    public void Narrator_code_becomes_an_unknown_span()
+    {
+        var spans = Enumerable.Range(0, 2)
+            .Select(index => new SourceSpan(0, "Text/ch01.xhtml", index * 10, index * 10 + 5))
+            .ToArray();
+        IReadOnlyList<SplitSentence> sentences = spans
+            .Select((span, index) => new SplitSentence($"Sentence {index}.", span))
+            .ToArray();
+        IReadOnlyList<OnlineCharacter> roster = [new("Alice", ["Alice"], "female")];
+
+        AnalysisResult result = OnlineAttribution.Build(
+            sentences,
+            roster,
+            new Dictionary<int, string>
+            {
+                [0] = OnlineAttribution.NameToCode(roster)["Alice"],
+                [1] = "N",
+            });
+
+        Assert.Equal("Alice", Assert.Single(result.Characters).DisplayName);
+        Assert.Equal([spans[1]], result.UnknownSpans);
+    }
+
+    [Fact]
     public void Samples_cap_at_three_and_aliases_keep_roster_order()
     {
         var spans = Enumerable.Range(0, 5)
@@ -186,20 +210,22 @@ public sealed class OnlineAttributionTests
         Assert.Equal(first.Select(entry => entry.Value), second.Select(entry => entry.Value));
         Assert.All(first.Values, code => Assert.Matches("^[0-9A-Z]$", code));
         Assert.Equal(2, first.Values.Distinct(StringComparer.Ordinal).Count());
+        Assert.DoesNotContain("N", first.Values);
         Assert.DoesNotContain(first.Values, code => code is "S001" or "S002");
     }
 
     [Fact]
-    public void NameToCode_widens_to_two_uppercase_base36_characters_above_thirty_six_characters()
+    public void NameToCode_widens_to_two_characters_from_thirty_six_and_never_mints_narrator()
     {
-        IReadOnlyList<OnlineCharacter> roster = Enumerable.Range(0, 37)
+        IReadOnlyList<OnlineCharacter> roster = Enumerable.Range(0, 36)
             .Select(index => new OnlineCharacter("Character " + index, ["Character " + index], "unknown"))
             .ToArray();
 
         IReadOnlyDictionary<string, string> nameToCode = OnlineAttribution.NameToCode(roster);
 
-        Assert.Equal(37, nameToCode.Count);
+        Assert.Equal(36, nameToCode.Count);
         Assert.All(nameToCode.Values, code => Assert.Matches("^[0-9A-Z]{2}$", code));
-        Assert.Equal(37, nameToCode.Values.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(36, nameToCode.Values.Distinct(StringComparer.Ordinal).Count());
+        Assert.DoesNotContain("N", nameToCode.Values);
     }
 }

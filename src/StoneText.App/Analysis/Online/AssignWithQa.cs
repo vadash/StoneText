@@ -6,12 +6,13 @@ namespace StoneText.App.Analysis.Online;
 /// The edgetts assign stage as a pure offline block: a scripted draft maps hashed paragraph keys
 /// to speaker codes, an optional QA pass corrects the draft, and only roster codes that resolve
 /// are returned by absolute sentence index. Sentences a caller marks unassignable, such as those
-/// from a paragraph with no quoted dialogue, receive no key, so the answer cannot name them and
-/// they stay unattributed. A failed draft or an unparsable answer resolves no codes; a failed QA
-/// keeps the draft. A stage call is usable only when at least 90% of its
-/// returned assignments name a sent key and a roster code; below that the call fails into the
-/// retry. Residue above the gate drops, and the attribution module turns missing indices into
-/// the narrator fallback.
+/// from a paragraph with no quoted dialogue, render as bare narration context lines with no key,
+/// so the answer cannot name them and they stay unattributed. An answer may map a key to the
+/// reserved narrator code as a deliberate abstention. A failed draft or an unparsable answer
+/// resolves no codes; a failed QA keeps the draft. A stage call is usable only when at least 90% of its
+/// returned assignments name a sent key and a roster code or the narrator code; below that the
+/// call fails into the retry. Residue above the gate drops, and the attribution module turns
+/// missing indices and narrator codes into the narrator fallback.
 /// </summary>
 public static class AssignWithQa
 {
@@ -32,7 +33,8 @@ public static class AssignWithQa
     /// <param name="retryCount">The retries after the initial attempt, per stage call.</param>
     /// <param name="blockIndex">The zero-based block in the run; seeds this block's sentence keys.</param>
     /// <param name="assignable">
-    /// One flag per block sentence; false sentences stay unkeyed. A null list keys every sentence.
+    /// One flag per block sentence; false sentences render as bare narration lines with no key.
+    /// A null list keys every sentence.
     /// </param>
     /// <returns>The resolved roster codes keyed by absolute sentence index; missing indices are absent.</returns>
     public static async Task<IReadOnlyDictionary<int, string>> AssignBlockAsync(
@@ -78,7 +80,16 @@ public static class AssignWithQa
             keyToIndex[sentenceKeys[keyed]] = sentenceStartIndex + keyedIndices[keyed];
         }
 
-        string numberedParagraphs = PromptTopology.FormatNumberedParagraphs(keyedSentences, sentenceKeys);
+        var numberedKeys = new List<string?>(blockSentences.Count);
+        int keyCursor = 0;
+        for (int relative = 0; relative < blockSentences.Count; relative++)
+        {
+            numberedKeys.Add(assignable is not null && !assignable[relative]
+                ? null
+                : sentenceKeys[keyCursor++]);
+        }
+
+        string numberedParagraphs = PromptTopology.FormatNumberedParagraphs(blockSentences, numberedKeys);
         IReadOnlyList<OnlinePromptMessage> draftPrompt =
             AssignPrompt.BuildAssignPrompt(characters, nameToCode, numberedParagraphs, overlapSentences);
         HashSet<string> rosterCodes = nameToCode.Values.ToHashSet(StringComparer.Ordinal);
@@ -192,7 +203,10 @@ public static class AssignWithQa
             }
 
             string code = entry.Value.GetString()!;
-            if (!keyToIndex.ContainsKey(entry.Name) || !rosterCodes.Contains(code))
+            // N is a deliberate abstention, not an invented code, so it counts toward the gate.
+            bool knownCode = rosterCodes.Contains(code)
+                || string.Equals(code, PromptTopology.NarratorCode, StringComparison.Ordinal);
+            if (!keyToIndex.ContainsKey(entry.Name) || !knownCode)
             {
                 continue;
             }

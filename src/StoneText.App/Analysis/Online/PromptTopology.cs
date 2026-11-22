@@ -9,6 +9,12 @@ namespace StoneText.App.Analysis.Online;
 /// </summary>
 public static class PromptTopology
 {
+    /// <summary>
+    /// The speaker code reserved for the narrator abstention. The roster code map never mints it
+    /// for a character, so an assignment to it always means the narrator fallback.
+    /// </summary>
+    public const string NarratorCode = "N";
+
     public const string SystemPreambleCn = """
 <system_config>
 系统：互动小说存档数据库 v5.0 -- 文本分析管道
@@ -101,16 +107,21 @@ OUTPUT LANGUAGE PROTOCOL:
         return messages;
     }
 
+    /// <summary>
+    /// Renders the numbered section in narrative order. A key renders an assignable line; a null
+    /// key renders a bare narration line, which carries no key and is never an assignment target.
+    /// </summary>
     public static string FormatNumberedParagraphs(
         IReadOnlyList<string> sentences,
-        IReadOnlyList<string> keys)
+        IReadOnlyList<string?> keys)
     {
         if (sentences.Count != keys.Count)
         {
             throw new ArgumentException("Each sentence needs exactly one key.", nameof(keys));
         }
 
-        return string.Join("\n", sentences.Select((sentence, index) => "[" + keys[index] + "] " + sentence));
+        return string.Join("\n", sentences.Select((sentence, index) =>
+            keys[index] is null ? "(narration) " + sentence : "[" + keys[index] + "] " + sentence));
     }
 
     /// <summary>
@@ -248,6 +259,10 @@ OUTPUT LANGUAGE PROTOCOL:
         lines.AddRange(nameToCode
             .Where(entry => entry.Key.Contains("UNNAMED", StringComparison.Ordinal))
             .Select(entry => "- " + entry.Value + " = " + entry.Key));
+        lines.Add(
+            "- " + NarratorCode
+            + " = Narrator (no roster voice fits, or the line is narration; when torn between two voices, "
+            + NarratorCode + ")");
         return string.Join("\n", lines);
     }
 

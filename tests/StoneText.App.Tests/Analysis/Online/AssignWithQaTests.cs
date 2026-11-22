@@ -385,7 +385,7 @@ public sealed class AssignWithQaTests
     }
 
     [Fact]
-    public async Task Unassignable_sentences_get_no_keys_and_never_resolve()
+    public async Task Unassignable_sentences_render_as_bare_narration_lines_and_never_resolve()
     {
         string[] sentences = ["\"Hello,\" said Alice.", "The wind moved through the trees.", "\"Hi,\" said Bob."];
         string? promptText = null;
@@ -410,8 +410,66 @@ public sealed class AssignWithQaTests
 
         Assert.Equal([0, 2], result.Keys.OrderBy(index => index).ToArray());
         Assert.All(result.Values, code => Assert.Equal("B", code));
-        Assert.DoesNotContain("The wind moved through the trees.", promptText!);
         Assert.Equal(2, keyCount);
+        string[] lines = NumberedSection(promptText!).Split('\n');
+        Assert.Equal(3, lines.Length);
+        Assert.Matches(@"^\[[0-9a-z]{2}\] ""Hello,"" said Alice\.$", lines[0]);
+        Assert.Equal("(narration) The wind moved through the trees.", lines[1]);
+        Assert.Matches(@"^\[[0-9a-z]{2}\] ""Hi,"" said Bob\.$", lines[2]);
+    }
+
+    [Fact]
+    public async Task Torn_model_output_maps_a_key_to_the_narrator_code()
+    {
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+            Characters,
+            NameToCode,
+            ["\"Hello,\" said Alice.", "\"Oh.\" She smiled at him.", "\"Hi,\" said Bob."],
+            0,
+            null,
+            (messages, stage) =>
+            {
+                string[] keys = NumberedKeys(messages);
+                return Task.FromResult<string?>(
+                    AssignmentsJson((keys[0], "A"), (keys[1], "N"), (keys[2], "B")));
+            },
+            false,
+            0);
+
+        Assert.Equal(
+            [(0, "A"), (1, "N"), (2, "B")],
+            result.OrderBy(entry => entry.Key).Select(entry => (entry.Key, entry.Value)).ToArray());
+    }
+
+    [Fact]
+    public async Task Narrator_abstention_counts_valid_at_the_ninety_percent_gate()
+    {
+        int calls = 0;
+
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+            Characters,
+            NameToCode,
+            TenSentences(),
+            0,
+            null,
+            (messages, stage) =>
+            {
+                calls++;
+                string[] keys = NumberedKeys(messages);
+                (string Key, string Code)[] entries = keys
+                    .Take(8)
+                    .Select(key => (key, "A"))
+                    .Append((keys[8], "N"))
+                    .Append(("hallucinated", "A"))
+                    .ToArray();
+                return Task.FromResult<string?>(AssignmentsJson(entries));
+            },
+            false,
+            1);
+
+        Assert.Equal(1, calls);
+        Assert.Equal(9, result.Count);
+        Assert.Equal("N", result[8]);
     }
 
     private static string[] TenSentences() =>
@@ -428,6 +486,14 @@ public sealed class AssignWithQaTests
         int end = user.IndexOf("\n</numbered_paragraphs>", StringComparison.Ordinal);
         string block = user[start..end];
         return NumberedLine.Matches(block).Select(match => match.Groups[1].Value).ToArray();
+    }
+
+    private static string NumberedSection(string user)
+    {
+        int start = user.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)
+            + "<numbered_paragraphs>\n".Length;
+        int end = user.IndexOf("\n</numbered_paragraphs>", StringComparison.Ordinal);
+        return user[start..end];
     }
 
     private static string[] OverlapKeys(IReadOnlyList<OnlinePromptMessage> messages)

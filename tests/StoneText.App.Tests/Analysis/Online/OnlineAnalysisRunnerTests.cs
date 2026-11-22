@@ -145,7 +145,7 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
-    public async Task Quoteless_paragraph_sentences_fall_back_to_the_narrator_without_a_key()
+    public async Task Quoteless_paragraph_sentences_render_as_bare_narration_context()
     {
         FakeWire wire = ScriptedWire();
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
@@ -162,7 +162,32 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.Equal("Alice", alice.DisplayName);
         SourceSpan unknown = Assert.Single(result.UnknownSpans);
         Assert.Equal(narration, text.Substring(unknown.CharStart, unknown.CharEnd - unknown.CharStart));
-        Assert.DoesNotContain(narration, Assert.Single(wire.AssignPrompts));
+        string prompt = Assert.Single(wire.AssignPrompts);
+        Assert.Contains("(narration) " + narration, prompt, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"\[[0-9a-z]{2}\] " + Regex.Escape(narration), prompt);
+    }
+
+    [Fact]
+    public async Task Narrator_abstention_lands_in_unknown_spans()
+    {
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"}]}""",
+            """{"merges":[]}""");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        string text = "\"Hello,\" said Alice. \"Goodbye,\" said Alice.";
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory, useQa: false),
+            null,
+            CancellationToken.None);
+
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Single(alice.Spans);
+        SourceSpan unknown = Assert.Single(result.UnknownSpans);
+        Assert.Equal(
+            "\"Goodbye,\" said Alice.",
+            text.Substring(unknown.CharStart, unknown.CharEnd - unknown.CharStart));
     }
 
     [Fact]
@@ -457,7 +482,7 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.Contains(" = Domina [female]", speakerCodes, StringComparison.Ordinal);
         Assert.DoesNotContain("Domina_1", speakerCodes, StringComparison.Ordinal);
         Assert.DoesNotContain("Domina_2", speakerCodes, StringComparison.Ordinal);
-        Assert.Single(speakerCodes.Split('\n'));
+        Assert.Equal(2, speakerCodes.Split('\n').Length);
     }
 
     private static LogEvent Event(LogCapture logs, LogEventLevel level, string onlineEvent) =>

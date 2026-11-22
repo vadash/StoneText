@@ -112,7 +112,8 @@ public sealed class ExtractPromptTests
         };
 
         Assert.Equal(
-            "- A1 = Simon Belias [male] (aliases: Simon)\n- B2 = Magda [female]\n- C3 = UNNAMED_Guard_1\n- C3 = UNNAMED_Guard_1",
+            "- A1 = Simon Belias [male] (aliases: Simon)\n- B2 = Magda [female]\n- C3 = UNNAMED_Guard_1\n- C3 = UNNAMED_Guard_1"
+            + "\n- N = Narrator (no roster voice fits, or the line is narration; when torn between two voices, N)",
             PromptTopology.FormatSpeakerCodeList(characters, nameToCode));
     }
 

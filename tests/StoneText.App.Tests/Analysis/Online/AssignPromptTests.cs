@@ -71,7 +71,7 @@ public sealed class AssignPromptTests
     {
         IReadOnlyList<OnlinePromptExample> examples = AssignPrompt.GetAssignExamples();
 
-        Assert.Equal(6, examples.Count);
+        Assert.Equal(7, examples.Count);
         Assert.Equal("(EN/Simple)", examples[0].Label);
         Assert.Contains("Where is everyone?", examples[0].Input);
         Assert.Contains("(EN/VocativeTrap)", examples[1].Label);
@@ -79,6 +79,7 @@ public sealed class AssignPromptTests
         Assert.Contains("(EN/AuthorityDirective)", examples[5].Label);
         Assert.Contains("Explain.", examples[5].Input);
         Assert.Contains("I will not suffer", examples[5].Input);
+        Assert.Contains("(EN/NarratorAbstain)", examples[6].Label);
         Assert.Contains("Professor Viridian", examples[4].Input);
         Assert.Contains("\"s6\": \"6\"", examples[4].Output);
     }
@@ -145,6 +146,31 @@ public sealed class AssignPromptTests
         Assert.Contains("never the speaker", AssignPrompt.AssignRules, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Speaker_list_carries_the_narrator_abstention_code()
+    {
+        IReadOnlyList<OnlinePromptMessage> messages = AssignPrompt.BuildAssignPrompt(
+            AssignCharacters, AssignCodes, AssignParagraphs);
+
+        Assert.Contains(
+            "- N = Narrator (no roster voice fits, or the line is narration; when torn between two voices, N)",
+            messages[1].Content,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Narrator_abstain_example_teaches_the_torn_pick()
+    {
+        OnlinePromptExample example = AssignPrompt.GetAssignExamples()
+            .Single(example => example.Label == "(EN/NarratorAbstain)");
+
+        Assert.Contains("She smiled at him.", example.Input, StringComparison.Ordinal);
+        Assert.Contains("(narration) The fire cracked in the hearth.", example.Input, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"(?m)^\[[0-9a-z]{2}\] \(narration\)", example.Input);
+        Assert.Contains("\"7m\": \"N\"", example.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"7m\": \"K\"", example.Output, StringComparison.Ordinal);
+    }
+
     private static void AssertHashedFormat(string prompt)
     {
         Assert.DoesNotMatch(@"\[\-?\d+\]", prompt);
@@ -201,10 +227,10 @@ public sealed class AssignPromptTests
 You are a dialogue matching bot.
 Your job is to read the numbered sentences and assign a speaker code from the roster to every sentence that contains dialogue, thought, or a system message.
 
-1. Read the speaker code list: one short code per character.
-2. Read the numbered paragraphs. Each line is "[key] sentence", where the key is a shuffled lowercase base36 key: two characters, or three in a very large block. Keys carry no order.
-3. Decide who is speaking in each paragraph.
-4. Output a JSON mapping each bracketed key to the correct speaker code.
+1. Read the speaker code list: one short code per character, plus N = Narrator.
+2. Read the numbered paragraphs. Each line is "[key] sentence", where the key is a shuffled lowercase base36 key: two characters, or three in a very large block. Keys carry no order. A line that starts with "(narration)" has no key: it is context for tracking the scene and is never assigned.
+3. Decide who is speaking in each keyed paragraph.
+4. Output a JSON mapping each bracketed key to the correct speaker code. Use N when no roster voice fits, or when you are torn between two voices.
 </role>
 
 <examples>
@@ -361,6 +387,32 @@ Your job is to read the numbered sentences and assign a speaker code from the ro
 }
 </ideal_output>
 </example_6>
+
+<example_7>
+<input>
+[Speaker Codes]:
+- K = Wrena [female]
+- R = Yeva [female]
+- P = Protagonist [male]
+- N = Narrator (no roster voice fits, or the line is narration; when torn between two voices, N)
+
+[Numbered Paragraphs]:
+[t5] Wrena lowered her cup. "The east road is closed."
+[g2] "Since when?" Yeva asked.
+[7m] "Oh." She smiled at him.
+(narration) The fire cracked in the hearth.
+</input>
+<ideal_output>
+{
+  "reasoning": "7m: two female voices, no tag.",
+  "assignments": {
+    "t5": "K",
+    "g2": "R",
+    "7m": "N"
+  }
+}
+</ideal_output>
+</example_7>
 </examples>
 """;
 
@@ -371,6 +423,7 @@ Your job is to read the numbered sentences and assign a speaker code from the ro
 - A3F1 = John [male]
 - B2C4 = Mary [female]
 - C9D2 = System [female]
+- N = Narrator (no roster voice fits, or the line is narration; when torn between two voices, N)
 </speaker_codes>
 
 
@@ -381,13 +434,15 @@ Your job is to read the numbered sentences and assign a speaker code from the ro
 </numbered_paragraphs>
 
 [FINAL INSTRUCTION]:
-1. Assign a speaker code from <speaker_codes> to every sentence that has dialogue, thought, or a system message.
-2. SKIP pure narration. In a mixed paragraph, the quote and the quoteless sentences in its turn take the quote's speaker; a name merely mentioned in narration is not a speaker.
-3. A name inside quotes is usually the listener. Check the tag or directive before flipping.
-4. ONLY use the codes in <speaker_codes>. NEVER use names.
-5. Use the exact bracketed keys from <numbered_paragraphs>. Never assign keys from <previous_context_do_not_assign>.
-6. Do not default to the Protagonist. Text evidence decides.
-7. Adjacent sentences keep the current speaker unless a tag, beat, address, or handoff names another. Continuity wins ties.
+1. Assign a speaker code from <speaker_codes> to every keyed sentence that has dialogue, thought, or a system message.
+2. Lines marked (narration) have no key: never assign them; they are tracking context only.
+3. SKIP pure narration. In a mixed paragraph, the quote and the quoteless sentences in its turn take the quote's speaker; a name merely mentioned in narration is not a speaker.
+4. A name inside quotes is usually the listener. Check the tag or directive before flipping.
+5. ONLY use the codes in <speaker_codes>. NEVER use names.
+6. Use the exact bracketed keys from <numbered_paragraphs>. Never assign keys from <previous_context_do_not_assign>.
+7. Do not default to the Protagonist. Text evidence decides.
+8. Adjacent sentences keep the current speaker unless a tag, beat, address, or handoff names another. Continuity wins ties.
+9. When no roster voice fits or you are torn between two voices, assign N. N is a deliberate narrator abstention.
 Output the raw JSON now.
 
 <language_rules>
@@ -400,7 +455,8 @@ OUTPUT LANGUAGE PROTOCOL:
 
 <task_rules>
 1. SKIP NON-DIALOGUE:
-   If a paragraph has no dialogue, thought, or system message, do not assign it. A narration-only line stays unassigned, even when it names a character. Never invent a speaker for pure narration.
+   A line marked "(narration)" has no key and is never assigned; it is context for tracking the scene.
+   A keyed line in a mixed paragraph follows rule 10. Never invent a speaker for pure narration, even when it names a character.
 
 2. SYSTEM MESSAGES = SYSTEM:
    If the text is a game message in brackets like [Level Up!], assign it to the System code.
@@ -435,6 +491,7 @@ OUTPUT LANGUAGE PROTOCOL:
 9. TURN CONTINUATION (DEFAULT):
    Adjacent sentences in one scene keep the same speaker unless a tag, beat, address, or handoff signal names another speaker.
    A short question, answer, or reply that follows a quote with no new speaker named stays with the current speaker. Continuity wins ties.
+   When the current speaker is not established and two roster voices remain equally possible, map the key to N.
    Example: "Explain." "What do you need first?" -> both belong to the same speaker until another character is tagged or answers.
 
 10. MIXED PARAGRAPHS (DIALOGUE + NARRATION):
@@ -448,6 +505,10 @@ OUTPUT LANGUAGE PROTOCOL:
 12. PROTAGONIST BIAS (WARNING):
    Do not default to the Protagonist. Assign the Protagonist only when the text names them ("I", "me", "my") or a tag does.
    When unsure, keep the evidence from the tag or the directive. Never swap a tagged female or authority speaker for the male Protagonist.
+
+13. NARRATOR ABSTENTION (N):
+   N = Narrator. Map a key to N when no roster voice fits, or when the line is narration. When you are torn between two voices, choose N.
+   A deliberate N is correct; forcing a named character without text evidence is wrong.
 
 Reasoning policy: set "reasoning" to null by default. Use one terse note, at most 5 words, only for an ambiguous sentence or a corrected assignment. Never enumerate narration or obvious assignments. This overrides any general instruction to write reasoning.
 </task_rules>
@@ -463,8 +524,8 @@ Reasoning policy: set "reasoning" to null by default. Use one terse note, at mos
 
 CRITICAL FORMAT RULES:
 - The keys in "assignments" MUST be the exact bracketed keys shown before each sentence in <numbered_paragraphs>, two or three lowercase base36 characters (e.g., "q3", "7v"). Never renumber, never use sentence positions.
-- The values MUST be the short Speaker Codes listed in <speaker_codes>, one uppercase base36 character or two when the roster is large (e.g., "A", "B", "F7"). NEVER use the character's full name.
-- Include only keys whose sentence has dialogue, thought, or a system message. Omit narration keys entirely.
+- The values MUST be the short Speaker Codes listed in <speaker_codes>, one uppercase base36 character or two when the roster is large (e.g., "A", "B", "F7"), or "N" for the narrator abstention. NEVER use the character's full name.
+- Include only keys whose sentence has dialogue, thought, or a system message. Omit narration keys entirely. Never assign a "(narration)" line.
 - Never include a key from <previous_context_do_not_assign>.
 </output_schema>
 
