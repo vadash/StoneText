@@ -3,8 +3,8 @@ using StoneText.App.Analysis;
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>
-/// The pure attribution module between the splitter and the review: it owns the zero-padded
-/// roster code map, the narrator fallback, sentence-to-span grouping, the Review-row projection,
+/// The pure attribution module between the splitter and the review: it owns the hashed roster
+/// code map, the narrator fallback, sentence-to-span grouping, the Review-row projection,
 /// unknown spans, and the roster gender tag as casting evidence. It never calls the wire and
 /// never round-trips through JSON, so a resolved code lands directly on the row it names.
 /// </summary>
@@ -14,15 +14,21 @@ internal static class OnlineAttribution
     internal const string Narrator = "narrator";
 
     /// <summary>
-    /// The roster's canonical-name-to-code map, one zero-padded code per roster entry in order.
+    /// The roster's canonical-name-to-code map. Codes are shuffled single uppercase base36
+    /// characters, widened to two characters when the roster exceeds 36. The seed comes from
+    /// the roster itself, so every block of a run sees the same code for the same character.
     /// This is the only code map; prompts and attribution both read it.
     /// </summary>
     internal static IReadOnlyDictionary<string, string> NameToCode(IReadOnlyList<OnlineCharacter> roster)
     {
-        var nameToCode = new Dictionary<string, string>(StringComparer.Ordinal);
+        string rosterSeed = string.Join("\u001f", roster.Select(character => character.CanonicalName));
+        int width = roster.Count > 36 ? 2 : 1;
+        IReadOnlyList<string> codes = PromptTopology.ShuffledCodes(
+            width, roster.Count, PromptTopology.StableHash(rosterSeed), uppercase: true);
+        var nameToCode = new Dictionary<string, string>(roster.Count, StringComparer.Ordinal);
         for (int index = 0; index < roster.Count; index++)
         {
-            nameToCode[roster[index].CanonicalName] = "S" + (index + 1).ToString("D3");
+            nameToCode[roster[index].CanonicalName] = codes[index];
         }
 
         return nameToCode;

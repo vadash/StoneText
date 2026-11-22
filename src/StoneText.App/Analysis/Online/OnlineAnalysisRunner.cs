@@ -340,7 +340,8 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 start,
                 overlap,
                 Transport,
-                options.UseQa).ConfigureAwait(false);
+                options.UseQa,
+                blockIndex: index).ConfigureAwait(false);
             perBlock[index] = assignments;
             if (assignments.Count == 0)
             {

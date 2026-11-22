@@ -101,18 +101,134 @@ OUTPUT LANGUAGE PROTOCOL:
         return messages;
     }
 
-    public static string FormatNumberedParagraphs(IReadOnlyList<string> sentences) =>
-        string.Join("\n", sentences.Select((sentence, index) => "[" + index + "] " + sentence));
+    public static string FormatNumberedParagraphs(
+        IReadOnlyList<string> sentences,
+        IReadOnlyList<string> keys)
+    {
+        if (sentences.Count != keys.Count)
+        {
+            throw new ArgumentException("Each sentence needs exactly one key.", nameof(keys));
+        }
 
-    public static IReadOnlyList<string> RenumberParagraphs(IReadOnlyList<string> lines) =>
-        lines.Select((line, index) => System.Text.RegularExpressions.Regex.Replace(
-            line,
-            "^\\[\\d+\\]",
-            "[" + index + "]")).ToList();
+        return string.Join("\n", sentences.Select((sentence, index) => "[" + keys[index] + "] " + sentence));
+    }
 
-    public static string ShiftAssignmentKey(string key, int offset) =>
-        (int.Parse(key, System.Globalization.CultureInfo.InvariantCulture) + offset).ToString(
-            System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>
+    /// Builds the per-block sentence keys: shuffled fixed-width lowercase base36, seeded by the
+    /// block index so keys never carry sentence order and repeat for the same block. The width
+    /// is 2 characters while the pool fits, else 3. Overlap keys are excluded so a read-only
+    /// context line can never share a key with an assignable sentence.
+    /// </summary>
+    internal static IReadOnlyList<string> BuildSentenceKeys(
+        int blockIndex,
+        int blockCount,
+        IReadOnlyList<string>? overlapSentences)
+    {
+        IReadOnlyList<string> overlapKeys = BuildOverlapKeys(overlapSentences);
+        int width = blockCount <= 1296 ? 2 : 3;
+        HashSet<string> readOnlyKeys = overlapKeys.ToHashSet(StringComparer.Ordinal);
+        if (width == 2 && blockCount + readOnlyKeys.Count > 1296)
+        {
+            width = 3;
+        }
+
+        List<string> keys = new(blockCount);
+        foreach (string key in ShuffledCodes(width, Power(36, width), SentenceSeed(blockIndex), uppercase: false))
+        {
+            if (keys.Count == blockCount)
+            {
+                break;
+            }
+
+            if (!readOnlyKeys.Contains(key))
+            {
+                keys.Add(key);
+            }
+        }
+
+        return keys;
+    }
+
+    /// <summary>
+    /// Builds the read-only overlap keys. They hash the sentence text, so they are stable across
+    /// blocks and expose no position. The assign parser never maps them to a sentence index.
+    /// </summary>
+    internal static IReadOnlyList<string> BuildOverlapKeys(IReadOnlyList<string>? overlapSentences) =>
+        overlapSentences is null
+            ? []
+            : overlapSentences.Select(
+                text => Encode((int)((uint)StableHash(text) % 1296u), 2, LowerBase36)).ToArray();
+
+    private const string LowerBase36 = "0123456789abcdefghijklmnopqrstuvwxyz";
+    private const string UpperBase36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    /// <summary>
+    /// Returns the first <paramref name="count"/> codes of a shuffled fixed-width base36 pool.
+    /// The seed fixes the order, so identical inputs always mint identical codes.
+    /// </summary>
+    internal static IReadOnlyList<string> ShuffledCodes(int width, int count, int seed, bool uppercase)
+    {
+        int poolSize = Power(36, width);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, poolSize);
+
+        string alphabet = uppercase ? UpperBase36 : LowerBase36;
+        List<string> pool = new(poolSize);
+        for (int value = 0; value < poolSize; value++)
+        {
+            pool.Add(Encode(value, width, alphabet));
+        }
+
+        Random random = new(seed);
+        for (int index = pool.Count - 1; index > 0; index--)
+        {
+            int swap = random.Next(index + 1);
+            (pool[index], pool[swap]) = (pool[swap], pool[index]);
+        }
+
+        return count == poolSize ? pool : pool.Take(count).ToArray();
+    }
+
+    /// <summary>
+    /// FNV-1a over UTF-16 code units. string.GetHashCode is randomized per process, so roster
+    /// and overlap seeds use this stable hash instead.
+    /// </summary>
+    internal static int StableHash(string value)
+    {
+        uint hash = 2166136261;
+        foreach (char character in value)
+        {
+            hash ^= character;
+            hash *= 16777619;
+        }
+
+        return unchecked((int)hash);
+    }
+
+    private static int SentenceSeed(int blockIndex) =>
+        unchecked((int)(0x5EED1234u ^ ((uint)blockIndex * 0x9E3779B9u)));
+
+    private static int Power(int value, int exponent)
+    {
+        int result = 1;
+        for (int index = 0; index < exponent; index++)
+        {
+            result *= value;
+        }
+
+        return result;
+    }
+
+    private static string Encode(int value, int width, string alphabet)
+    {
+        char[] characters = new char[width];
+        for (int index = width - 1; index >= 0; index--)
+        {
+            characters[index] = alphabet[value % 36];
+            value /= 36;
+        }
+
+        return new string(characters);
+    }
 
     public static string FormatSpeakerCodeList(
         IReadOnlyList<OnlineCharacter> characters,
@@ -142,8 +258,9 @@ OUTPUT LANGUAGE PROTOCOL:
             return string.Empty;
         }
 
+        IReadOnlyList<string> keys = BuildOverlapKeys(overlapSentences);
         IEnumerable<string> lines = overlapSentences.Select(
-            (text, index) => "[" + (index - overlapSentences.Count) + "] " + text);
+            (text, index) => "[" + keys[index] + "] " + text);
         return "<previous_context_do_not_assign>\n" + string.Join("\n", lines) + "\n</previous_context_do_not_assign>";
     }
 

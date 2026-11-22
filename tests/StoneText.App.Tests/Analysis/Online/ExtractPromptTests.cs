@@ -72,11 +72,24 @@ public sealed class ExtractPromptTests
     }
 
     [Fact]
-    public void Overlap_context_uses_negative_indices_and_stays_empty_when_absent()
+    public void Overlap_context_uses_hashed_read_only_keys_and_stays_empty_when_absent()
     {
-        Assert.Equal(
-            "<previous_context_do_not_assign>\n[-2] Prev one.\n[-1] Prev two.\n</previous_context_do_not_assign>",
-            PromptTopology.FormatOverlapContext(["Prev one.", "Prev two."]));
+        string context = PromptTopology.FormatOverlapContext(["Prev one.", "Prev two."]);
+
+        Assert.StartsWith("<previous_context_do_not_assign>\n", context);
+        Assert.EndsWith("\n</previous_context_do_not_assign>", context);
+        string[] lines = context
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Skip(1)
+            .SkipLast(1)
+            .ToArray();
+        Assert.Equal(2, lines.Length);
+        Assert.All(lines, line =>
+        {
+            string key = line[1..line.IndexOf(']')];
+            Assert.Matches("^[0-9a-z]{2}$", key);
+        });
+        Assert.DoesNotContain("[-", context, StringComparison.Ordinal);
         Assert.Equal(string.Empty, PromptTopology.FormatOverlapContext([]));
         Assert.Equal(string.Empty, PromptTopology.FormatOverlapContext(null));
     }
@@ -103,11 +116,34 @@ public sealed class ExtractPromptTests
     }
 
     [Fact]
-    public void Numbered_paragraphs_encode_zero_based_lines_and_renumber_from_zero()
+    public void Numbered_paragraphs_pair_each_sentence_with_its_supplied_key()
     {
-        Assert.Equal("[0] Hello.\n[1] Hi.", PromptTopology.FormatNumberedParagraphs(["Hello.", "Hi."]));
-        Assert.Equal(["[0] a", "[1] b", "plain"], PromptTopology.RenumberParagraphs(["[5] a", "[7] b", "plain"]));
-        Assert.Equal("13", PromptTopology.ShiftAssignmentKey("3", 10));
+        Assert.Equal(
+            "[a1] Hello.\n[z9] Hi.",
+            PromptTopology.FormatNumberedParagraphs(["Hello.", "Hi."], ["a1", "z9"]));
+    }
+
+    [Fact]
+    public void Sentence_keys_widen_to_three_lowercase_base36_characters_above_1296_sentences()
+    {
+        IReadOnlyList<string> keys = PromptTopology.BuildSentenceKeys(2, 1297, null);
+
+        Assert.Equal(1297, keys.Count);
+        Assert.All(keys, key => Assert.Matches("^[0-9a-z]{3}$", key));
+        Assert.Equal(1297, keys.Distinct(StringComparer.Ordinal).Count());
+    }
+
+    [Fact]
+    public void Sentence_keys_are_per_block_and_stay_clear_of_read_only_overlap_keys()
+    {
+        string[] overlap = ["Prev one.", "Prev two."];
+        IReadOnlyList<string> block0 = PromptTopology.BuildSentenceKeys(0, 20, overlap);
+        IReadOnlyList<string> block1 = PromptTopology.BuildSentenceKeys(1, 20, overlap);
+        IReadOnlyList<string> overlapKeys = PromptTopology.BuildOverlapKeys(overlap);
+
+        Assert.NotEqual(block0.ToArray(), block1.ToArray());
+        Assert.DoesNotContain(block0, key => overlapKeys.Contains(key, StringComparer.Ordinal));
+        Assert.DoesNotContain(block1, key => overlapKeys.Contains(key, StringComparer.Ordinal));
     }
 
     [Fact]

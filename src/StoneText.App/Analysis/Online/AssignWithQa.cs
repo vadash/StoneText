@@ -1,14 +1,15 @@
-using System.Globalization;
 using System.Text.Json;
 
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>
-/// The edgetts assign stage as a pure offline block: a scripted draft maps relative paragraph
-/// numbers to speaker codes, an optional QA pass corrects the draft, and only roster codes that
-/// resolve are returned by absolute sentence index. A failed draft or an unparsable answer
-/// resolves no codes; a failed QA keeps the draft. Missing indices and unknown codes never leave
-/// this module as speakers: the attribution module turns them into the narrator fallback.
+/// The edgetts assign stage as a pure offline block: a scripted draft maps hashed paragraph keys
+/// to speaker codes, an optional QA pass corrects the draft, and only roster codes that resolve
+/// are returned by absolute sentence index. A failed draft or an unparsable answer resolves no
+/// codes; a failed QA keeps the draft. A stage call is usable only when at least 90% of its
+/// returned assignments name a sent key and a roster code; below that the call fails into the
+/// retry. Residue above the gate drops, and the attribution module turns missing indices into
+/// the narrator fallback.
 /// </summary>
 public static class AssignWithQa
 {
@@ -27,6 +28,7 @@ public static class AssignWithQa
     /// </param>
     /// <param name="useQa">True to correct the draft with a QA pass; false to keep the draft.</param>
     /// <param name="retryCount">The retries after the initial attempt, per stage call.</param>
+    /// <param name="blockIndex">The zero-based block in the run; seeds this block's sentence keys.</param>
     /// <returns>The resolved roster codes keyed by absolute sentence index; missing indices are absent.</returns>
     public static async Task<IReadOnlyDictionary<int, string>> AssignBlockAsync(
         IReadOnlyList<OnlineCharacter> characters,
@@ -36,52 +38,65 @@ public static class AssignWithQa
         IReadOnlyList<string>? overlapSentences = null,
         Func<IReadOnlyList<OnlinePromptMessage>, string, Task<string?>>? transport = null,
         bool useQa = false,
-        int retryCount = 3)
+        int retryCount = 3,
+        int blockIndex = 0)
     {
-        string numberedParagraphs = PromptTopology.FormatNumberedParagraphs(blockSentences);
+        IReadOnlyList<string> sentenceKeys =
+            PromptTopology.BuildSentenceKeys(blockIndex, blockSentences.Count, overlapSentences);
+        var keyToIndex = new Dictionary<string, int>(blockSentences.Count, StringComparer.Ordinal);
+        for (int relative = 0; relative < blockSentences.Count; relative++)
+        {
+            keyToIndex[sentenceKeys[relative]] = sentenceStartIndex + relative;
+        }
+
+        string numberedParagraphs = PromptTopology.FormatNumberedParagraphs(blockSentences, sentenceKeys);
         IReadOnlyList<OnlinePromptMessage> draftPrompt =
             AssignPrompt.BuildAssignPrompt(characters, nameToCode, numberedParagraphs, overlapSentences);
         HashSet<string> rosterCodes = nameToCode.Values.ToHashSet(StringComparer.Ordinal);
-        Dictionary<int, string>? draft =
-            await TryCallAsync(draftPrompt, "assign", transport, rosterCodes, retryCount).ConfigureAwait(false);
+        Dictionary<string, string>? draft = await TryCallAsync(
+            draftPrompt,
+            "assign",
+            transport,
+            keyToIndex,
+            rosterCodes,
+            retryCount).ConfigureAwait(false);
         if (draft is null)
         {
             return new Dictionary<int, string>();
         }
 
-        Dictionary<int, string> chosen = draft;
+        Dictionary<string, string> chosen = draft;
         if (useQa)
         {
-            Dictionary<string, string> draftJson = draft.ToDictionary(
-                entry => entry.Key.ToString(CultureInfo.InvariantCulture),
-                entry => entry.Value,
-                StringComparer.Ordinal);
             IReadOnlyList<OnlinePromptMessage> qaPrompt =
-                QaPrompt.BuildQaPrompt(characters, nameToCode, numberedParagraphs, draftJson, overlapSentences);
-            Dictionary<int, string>? corrected =
-                await TryCallAsync(qaPrompt, "qa", transport, rosterCodes, retryCount).ConfigureAwait(false);
+                QaPrompt.BuildQaPrompt(characters, nameToCode, numberedParagraphs, draft, overlapSentences);
+            Dictionary<string, string>? corrected = await TryCallAsync(
+                qaPrompt,
+                "qa",
+                transport,
+                keyToIndex,
+                rosterCodes,
+                retryCount).ConfigureAwait(false);
             if (corrected is not null)
             {
                 chosen = corrected;
             }
         }
 
-        var resolved = new Dictionary<int, string>();
-        for (int relative = 0; relative < blockSentences.Count; relative++)
+        var resolved = new Dictionary<int, string>(chosen.Count);
+        foreach ((string key, string code) in chosen)
         {
-            if (chosen.TryGetValue(relative, out string? code))
-            {
-                resolved[sentenceStartIndex + relative] = code;
-            }
+            resolved[keyToIndex[key]] = code;
         }
 
         return resolved;
     }
 
-    private static async Task<Dictionary<int, string>?> TryCallAsync(
+    private static async Task<Dictionary<string, string>?> TryCallAsync(
         IReadOnlyList<OnlinePromptMessage> prompt,
         string stage,
         Func<IReadOnlyList<OnlinePromptMessage>, string, Task<string?>>? transport,
+        IReadOnlyDictionary<string, int> keyToIndex,
         IReadOnlySet<string> rosterCodes,
         int retryCount)
     {
@@ -103,12 +118,12 @@ public static class AssignWithQa
                 continue;
             }
 
-            Dictionary<int, string>? map;
+            Dictionary<string, string>? map;
             try
             {
-                map = ParseAssignments(json, rosterCodes);
+                map = ParseAssignments(json, keyToIndex, rosterCodes);
             }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
                 continue;
             }
@@ -122,7 +137,10 @@ public static class AssignWithQa
         return null;
     }
 
-    private static Dictionary<int, string>? ParseAssignments(string json, IReadOnlySet<string> rosterCodes)
+    private static Dictionary<string, string>? ParseAssignments(
+        string json,
+        IReadOnlyDictionary<string, int> keyToIndex,
+        IReadOnlySet<string> rosterCodes)
     {
         using JsonDocument document = JsonDocument.Parse(json);
         JsonElement root = document.RootElement;
@@ -133,25 +151,31 @@ public static class AssignWithQa
             return null;
         }
 
-        Dictionary<int, string> map = new();
+        Dictionary<string, string> map = new(StringComparer.Ordinal);
+        int total = 0;
+        int valid = 0;
         foreach (JsonProperty entry in assignments.EnumerateObject())
         {
-            if (entry.Value.ValueKind != JsonValueKind.String
-                || !int.TryParse(entry.Name, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index))
+            total++;
+            if (entry.Value.ValueKind != JsonValueKind.String)
             {
-                if (entry.Value.ValueKind != JsonValueKind.String)
-                {
-                    return null;
-                }
-
                 continue;
             }
 
             string code = entry.Value.GetString()!;
-            if (rosterCodes.Contains(code))
+            if (!keyToIndex.ContainsKey(entry.Name) || !rosterCodes.Contains(code))
             {
-                map[index] = code;
+                continue;
             }
+
+            map[entry.Name] = code;
+            valid++;
+        }
+
+        // Below 90% the answer is mostly invented, so fail the call and let the retry ask again.
+        if (total > 0 && valid * 10 < total * 9)
+        {
+            return null;
         }
 
         return map;

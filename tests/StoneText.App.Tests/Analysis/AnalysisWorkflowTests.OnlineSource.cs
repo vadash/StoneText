@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using StoneText.App.Persistence;
@@ -84,8 +85,8 @@ public sealed partial class AnalysisWorkflowTests
         string caseDirectory,
         string extract,
         string merge,
-        string assign,
-        string? qa = null,
+        Func<string, string> assign,
+        Func<string, string>? qa = null,
         int sendDelayMilliseconds = 0)
     {
         string epub = OnlineBookEpub(caseDirectory);
@@ -100,10 +101,57 @@ public sealed partial class AnalysisWorkflowTests
 
     private static readonly string OnlineMerge = """{"merges":[]}""";
 
-    private static readonly string OnlineAssign = """{"assignments":{"0":"S001","1":"S002","2":"S002"}}""";
+    private static string AssignAliceBobBob(string user)
+    {
+        string[] keys = NumberedKeys(user);
+        string[] codes = SpeakerCodes(user);
+        return AssignmentsJson((keys[0], codes[0]), (keys[1], codes[1]), (keys[2], codes[1]));
+    }
 
-    private static readonly string OnlineQaCorrection =
-        """{"reasoning":"fix","assignments":{"0":"S001","1":"S001","2":"S002"}}""";
+    private static string QaAliceAliceBob(string user)
+    {
+        string[] keys = NumberedKeys(user);
+        string[] codes = SpeakerCodes(user);
+        return AssignmentsJson((keys[0], codes[0]), (keys[1], codes[0]), (keys[2], codes[1]));
+    }
+
+    private static string AssignEverySentenceToFirstSpeaker(string user)
+    {
+        string[] keys = NumberedKeys(user);
+        string[] codes = SpeakerCodes(user);
+        return AssignmentsJson(keys.Select(key => (key, codes[0])).ToArray());
+    }
+
+    private static readonly Regex NumberedLine =
+        new(@"^\[([0-9a-z]+)\] ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+    private static readonly Regex SpeakerLine =
+        new(@"^- ([0-9A-Z]+) = ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+    private static string[] NumberedKeys(string user)
+    {
+        int start = user.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)
+            + "<numbered_paragraphs>\n".Length;
+        int end = user.IndexOf("\n</numbered_paragraphs>", StringComparison.Ordinal);
+        return NumberedLine.Matches(user[start..end])
+            .Select(match => match.Groups[1].Value)
+            .ToArray();
+    }
+
+    private static string[] SpeakerCodes(string user)
+    {
+        int start = user.IndexOf("<speaker_codes>\n", StringComparison.Ordinal)
+            + "<speaker_codes>\n".Length;
+        int end = user.IndexOf("\n</speaker_codes>", StringComparison.Ordinal);
+        return SpeakerLine.Matches(user[start..end])
+            .Select(match => match.Groups[1].Value)
+            .ToArray();
+    }
+
+    private static string AssignmentsJson(params (string Key, string Code)[] entries) =>
+        "{\"reasoning\":\"x\",\"assignments\":{"
+        + string.Join(",", entries.Select(entry => "\"" + entry.Key + "\":\"" + entry.Code + "\""))
+        + "}}";
 
     private sealed record OnlineComposition(
         MainWindowViewModel ViewModel,
@@ -115,8 +163,8 @@ public sealed partial class AnalysisWorkflowTests
     private sealed class OnlineChatHandler(
         string extract,
         string merge,
-        string assign,
-        string? qa,
+        Func<string, string> assign,
+        Func<string, string>? qa,
         int sendDelayMilliseconds = 0) : HttpMessageHandler
     {
         private int _active;
@@ -131,10 +179,6 @@ public sealed partial class AnalysisWorkflowTests
         internal int ExtractMaxInFlight => Volatile.Read(ref _extractMaxInFlight);
 
         internal int AssignMaxInFlight => Volatile.Read(ref _assignMaxInFlight);
-
-        internal string Assign { get; set; } = assign;
-
-        internal string? Qa { get; set; } = qa;
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -178,11 +222,11 @@ public sealed partial class AnalysisWorkflowTests
                 if (sendDelayMilliseconds > 0)
                     await Task.Delay(sendDelayMilliseconds, CancellationToken.None).ConfigureAwait(false);
                 string content = user.Contains("<draft_assignments>", StringComparison.Ordinal)
-                    ? Qa ?? Assign
+                    ? (qa is null ? assign(user) : qa(user))
                     : user.Contains("<character_list>", StringComparison.Ordinal)
                         ? merge
                         : user.Contains("<speaker_codes>", StringComparison.Ordinal)
-                            ? Assign
+                            ? assign(user)
                             : extract;
                 string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
                 return new HttpResponseMessage(HttpStatusCode.OK)
@@ -261,7 +305,7 @@ public sealed partial class AnalysisWorkflowTests
             caseDirectory,
             epub,
             appDirectory,
-            new OnlineChatHandler(OnlineExtract, OnlineMerge, OnlineAssign, null));
+            new OnlineChatHandler(OnlineExtract, OnlineMerge, AssignEverySentenceToFirstSpeaker, null));
 
         await online.ViewModel.AnalyzeAsync();
 
@@ -275,7 +319,7 @@ public sealed partial class AnalysisWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-qa-off");
         OnlineComposition online = ComposeOnlineBook(
-            caseDirectory, OnlineExtract, OnlineMerge, OnlineAssign, OnlineQaCorrection);
+            caseDirectory, OnlineExtract, OnlineMerge, AssignAliceBobBob, QaAliceAliceBob);
         online.ViewModel.OnlineQaEnabled = false;
 
         await online.ViewModel.AnalyzeAsync();
@@ -292,7 +336,7 @@ public sealed partial class AnalysisWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-qa-on");
         OnlineComposition online = ComposeOnlineBook(
-            caseDirectory, OnlineExtract, OnlineMerge, OnlineAssign, OnlineQaCorrection);
+            caseDirectory, OnlineExtract, OnlineMerge, AssignAliceBobBob, QaAliceAliceBob);
         online.ViewModel.OnlineQaEnabled = true;
 
         await online.ViewModel.AnalyzeAsync();
@@ -324,7 +368,7 @@ public sealed partial class AnalysisWorkflowTests
         var handler = new OnlineChatHandler(
             """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"}]}""",
             """{"merges":[]}""",
-            """{"assignments":{"0":"S001"}}""",
+            AssignEverySentenceToFirstSpeaker,
             null,
             sendDelayMilliseconds: 50);
         OnlineComposition online = ComposeOnline(

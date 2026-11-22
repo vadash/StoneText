@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Serilog.Events;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
@@ -25,7 +26,6 @@ public sealed class OnlineAnalysisRunnerTests
         var wire = new FakeWire(
             """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
             """{"merges":[]}""",
-            """{"assignments":{"0":"S001","1":"S002"}}""",
             sendDelayMilliseconds: 100);
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
         var stages = new List<string>();
@@ -92,7 +92,7 @@ public sealed class OnlineAnalysisRunnerTests
     [Fact]
     public async Task Qa_off_keeps_the_draft_when_qa_would_correct()
     {
-        FakeWire wire = ScriptedWire(qa: """{"reasoning":"fix","assignments":{"0":"S002"}}""");
+        FakeWire wire = ScriptedWire();
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
@@ -130,7 +130,7 @@ public sealed class OnlineAnalysisRunnerTests
         FakeWire wire = new FakeWire(
             """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
             """{"merges":[]}""",
-            """{"assignments":{"0":"S001"}}""");
+            assignFactory: FakeWire.FirstAssignmentOnly);
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
@@ -267,7 +267,6 @@ public sealed class OnlineAnalysisRunnerTests
         var wire = new FakeWire(
             """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
             """{"merges":[]}""",
-            """{"assignments":{"0":"S001","1":"S002"}}""",
             mergeFailures: 1);
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
         using var logs = new LogCapture();
@@ -292,7 +291,6 @@ public sealed class OnlineAnalysisRunnerTests
         var wire = new FakeWire(
             """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"}]}""",
             """{"merges":[]}""",
-            """{"assignments":{"0":"S001"}}""",
             sendDelayMilliseconds: 50);
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
         string chapterText = string.Join("\n", Enumerable.Range(0, 400).Select(index => $"Sentence {index} here with enough words to fill blocks and push the splitter past its budget."));
@@ -303,6 +301,39 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.True(wire.ExtractMaxInFlight > 1, $"extract max {wire.ExtractMaxInFlight} shows no block parallelism");
         Assert.Equal(1, wire.AssignMaxInFlight);
     }
+
+    [Fact]
+    public async Task Speaker_codes_stay_stable_across_assign_blocks_and_sentence_keys_change_per_block()
+    {
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
+            """{"merges":[]}""");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        string chapterText = string.Join("\n", Enumerable.Range(0, 400).Select(index => $"Sentence {index} here with enough words to fill blocks and push the splitter past its budget."));
+
+        await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", chapterText)],
+            Options(wire.AppDirectory, maxConcurrency: 2),
+            null,
+            CancellationToken.None);
+
+        IReadOnlyList<string> prompts = wire.AssignPrompts;
+        Assert.True(prompts.Count >= 2, $"expected at least 2 assign prompts, got {prompts.Count}");
+        string firstCodes = SpeakerCodeSection(prompts[0]);
+        Assert.All(prompts, prompt => Assert.Equal(firstCodes, SpeakerCodeSection(prompt)));
+        Assert.NotEqual(NumberedSection(prompts[0]), NumberedSection(prompts[1]));
+    }
+
+    private static string SpeakerCodeSection(string prompt) =>
+        prompt[
+            (prompt.IndexOf("<speaker_codes>\n", StringComparison.Ordinal) + "<speaker_codes>\n".Length)
+            ..prompt.IndexOf("\n</speaker_codes>", StringComparison.Ordinal)];
+
+    private static string NumberedSection(string prompt) =>
+        prompt[
+            (prompt.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)
+                + "<numbered_paragraphs>\n".Length)
+            ..prompt.IndexOf("\n</numbered_paragraphs>", StringComparison.Ordinal)];
 
     [Fact]
     public async Task Wire_exhaustion_propagates_naming_entry_and_block()
@@ -370,8 +401,7 @@ public sealed class OnlineAnalysisRunnerTests
     {
         var wire = new FakeWire(
             """{"characters":[{"canonicalName":"Alice","variations":["Alice","Al"],"gender":"female"}]}""",
-            """{"merges":[]}""",
-            """{"assignments":{"0":"S001"}}""");
+            """{"merges":[]}""");
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
         string chapterText = string.Join(
             "\n",
@@ -410,15 +440,16 @@ public sealed class OnlineAnalysisRunnerTests
     private static FakeWire ScriptedWire(string? qa = null) => new(
         """{"characters":[{"canonicalName":"Alice","variations":["Alice","Al"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
         """{"merges":[]}""",
-        """{"assignments":{"0":"S001","1":"S002"}}""",
         qa: qa);
 
     private sealed class FakeWire
     {
         private readonly string _extract;
         private readonly string _merge;
-        private readonly string _assign;
-        private readonly string _qa;
+        private readonly string? _assign;
+        private readonly string? _qa;
+        private readonly Func<string, string>? _assignFactory;
+        private readonly List<string> _assignPrompts = [];
         private readonly int _sendDelayMilliseconds;
         private int _mergeFailuresRemaining;
         private int _active;
@@ -431,15 +462,17 @@ public sealed class OnlineAnalysisRunnerTests
         internal FakeWire(
             string extract,
             string merge,
-            string assign,
+            string? assign = null,
             string? qa = null,
             int sendDelayMilliseconds = 0,
-            int mergeFailures = 0)
+            int mergeFailures = 0,
+            Func<string, string>? assignFactory = null)
         {
             _extract = extract;
             _merge = merge;
             _assign = assign;
-            _qa = qa ?? assign;
+            _qa = qa;
+            _assignFactory = assignFactory;
             _sendDelayMilliseconds = sendDelayMilliseconds;
             _mergeFailuresRemaining = mergeFailures;
             AppDirectory = WorkPaths.NewCaseDirectory("online-runner");
@@ -453,6 +486,17 @@ public sealed class OnlineAnalysisRunnerTests
 
         internal int AssignMaxInFlight => Volatile.Read(ref _assignMaxInFlight);
 
+        internal IReadOnlyList<string> AssignPrompts
+        {
+            get
+            {
+                lock (_assignPrompts)
+                {
+                    return _assignPrompts.ToArray();
+                }
+            }
+        }
+
         internal OnlineWireClient ClientFactory(int cap, string directory)
         {
             var http = new HttpClient(new ChatHandler(SendAsync));
@@ -463,12 +507,38 @@ public sealed class OnlineAnalysisRunnerTests
                 directory);
         }
 
+        internal static string FirstAssignmentOnly(string user)
+        {
+            string[] keys = NumberedKeys(user);
+            string[] codes = SpeakerCodes(user);
+            return keys.Length == 0 || codes.Length == 0
+                ? """{"assignments":{}}"""
+                : AssignmentsJson([(keys[0], codes[0])]);
+        }
+
+        private static string DefaultAssignments(string user)
+        {
+            string[] keys = NumberedKeys(user);
+            string[] codes = SpeakerCodes(user);
+            if (keys.Length == 0 || codes.Length == 0)
+            {
+                return """{"assignments":{}}""";
+            }
+
+            return AssignmentsJson(keys
+                .Select((key, index) => (Key: key, Code: codes[index % codes.Length]))
+                .ToArray());
+        }
+
+        private string AssignmentResponse(string user) =>
+            _assign ?? _assignFactory?.Invoke(user) ?? DefaultAssignments(user);
+
         private string Route(IReadOnlyList<string> roles)
         {
             string user = roles[^1];
             if (user.Contains("<draft_assignments>", StringComparison.Ordinal))
             {
-                return _qa;
+                return _qa ?? AssignmentResponse(user);
             }
             if (user.Contains("<character_list>", StringComparison.Ordinal))
             {
@@ -476,7 +546,7 @@ public sealed class OnlineAnalysisRunnerTests
             }
             if (user.Contains("<speaker_codes>", StringComparison.Ordinal))
             {
-                return _assign;
+                return AssignmentResponse(user);
             }
             return _extract;
         }
@@ -493,6 +563,14 @@ public sealed class OnlineAnalysisRunnerTests
                 .Select(message => message.GetProperty("content").GetString() ?? "")
                 .ToArray();
             string user = roles[^1];
+            if (user.Contains("<speaker_codes>", StringComparison.Ordinal)
+                && !user.Contains("<draft_assignments>", StringComparison.Ordinal))
+            {
+                lock (_assignPrompts)
+                {
+                    _assignPrompts.Add(user);
+                }
+            }
             bool isExtract = !user.Contains("<draft_assignments>", StringComparison.Ordinal)
                 && !user.Contains("<character_list>", StringComparison.Ordinal)
                 && !user.Contains("<speaker_codes>", StringComparison.Ordinal);
@@ -541,6 +619,37 @@ public sealed class OnlineAnalysisRunnerTests
                     Interlocked.Decrement(ref _assignActive);
             }
         }
+
+        private static readonly Regex NumberedLine =
+            new(@"^\[([0-9a-z]+)\] ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+        private static readonly Regex SpeakerLine =
+            new(@"^- ([0-9A-Z]+) = ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
+        private static string[] NumberedKeys(string user)
+        {
+            int start = user.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)
+                + "<numbered_paragraphs>\n".Length;
+            int end = user.IndexOf("\n</numbered_paragraphs>", StringComparison.Ordinal);
+            return NumberedLine.Matches(user[start..end])
+                .Select(match => match.Groups[1].Value)
+                .ToArray();
+        }
+
+        private static string[] SpeakerCodes(string user)
+        {
+            int start = user.IndexOf("<speaker_codes>\n", StringComparison.Ordinal)
+                + "<speaker_codes>\n".Length;
+            int end = user.IndexOf("\n</speaker_codes>", StringComparison.Ordinal);
+            return SpeakerLine.Matches(user[start..end])
+                .Select(match => match.Groups[1].Value)
+                .ToArray();
+        }
+
+        private static string AssignmentsJson(params (string Key, string Code)[] entries) =>
+            "{\"reasoning\":\"x\",\"assignments\":{"
+            + string.Join(",", entries.Select(entry => "\"" + entry.Key + "\":\"" + entry.Code + "\""))
+            + "}}";
 
         private static void TrackMax(ref int field, int current)
         {

@@ -29,10 +29,11 @@ public sealed class OnlineAttributionTests
             new("Bob", ["Bob"], "male"),
         ];
 
+        IReadOnlyDictionary<string, string> nameToCode = OnlineAttribution.NameToCode(roster);
         AnalysisResult result = OnlineAttribution.Build(
             sentences,
             roster,
-            new Dictionary<int, string> { [0] = "S001" });
+            new Dictionary<int, string> { [0] = nameToCode["Alice"] });
 
         CharacterReview alice = Assert.Single(result.Characters);
         Assert.Equal("Alice", alice.CharacterId);
@@ -65,14 +66,15 @@ public sealed class OnlineAttributionTests
             new("System", ["System"], "female"),
         ];
 
+        IReadOnlyDictionary<string, string> nameToCode = OnlineAttribution.NameToCode(roster);
         AnalysisResult result = OnlineAttribution.Build(
             sentences,
             roster,
             new Dictionary<int, string>
             {
-                [0] = "S001",
-                [2] = "S999",
-                [4] = "S002",
+                [0] = nameToCode["Alice"],
+                [2] = "unknown-code",
+                [4] = nameToCode["System"],
             });
 
         Assert.Equal(["Alice", "System"], result.Characters.Select(character => character.CharacterId).ToArray());
@@ -95,12 +97,13 @@ public sealed class OnlineAttributionTests
         [
             new("Alice", ["Al", "Alice", "Alicia"], "female"),
         ];
+        string aliceCode = OnlineAttribution.NameToCode(roster)["Alice"];
         var assignments = new Dictionary<int, string>
         {
-            [4] = "S001",
-            [0] = "S001",
-            [2] = "S001",
-            [1] = "S001",
+            [4] = aliceCode,
+            [0] = aliceCode,
+            [2] = aliceCode,
+            [1] = aliceCode,
         };
 
         AnalysisResult result = OnlineAttribution.Build(sentences, roster, assignments);
@@ -131,10 +134,16 @@ public sealed class OnlineAttributionTests
             new("Bob", ["Bob"], "male"),
         ];
 
+        IReadOnlyDictionary<string, string> nameToCode = OnlineAttribution.NameToCode(roster);
         AnalysisResult result = OnlineAttribution.Build(
             sentences,
             roster,
-            new Dictionary<int, string> { [0] = "S001", [1] = "S002", [2] = "S002" });
+            new Dictionary<int, string>
+            {
+                [0] = nameToCode["Alice"],
+                [1] = nameToCode["Bob"],
+                [2] = nameToCode["Bob"],
+            });
 
         Assert.Equal(["Bob", "Alice"], result.Characters.Select(character => character.CharacterId).ToArray());
     }
@@ -157,12 +166,12 @@ public sealed class OnlineAttributionTests
             () => OnlineAttribution.Build(
                 sentences,
                 roster,
-                new Dictionary<int, string> { [0] = "S999" }));
+                new Dictionary<int, string> { [0] = "unknown-code" }));
         Assert.DoesNotContain("block", unknown.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void NameToCode_owns_the_zero_padded_roster_codes_in_roster_order()
+    public void NameToCode_mints_stable_shuffled_single_uppercase_base36_codes()
     {
         IReadOnlyList<OnlineCharacter> roster =
         [
@@ -170,10 +179,27 @@ public sealed class OnlineAttributionTests
             new("Bob", ["Bob"], "male"),
         ];
 
+        IReadOnlyDictionary<string, string> first = OnlineAttribution.NameToCode(roster);
+        IReadOnlyDictionary<string, string> second = OnlineAttribution.NameToCode(roster);
+
+        Assert.Equal(["Alice", "Bob"], first.Keys.ToArray());
+        Assert.Equal(first.Select(entry => entry.Value), second.Select(entry => entry.Value));
+        Assert.All(first.Values, code => Assert.Matches("^[0-9A-Z]$", code));
+        Assert.Equal(2, first.Values.Distinct(StringComparer.Ordinal).Count());
+        Assert.DoesNotContain(first.Values, code => code is "S001" or "S002");
+    }
+
+    [Fact]
+    public void NameToCode_widens_to_two_uppercase_base36_characters_above_thirty_six_characters()
+    {
+        IReadOnlyList<OnlineCharacter> roster = Enumerable.Range(0, 37)
+            .Select(index => new OnlineCharacter("Character " + index, ["Character " + index], "unknown"))
+            .ToArray();
+
         IReadOnlyDictionary<string, string> nameToCode = OnlineAttribution.NameToCode(roster);
 
-        Assert.Equal(
-            [("Alice", "S001"), ("Bob", "S002")],
-            nameToCode.Select(entry => (entry.Key, entry.Value)).ToArray());
+        Assert.Equal(37, nameToCode.Count);
+        Assert.All(nameToCode.Values, code => Assert.Matches("^[0-9A-Z]{2}$", code));
+        Assert.Equal(37, nameToCode.Values.Distinct(StringComparer.Ordinal).Count());
     }
 }

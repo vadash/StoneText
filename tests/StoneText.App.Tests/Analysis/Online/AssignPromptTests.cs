@@ -48,13 +48,19 @@ public sealed class AssignPromptTests
     }
 
     [Fact]
-    public void Overlap_context_uses_negative_indices_and_stays_read_only()
+    public void Overlap_context_uses_hashed_read_only_keys_and_stays_read_only()
     {
         IReadOnlyList<OnlinePromptMessage> messages = AssignPrompt.BuildAssignPrompt(AssignCharacters, AssignCodes, AssignParagraphs, ["Prev one.", "Prev two."]);
 
-        Assert.Contains(
-            "<previous_context_do_not_assign>\n[-2] Prev one.\n[-1] Prev two.\n</previous_context_do_not_assign>",
-            messages[1].Content);
+        string user = messages[1].Content;
+        int start = user.IndexOf("<previous_context_do_not_assign>\n", StringComparison.Ordinal)
+            + "<previous_context_do_not_assign>\n".Length;
+        int end = user.IndexOf("\n</previous_context_do_not_assign>", StringComparison.Ordinal);
+        string[] lines = user[start..end].Split('\n');
+        Assert.Equal(2, lines.Length);
+        Assert.Matches(@"^\[[0-9a-z]{2}\] Prev one\.$", lines[0]);
+        Assert.Matches(@"^\[[0-9a-z]{2}\] Prev two\.$", lines[1]);
+        Assert.DoesNotContain("[-", user, StringComparison.Ordinal);
         Assert.Contains("[FINAL INSTRUCTION]:", messages[1].Content);
         Assert.Contains("[1] \"Hi,\" Mary said.", messages[1].Content);
     }
