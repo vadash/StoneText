@@ -81,17 +81,29 @@ public static class MergeVoting
 
     /// <summary>
     /// The deterministic prepass: entries whose name forms link fold before the votes, so the
-    /// votes only decide the residue. A whole form links when it carries a linkable token.
-    /// A linkable token is at least four characters, uppercase-first as extracted, and not a
-    /// pronoun, role label, or rank title. A token that appears in some canonical name links
-    /// every entry that shares it, which folds "Grant" into "Grantyde" while a shared "dove"
-    /// or "Majesty" variation links nothing.
+    /// votes only decide the residue. A canonical name equal to a whole variation of another
+    /// entry, compared after trim and case folding, folds the pair with no token test: "Erf" is
+    /// too short for a linkable token but still names the same person. A whole form links a
+    /// token only when that token is at least four characters, uppercase-first as extracted, and
+    /// not a pronoun, role label, or rank title. A token that appears in some canonical name
+    /// links every entry that shares it, which folds "Grant" into "Grantyde" while a shared
+    /// "dove" or "Majesty" variation links nothing.
     /// </summary>
     private static List<OnlineCharacter> LinkSharedNames(List<OnlineCharacter> characters, string? chapterText)
     {
         UnionFind unionFind = new();
+        Dictionary<string, int> canonicalOwners = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, int> formOwner = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, List<int>> tokenOwners = new(StringComparer.OrdinalIgnoreCase);
+
+        for (int index = 0; index < characters.Count; index++)
+        {
+            string canonical = characters[index].CanonicalName.Trim();
+            if (canonical.Length > 0)
+            {
+                canonicalOwners.TryAdd(canonical, index);
+            }
+        }
 
         for (int index = 0; index < characters.Count; index++)
         {
@@ -99,7 +111,17 @@ public static class MergeVoting
             foreach (string form in Forms(character))
             {
                 string trimmed = form.Trim();
-                if (trimmed.Length == 0 || !HasLinkToken(trimmed))
+                if (trimmed.Length == 0)
+                {
+                    continue;
+                }
+
+                if (canonicalOwners.TryGetValue(trimmed, out int canonicalOwner))
+                {
+                    unionFind.Union(canonicalOwner, index);
+                }
+
+                if (!HasLinkToken(trimmed))
                 {
                     continue;
                 }
