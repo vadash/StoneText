@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using StoneText.App.Analysis.Online;
 using Xunit;
 
@@ -5,14 +6,14 @@ namespace StoneText.App.Tests.Analysis.Online;
 
 /// <summary>
 /// The assign prompt surface at the online-analysis seam: the system message (preamble plus
-/// role plus edgetts-domain few-shot examples) and the user message (speaker-code roster plus overlap
+/// role plus hashed-key few-shot examples) and the user message (speaker-code roster plus overlap
 /// context plus numbered paragraphs plus final instruction plus constraints) render byte-identical to
-/// the edgetts evidence request log, with empty overlap omitted exactly as the shared skeleton does.
+/// the pinned builder output, with empty overlap omitted exactly as the shared skeleton does.
 /// </summary>
 public sealed class AssignPromptTests
 {
     [Fact]
-    public void System_message_matches_the_edgetts_evidence_log_byte_for_byte()
+    public void System_message_renders_the_pinned_preamble_role_and_examples()
     {
         IReadOnlyList<OnlinePromptMessage> messages = AssignPrompt.BuildAssignPrompt(AssignCharacters, AssignCodes, AssignParagraphs);
 
@@ -70,13 +71,59 @@ public sealed class AssignPromptTests
     {
         IReadOnlyList<OnlinePromptExample> examples = AssignPrompt.GetAssignExamples();
 
-        Assert.Equal(5, examples.Count);
+        Assert.Equal(6, examples.Count);
         Assert.Equal("(EN/Simple)", examples[0].Label);
         Assert.Contains("Where is everyone?", examples[0].Input);
         Assert.Contains("(EN/VocativeTrap)", examples[1].Label);
         Assert.Contains("Show your papers", examples[1].Input);
+        Assert.Contains("(EN/AuthorityDirective)", examples[5].Label);
+        Assert.Contains("Explain.", examples[5].Input);
+        Assert.Contains("I will not suffer", examples[5].Input);
         Assert.Contains("Professor Viridian", examples[4].Input);
-        Assert.Contains("\"2\": \"6D3E\"", examples[4].Output);
+        Assert.Contains("\"s6\": \"6\"", examples[4].Output);
+    }
+
+    [Fact]
+    public void Prompt_text_teaches_hashed_keys_and_short_speaker_codes_only()
+    {
+        IReadOnlyList<OnlinePromptExample> examples = AssignPrompt.GetAssignExamples();
+        string prompt = string.Join(
+            "\n",
+            AssignPrompt.AssignRole,
+            AssignPrompt.AssignRules,
+            AssignPrompt.AssignSchemaText,
+            string.Join("\n", examples.SelectMany(example => new[] { example.Input, example.Output })));
+
+        AssertHashedFormat(prompt);
+        Assert.DoesNotContain("PARAGRAPH_NUMBER", AssignPrompt.AssignSchemaText, StringComparison.Ordinal);
+        Assert.DoesNotContain("SPEAKER_CODE", AssignPrompt.AssignSchemaText, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"0\"", AssignPrompt.AssignSchemaText, StringComparison.Ordinal);
+
+        MatchCollection schemaEntries = Regex.Matches(
+            AssignPrompt.AssignSchemaText,
+            @"(?m)^\s*""([0-9a-z]{2})"": ""([0-9A-Z]{1,2})"",?$");
+        Assert.True(schemaEntries.Count >= 2, "The schema must show at least two hashed-key examples.");
+        Assert.Contains("two or three", AssignPrompt.AssignSchemaText, StringComparison.Ordinal);
+        Assert.Contains("three", AssignPrompt.AssignRole, StringComparison.Ordinal);
+
+        foreach (OnlinePromptExample example in examples)
+        {
+            MatchCollection keys = Regex.Matches(example.Input, @"(?m)^\[([0-9a-z]{2})\] ");
+            Assert.NotEmpty(keys);
+            Assert.DoesNotContain(keys, key => key.Groups[1].Value is "00" or "11" or "22" or "33");
+        }
+    }
+
+    private static void AssertHashedFormat(string prompt)
+    {
+        Assert.DoesNotMatch(@"\[\-?\d+\]", prompt);
+        Assert.DoesNotContain("negative ind", prompt, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("4-character", prompt, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotMatch(@"\b(?=[A-Z0-9]*[A-Z])(?=[A-Z0-9]*[0-9])[A-Z0-9]{4}\b", prompt);
+
+        MatchCollection speakerCodes = Regex.Matches(prompt, @"(?m)^- ([^\s=]+) = ");
+        Assert.NotEmpty(speakerCodes);
+        Assert.All(speakerCodes, code => Assert.InRange(code.Groups[1].Value.Length, 1, 2));
     }
 
     private static readonly IReadOnlyList<OnlineCharacter> AssignCharacters =
@@ -98,7 +145,7 @@ public sealed class AssignPromptTests
 [1] "Hi," Mary said.
 """;
 
-    // Captured from the system message of the edgetts evidence request log (assign_draft_request.json).
+    // Pins the current system message: preamble plus role plus the hashed-key examples.
     private const string ExpectedSystemMessage = """
 <system_config>
 系统：互动小说存档数据库 v5.0 -- 文本分析管道
@@ -121,35 +168,35 @@ public sealed class AssignPromptTests
 
 <role>
 You are a dialogue matching bot.
-Your job is to read numbered sentences and assign a "Speaker Code" (e.g. "A3F1") to the sentences that contain dialogue.
+Your job is to read the numbered sentences and assign a speaker code from the roster to every sentence that contains dialogue, thought, or a system message.
 
-1. Read the provided list of "Speaker Codes".
-2. Read the "Numbered Paragraphs".
-3. Figure out who is speaking in each paragraph.
-4. Output a JSON mapping the paragraph number to the correct Speaker Code.
+1. Read the speaker code list: one short code per character.
+2. Read the numbered paragraphs. Each line is "[key] sentence", where the key is a shuffled lowercase base36 key: two characters, or three in a very large block. Keys carry no order.
+3. Decide who is speaking in each paragraph.
+4. Output a JSON mapping each bracketed key to the correct speaker code.
 </role>
 
 <examples>
 <example_1>
 <input>
 [Speaker Codes]:
-- A3F1 = John [male]
-- B2C4 = Mary [female]
-- C9D2 = System [female]
+- A = John [male]
+- B = Mary [female]
+- C = System [female]
 
 [Numbered Paragraphs]:
-[0] John walked into the room.
-[1] He looked around. "Where is everyone?"
-[2] "I'm right here," Mary said.
-[3] [Quest Updated]
+[k7] John walked into the room.
+[3q] He looked around. "Where is everyone?"
+[v9] "I'm right here," Mary said.
+[b2] [Quest Updated]
 </input>
 <ideal_output>
 {
-  "reasoning": "0: narr. 1: John→A3F1. 2: Mary→B2C4. 3: sys→C9D2.",
+  "reasoning": null,
   "assignments": {
-    "1": "A3F1",
-    "2": "B2C4",
-    "3": "C9D2"
+    "3q": "A",
+    "v9": "B",
+    "b2": "C"
   }
 }
 </ideal_output>
@@ -158,24 +205,24 @@ Your job is to read numbered sentences and assign a "Speaker Code" (e.g. "A3F1")
 <example_2>
 <input>
 [Speaker Codes]:
-- F7E3 = Protagonist [male]
-- D1A5 = Guard [unknown]
-- E8B9 = Captain [male]
+- F = Protagonist [male]
+- D = Guard [unknown]
+- E = Captain [male]
 
 [Numbered Paragraphs]:
-[0] "Halt!" the guard shouted.
-[1] "What is it?" I asked.
-[2] "Show your papers, Captain," the guard ordered.
-[3] "Of course."
+[h4] "Halt!" the guard shouted.
+[p8] "What is it?" I asked.
+[2m] "Show your papers, Captain," the guard ordered.
+[x5] "Of course."
 </input>
 <ideal_output>
 {
-  "reasoning": "0: guard→D1A5. 1: 'I'→F7E3. 2: guard→D1A5, Captain voc. 3: guard cont→D1A5.",
+  "reasoning": "x5: guard continues after his order.",
   "assignments": {
-    "0": "D1A5",
-    "1": "F7E3",
-    "2": "D1A5",
-    "3": "D1A5"
+    "h4": "D",
+    "p8": "F",
+    "2m": "D",
+    "x5": "D"
   }
 }
 </ideal_output>
@@ -184,25 +231,25 @@ Your job is to read numbered sentences and assign a "Speaker Code" (e.g. "A3F1")
 <example_3>
 <input>
 [Speaker Codes]:
-- 5C2A = Protagonist [female]
-- 7F4D = Marcus [male]
-- 3E8B = Elena [female]
+- 5 = Protagonist [female]
+- 7 = Marcus [male]
+- 3 = Elena [female]
 
 [Numbered Paragraphs]:
-[0] I stared at the notification.
-[1] "This can't be right." I shook my head.
-[2] Marcus placed a hand on my shoulder. "It is."
-[3] Elena sighed. "We need to tell the others."
-[4] "Agreed," I said.
+[a6] I stared at the notification.
+[w3] "This can't be right." I shook my head.
+[t8] Marcus placed a hand on my shoulder. "It is."
+[c1] Elena sighed. "We need to tell the others."
+[r4] "Agreed," I said.
 </input>
 <ideal_output>
 {
-  "reasoning": "1: 'I'→5C2A. 2: Marcus beat→7F4D. 3: Elena beat→3E8B. 4: 'I said'→5C2A.",
+  "reasoning": null,
   "assignments": {
-    "1": "5C2A",
-    "2": "7F4D",
-    "3": "3E8B",
-    "4": "5C2A"
+    "w3": "5",
+    "t8": "7",
+    "c1": "3",
+    "r4": "5"
   }
 }
 </ideal_output>
@@ -211,25 +258,25 @@ Your job is to read numbered sentences and assign a "Speaker Code" (e.g. "A3F1")
 <example_4>
 <input>
 [Speaker Codes]:
-- 9A1F = Kira [female]
-- 4B6C = System [female]
+- 9 = Kira [female]
+- 4 = System [female]
 
 [Numbered Paragraphs]:
-[0] The dungeon door creaked open.
-[1] [Dungeon Entered: Shadow Crypt -- Level 3]
-[2] "Finally," Kira whispered.
-[3] A skeleton charged toward her.
-[4] [Warning: Enemy Level 15 -- Retreat Recommended]
-[5] "Not today." She drew her blade.
+[d9] The dungeon door creaked open.
+[n2] [Dungeon Entered: Shadow Crypt -- Level 3]
+[4k] "Finally," Kira whispered.
+[y7] A skeleton charged toward her.
+[g6] [Warning: Enemy Level 15 -- Retreat Recommended]
+[u1] "Not today." She drew her blade.
 </input>
 <ideal_output>
 {
-  "reasoning": "1: sys→4B6C. 2: Kira tag→9A1F. 3: narr. 4: sys→4B6C. 5: 'She'=Kira beat→9A1F.",
+  "reasoning": "u1: 'She'=Kira beat.",
   "assignments": {
-    "1": "4B6C",
-    "2": "9A1F",
-    "4": "4B6C",
-    "5": "9A1F"
+    "n2": "4",
+    "4k": "9",
+    "g6": "4",
+    "u1": "9"
   }
 }
 </ideal_output>
@@ -238,31 +285,54 @@ Your job is to read numbered sentences and assign a "Speaker Code" (e.g. "A3F1")
 <example_5>
 <input>
 [Speaker Codes]:
-- 6D3E = Professor Viridian [male]
-- 2A9F = Mirian [female]
+- 6 = Professor Viridian [male]
+- 2 = Mirian [female]
 
 [Numbered Paragraphs]:
-[0] "Observe," Professor Viridian said. He put on a heavy steel gauntlet plated with glowing runes, which looked ridiculous on his thin boney frame. He then reached through the magic barrier and plucked a single leaf.
-[1] The plant erupted in golden light.
-[2] "Observe, the golden crown," the professor said, "hence regal cordyline. Wear proper protective gear, or you're likely to lose your arm."
-[3] Mirian could feel the heat even from the second row. The golden light spun in a circle, crackling with energy.
+[e3] "Observe," Professor Viridian said. He put on a heavy steel gauntlet plated with glowing runes, which looked ridiculous on his thin boney frame. He then reached through the magic barrier and plucked a single leaf.
+[8f] The plant erupted in golden light.
+[s6] "Observe, the golden crown," the professor said, "hence regal cordyline. Wear proper protective gear, or you're likely to lose your arm."
+[j0] Mirian could feel the heat even from the second row. The golden light spun in a circle, crackling with energy.
 </input>
 <ideal_output>
 {
-  "reasoning": "0: Viridian tag→6D3E. 1: narr. 2: professor=Viridian tag→6D3E. 3: narr.",
+  "reasoning": null,
   "assignments": {
-    "0": "6D3E",
-    "2": "6D3E"
+    "e3": "6",
+    "s6": "6"
   }
 }
 </ideal_output>
 </example_5>
+
+<example_6>
+<input>
+[Speaker Codes]:
+- D = Domina [female]
+- P = Protagonist [male]
+
+[Numbered Paragraphs]:
+[q5] "Explain." She folded her arms.
+[7z] "I will not suffer an illiterate educator in my house."
+[b1] I swallowed. "I can read, my Domina."
+[4n] The fire cracked in the hearth.
+</input>
+<ideal_output>
+{
+  "reasoning": "q5: directive + 'She'=Domina.",
+  "assignments": {
+    "q5": "D",
+    "7z": "D",
+    "b1": "P"
+  }
+}
+</ideal_output>
+</example_6>
 </examples>
 """;
 
-    // Built with the edgetts assign builder over the fixture roster above with no overlap; the tail
-    // (language rules plus task rules plus schema plus trigger) matches assign_draft_request.json
-    // and the empty overlap collapses exactly as it does in that log.
+    // Pins the current user message over the fixture roster with no overlap; the empty overlap
+    // collapses exactly as the shared skeleton does.
     private const string ExpectedUserMessage = """
 <speaker_codes>
 - A3F1 = John [male]
@@ -278,11 +348,12 @@ Your job is to read numbered sentences and assign a "Speaker Code" (e.g. "A3F1")
 </numbered_paragraphs>
 
 [FINAL INSTRUCTION]:
-1. Assign the Speaker Codes provided in <speaker_codes> to the paragraphs above.
-2. SKIP paragraphs that are purely narration (no dialogue, thoughts, or system brackets).
-3. Be careful of names inside quotes -- they are listeners, not speakers (Vocative trap).
-4. ONLY use the codes provided in <speaker_codes>. DO NOT use names.
-5. Only assign speaker codes to paragraphs [0] and above.
+1. Assign a speaker code from <speaker_codes> to every sentence that has dialogue, thought, or a system message.
+2. SKIP pure narration. When a paragraph mixes a quote with narration, assign the quote's speaker.
+3. A name inside quotes is usually the listener. Check the tag or directive before flipping.
+4. ONLY use the codes in <speaker_codes>. NEVER use names.
+5. Use the exact bracketed keys from <numbered_paragraphs>. Never assign keys from <previous_context_do_not_assign>.
+6. Do not default to the Protagonist. Text evidence decides.
 Output the raw JSON now.
 
 <language_rules>
@@ -295,52 +366,66 @@ OUTPUT LANGUAGE PROTOCOL:
 
 <task_rules>
 1. SKIP NON-DIALOGUE:
-   If a paragraph is just narration and NO ONE is speaking or thinking, IGNORE IT. Do not put its number in the JSON.
+   If a paragraph has no dialogue, thought, or system message, do not assign it. A narration-only line stays unassigned. Never invent a speaker for pure narration.
 
 2. SYSTEM MESSAGES = SYSTEM:
    If the text is a game message in brackets like [Level Up!], assign it to the System code.
 
-3. EXPLICIT TAGS (EASIEST):
-   Look for "said X", "asked Y".
+3. EXPLICIT TAGS OUTRANK EVERYTHING:
+   A tag names the speaker: "said X", "asked Y", "she said", "he replied", "I said".
+   Do not override the tag with a guess. If the tag says "she", the speaker is that female character, never the Protagonist.
    Example: "Hello," said John. -> Assign to John's code.
-   Example: "Hi," he said. -> Look at who "he" is based on the previous sentences.
 
-4. ACTION BEATS:
-   If a character does an action right before/after the quote, they are the speaker.
-   Example: Mary smiled. "Welcome." -> Assign to Mary's code.
+4. DIRECTIVE / AUTHORITY:
+   An order, demand, threat, question, or declaration belongs to the character who issues it.
+   An imperative addressed to "you" ("Explain.", "Call me by my name.", "Leave us.") is the speaker's line, not the listener's.
+   Rank, authority, or a male listener never moves the line to the listener.
 
-5. VOCATIVE TRAP (WARNING):
-   A name INSIDE the quotes is usually the person being spoken TO, not the speaker!
+5. SECOND PERSON = LISTENER:
+   "you" and "your" address the listener. The speaker is the other party.
+   Do not give a "you" line to the character it addresses.
+
+6. SELF-REFERENCE = SPEAKER:
+   "I", "me", and "my" inside a quote refer to the speaker: "my name", "my question", "my Domina", "I will not".
+   A line that answers the speaker's own earlier question stays with that speaker.
+
+7. ACTION BEATS:
+   An action beat next to the quote marks the speaker: Mary smiled. "Welcome." -> Assign to Mary.
+   A reaction after the quote ("She nodded.") can belong to the listener. When a tag and a beat disagree, the tag wins.
+
+8. VOCATIVE TRAP (WARNING):
+   A name INSIDE the quotes is usually the person being spoken TO, not the speaker.
    Example: "John, run!" -> John is NOT speaking. The other person in the scene is speaking.
+   Check for a tag or a directive before you flip: never hand an addressed character's own line to the listener.
 
-6. FIRST PERSON:
-   If the text says "I said", assign it to the "Protagonist" code.
+9. MIXED PARAGRAPHS (DIALOGUE + NARRATION):
+   A paragraph that contains ANY dialogue with a clear speaker belongs to that speaker, even if most of the paragraph is narration after the quote.
+   The narration tail does NOT change the speaker.
 
-7. NEGATIVE INDICES ARE READ-ONLY:
-   Paragraphs labeled with negative indices inside the previous context block are from the previous section for context only. Do NOT assign speaker codes to them.
+10. READ-ONLY CONTEXT:
+   Lines inside <previous_context_do_not_assign> are context only. Their keys are never assignment keys.
 
-8. MIXED PARAGRAPHS (DIALOGUE + NARRATION):
-   A paragraph that contains ANY dialogue with a clear speaker belongs to that speaker -- even if most of the paragraph is narration describing actions, scenery, or backstory after the quote.
-   The speaker is determined by the dialogue portion (speech verb, action beat, pronoun). The narration tail does NOT change the speaker.
-   Example: "Observe," Professor Viridian said. He put on a gauntlet and reached through the barrier to pluck a leaf. -> Assign to Professor Viridian (he is the one who spoke "Observe").
+11. PROTAGONIST BIAS (WARNING):
+   Do not default to the Protagonist. Assign the Protagonist only when the text names them ("I", "me", "my") or a tag does.
+   When unsure, keep the evidence from the tag or the directive. Never swap a tagged female or authority speaker for the male Protagonist.
 
-Write your reasoning inside the JSON "reasoning" field as terse drafts (max 5 words per step). Use shorthand: paragraph numbers, speaker codes, arrow notation. Skip obvious cases. Only note ambiguous or corrected items.
-Shorthand: "N: code" for assignments, "narr" for narration-only, "voc" for vocative traps.
+Reasoning policy: set "reasoning" to null by default. Use one terse note, at most 5 words, only for an ambiguous sentence or a corrected assignment. Never enumerate narration or obvious assignments. This overrides any general instruction to write reasoning.
 </task_rules>
 
 <output_schema>
 {
-  "reasoning": "Short explanation (or null)",
+  "reasoning": null,
   "assignments": {
-    "PARAGRAPH_NUMBER": "SPEAKER_CODE",
-    "PARAGRAPH_NUMBER": "SPEAKER_CODE"
+    "q3": "A",
+    "7v": "B"
   }
 }
 
 CRITICAL FORMAT RULES:
-- The keys in "assignments" MUST be the exact paragraph numbers (as strings, e.g., "0", "1", "4").
-- The values MUST be the 4-character Speaker Codes provided in <speaker_codes> (e.g., "A3F1", "B2C4"). NEVER use the character's full name.
-- ONLY include paragraph numbers that actually have dialogue, thoughts, or system messages. Omit narration paragraphs entirely.
+- The keys in "assignments" MUST be the exact bracketed keys shown before each sentence in <numbered_paragraphs>, two or three lowercase base36 characters (e.g., "q3", "7v"). Never renumber, never use sentence positions.
+- The values MUST be the short Speaker Codes listed in <speaker_codes>, one uppercase base36 character or two when the roster is large (e.g., "A", "B", "F7"). NEVER use the character's full name.
+- Include only keys whose sentence has dialogue, thought, or a system message. Omit narration keys entirely.
+- Never include a key from <previous_context_do_not_assign>.
 </output_schema>
 
 OUTPUT FORMAT: Return ONLY a single, valid JSON object. Write all reasoning inside the JSON "reasoning" field as concise drafts (max 5 words per step, shorthand notation). No tool calls, no markdown code blocks, no thinking tags.

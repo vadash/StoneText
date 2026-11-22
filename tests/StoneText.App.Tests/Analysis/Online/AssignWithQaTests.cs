@@ -266,6 +266,43 @@ public sealed class AssignWithQaTests
     }
 
     [Fact]
+    public async Task Validity_gate_rejects_eight_of_ten_and_accepts_nine_of_ten()
+    {
+        (int RejectedCalls, int RejectedResolved) = await RunAsync(validCount: 8);
+        (int AcceptedCalls, int AcceptedResolved) = await RunAsync(validCount: 9);
+
+        Assert.Equal(1, RejectedCalls);
+        Assert.Equal(0, RejectedResolved);
+        Assert.Equal(1, AcceptedCalls);
+        Assert.Equal(9, AcceptedResolved);
+
+        static async Task<(int Calls, int Resolved)> RunAsync(int validCount)
+        {
+            int calls = 0;
+            IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+                Characters,
+                NameToCode,
+                TenSentences(),
+                0,
+                null,
+                (messages, stage) =>
+                {
+                    calls++;
+                    string[] keys = NumberedKeys(messages);
+                    (string Key, string Code)[] entries = keys
+                        .Take(validCount)
+                        .Select(key => (key, "A"))
+                        .Concat(keys.Skip(validCount).Select(key => (key, "ZZ")))
+                        .ToArray();
+                    return Task.FromResult<string?>(AssignmentsJson(entries));
+                },
+                false,
+                0);
+            return (calls, result.Count);
+        }
+    }
+
+    [Fact]
     public async Task System_voice_is_returned_as_a_roster_code_without_touching_gender()
     {
         IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
