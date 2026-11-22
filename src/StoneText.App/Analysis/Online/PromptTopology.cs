@@ -241,10 +241,26 @@ OUTPUT LANGUAGE PROTOCOL:
         return new string(characters);
     }
 
+    /// <summary>
+    /// The canonical names flagged as the first-person narrator in any of the block chapters.
+    /// A null chapter set means the caller passes no block chapter context, so it labels nobody.
+    /// </summary>
+    internal static IReadOnlySet<string>? ViewpointNamesFor(
+        IReadOnlyList<OnlineCharacter> characters,
+        IReadOnlySet<int>? chapters) =>
+        chapters is null
+            ? null
+            : characters
+                .Where(character => character.ViewpointChapters.Any(chapters.Contains))
+                .Select(character => character.CanonicalName)
+                .ToHashSet(StringComparer.Ordinal);
+
     public static string FormatSpeakerCodeList(
         IReadOnlyList<OnlineCharacter> characters,
-        IReadOnlyDictionary<string, string> nameToCode)
+        IReadOnlyDictionary<string, string> nameToCode,
+        IReadOnlySet<string>? viewpointNames = null)
     {
+        const string viewpointSuffix = " (point of view: speaks as 'I')";
         List<string> lines = characters.Select(character =>
         {
             string code = nameToCode[character.CanonicalName];
@@ -252,9 +268,12 @@ OUTPUT LANGUAGE PROTOCOL:
                 .Where(variation => variation != character.CanonicalName)
                 .ToList();
             string gender = character.Gender != "unknown" ? " [" + character.Gender + "]" : string.Empty;
-            return aliases.Count > 0
+            string line = aliases.Count > 0
                 ? "- " + code + " = " + character.CanonicalName + gender + " (aliases: " + string.Join(", ", aliases) + ")"
                 : "- " + code + " = " + character.CanonicalName + gender;
+            return viewpointNames is not null && viewpointNames.Contains(character.CanonicalName)
+                ? line + viewpointSuffix
+                : line;
         }).ToList();
         lines.AddRange(nameToCode
             .Where(entry => entry.Key.Contains("UNNAMED", StringComparison.Ordinal))

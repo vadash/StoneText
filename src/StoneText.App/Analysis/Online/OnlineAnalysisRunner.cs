@@ -145,7 +145,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                     null,
                     options.Streaming,
                     token).ConfigureAwait(false);
-                perBlock[entry.index] = ParseExtractCharacters(json, "extract/block-" + entry.index);
+                perBlock[entry.index] = ParseExtractCharacters(json, "extract/block-" + entry.index, entry.block);
                 int finished = Interlocked.Increment(ref done);
                 progress?.Report(new WorkerProtocol.AnalysisProgress(
                     finished * 40 / Math.Max(1, blocks.Count),
@@ -155,8 +155,12 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         return perBlock.SelectMany(characters => characters ?? []).ToList();
     }
 
-    private static List<OnlineCharacter> ParseExtractCharacters(string json, string blockName)
+    private static List<OnlineCharacter> ParseExtractCharacters(string json, string blockName, SplitBlock block)
     {
+        int[] blockChapters = block.Sentences
+            .Select(sentence => sentence.Span.SpineIndex)
+            .Distinct()
+            .ToArray();
         try
         {
             using JsonDocument document = JsonDocument.Parse(json);
@@ -205,7 +209,12 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                     gender = rawGender.GetString()!;
                 }
 
-                roster.Add(new OnlineCharacter(name.GetString()!, NameBlocklist.Strip(variations), gender));
+                bool viewpoint = character.TryGetProperty("viewpoint", out JsonElement rawViewpoint)
+                    && rawViewpoint.ValueKind == JsonValueKind.True;
+                roster.Add(new OnlineCharacter(name.GetString()!, NameBlocklist.Strip(variations), gender)
+                {
+                    ViewpointChapters = viewpoint ? blockChapters : [],
+                });
             }
 
             return roster;
@@ -304,7 +313,14 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             }
 
             string gender = keep.Gender == "unknown" ? character.Gender : keep.Gender;
-            merged[index] = keep with { Variations = mergedVariations, Gender = gender };
+            merged[index] = keep with
+            {
+                Variations = mergedVariations,
+                Gender = gender,
+                ViewpointChapters = OnlineCharacter.UnionViewpointChapters(
+                    keep.ViewpointChapters,
+                    character.ViewpointChapters),
+            };
         }
 
         return merged;
@@ -385,6 +401,9 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             IReadOnlyList<bool> assignable = block.Sentences
                 .Select(sentence => sentence.Assignable)
                 .ToArray();
+            IReadOnlySet<int> chapters = block.Sentences
+                .Select(sentence => sentence.Span.SpineIndex)
+                .ToHashSet();
             IReadOnlyDictionary<int, string> assignments = await AssignWithQa.AssignBlockAsync(
                 roster,
                 nameToCode,
@@ -394,7 +413,8 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 Transport,
                 options.UseQa,
                 blockIndex: index,
-                assignable: assignable).ConfigureAwait(false);
+                assignable: assignable,
+                chapters: chapters).ConfigureAwait(false);
             perBlock[index] = assignments;
             if (assignments.Count == 0 && assignable.Contains(true))
             {

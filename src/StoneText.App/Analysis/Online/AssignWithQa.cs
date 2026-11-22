@@ -36,6 +36,10 @@ public static class AssignWithQa
     /// One flag per block sentence; false sentences render as bare narration lines with no key.
     /// A null list keys every sentence.
     /// </param>
+    /// <param name="chapters">
+    /// The source chapters the block touches. A roster entry flagged for any of them renders the
+    /// point-of-view label in the speaker code list; a null set renders no labels.
+    /// </param>
     /// <returns>The resolved roster codes keyed by absolute sentence index; missing indices are absent.</returns>
     public static async Task<IReadOnlyDictionary<int, string>> AssignBlockAsync(
         IReadOnlyList<OnlineCharacter> characters,
@@ -47,7 +51,8 @@ public static class AssignWithQa
         bool useQa = false,
         int retryCount = 3,
         int blockIndex = 0,
-        IReadOnlyList<bool>? assignable = null)
+        IReadOnlyList<bool>? assignable = null,
+        IReadOnlySet<int>? chapters = null)
     {
         if (assignable is not null && assignable.Count != blockSentences.Count)
         {
@@ -91,7 +96,7 @@ public static class AssignWithQa
 
         string numberedParagraphs = PromptTopology.FormatNumberedParagraphs(blockSentences, numberedKeys);
         IReadOnlyList<OnlinePromptMessage> draftPrompt =
-            AssignPrompt.BuildAssignPrompt(characters, nameToCode, numberedParagraphs, overlapSentences);
+            AssignPrompt.BuildAssignPrompt(characters, nameToCode, numberedParagraphs, overlapSentences, chapters: chapters);
         HashSet<string> rosterCodes = nameToCode.Values.ToHashSet(StringComparer.Ordinal);
         Dictionary<string, string>? draft = await TryCallAsync(
             draftPrompt,
@@ -109,7 +114,7 @@ public static class AssignWithQa
         if (useQa)
         {
             IReadOnlyList<OnlinePromptMessage> qaPrompt =
-                QaPrompt.BuildQaPrompt(characters, nameToCode, numberedParagraphs, draft, overlapSentences);
+                QaPrompt.BuildQaPrompt(characters, nameToCode, numberedParagraphs, draft, overlapSentences, chapters: chapters);
             Dictionary<string, string>? corrected = await TryCallAsync(
                 qaPrompt,
                 "qa",

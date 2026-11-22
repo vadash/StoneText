@@ -6,5 +6,16 @@ public sealed record OnlinePromptMessage(string Role, string Content);
 /// <summary>One few-shot example: the model input plus the ideal JSON output.</summary>
 public sealed record OnlinePromptExample(string Input, string Output, string? Label = null);
 
-/// <summary>One extract-stage character: the canonical name, every surface form, and the gender tag.</summary>
-public sealed record OnlineCharacter(string CanonicalName, IReadOnlyList<string> Variations, string Gender);
+/// <summary>
+/// One extract-stage character: the canonical name, every surface form, and the gender tag.
+/// <see cref="ViewpointChapters"/> names the chapters where the character narrates as the
+/// first-person "I". The merge and dedupe folds union it across absorbed duplicates.
+/// </summary>
+public sealed record OnlineCharacter(string CanonicalName, IReadOnlyList<string> Variations, string Gender)
+{
+    public IReadOnlyList<int> ViewpointChapters { get; init; } = [];
+
+    internal static IReadOnlyList<int> UnionViewpointChapters(
+        IReadOnlyList<int> left,
+        IReadOnlyList<int> right) => left.Concat(right).Distinct().Order().ToArray();
+}

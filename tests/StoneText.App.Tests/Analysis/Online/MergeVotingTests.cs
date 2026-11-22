@@ -44,6 +44,29 @@ public sealed class MergeVotingTests
     }
 
     [Fact]
+    public async Task Viewpoint_chapters_union_through_the_merge_fold()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Erf", ["Erf"], "female") { ViewpointChapters = [2] },
+            new("Protagonist", ["Protagonist"], "male") { ViewpointChapters = [1, 3] },
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[[0,1]]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None,
+            chapterText: "Erf met the Protagonist.");
+
+        OnlineCharacter only = Assert.Single(merged);
+        Assert.Equal("Erf", only.CanonicalName);
+        Assert.Equal([1, 2, 3], only.ViewpointChapters.ToArray());
+    }
+
+    [Fact]
     public async Task Banned_pronoun_variations_never_reach_the_merge_prompt_or_the_merged_roster()
     {
         IReadOnlyList<OnlineCharacter> characters =

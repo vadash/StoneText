@@ -486,6 +486,25 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Extract_viewpoint_flag_reaches_the_assign_speaker_list_for_the_block_chapter()
+    {
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Protagonist","variations":["Protagonist"],"gender":"male","viewpoint":true}]}""",
+            """{"merges":[]}""");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", "I looked at Alice. \"Hello,\" Alice said.")],
+            Options(wire.AppDirectory),
+            null,
+            CancellationToken.None);
+
+        string speakerCodes = SpeakerCodeSection(Assert.Single(wire.AssignPrompts));
+        Assert.Contains("Protagonist [male] (point of view: speaks as 'I')", speakerCodes, StringComparison.Ordinal);
+        Assert.DoesNotContain("Alice [female] (point of view", speakerCodes, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Extract_stage_drops_pronoun_variations_before_the_review_roster()
     {
         var wire = new FakeWire(

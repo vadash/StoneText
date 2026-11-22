@@ -61,6 +61,11 @@ Output a JSON object containing a "characters" array.
    - If they have dialogue, they MUST be extracted.
    - CRITICAL: Extract EVERY named character who speaks, even mentors, shopkeepers, or background characters. If they have dialogue, they MUST be extracted.
 
+7. VIEWPOINT (FIRST-PERSON NARRATOR):
+   - "viewpoint" is a boolean: true only for the character who speaks as "I" in this chapter.
+   - At most one character may be true; a third-person chapter sets false for every character.
+   - The first-person narrator is the character whose thoughts and narration use "I". Do not guess.
+
 Reasoning policy: set "reasoning" to null by default. Use one terse note, at most 5 words, only for an ambiguous speaker or a corrected extraction. Never enumerate characters or obvious cases. This overrides any general instruction to write reasoning.
 """;
 
@@ -71,7 +76,8 @@ Reasoning policy: set "reasoning" to null by default. Use one terse note, at mos
     {
       "canonicalName": "Best Name",
       "variations": ["Best Name", "Other Name", "Title"],
-      "gender": "male"
+      "gender": "male",
+      "viewpoint": false
     }
   ]
 }

@@ -201,7 +201,7 @@ Your job is to review a draft speaker attribution for a text, find mistakes, and
 
     private static readonly JsonSerializerOptions DraftJsonOptions = new() { WriteIndented = true };
 
-    public static IReadOnlyList<OnlinePromptMessage> BuildQaPrompt(IReadOnlyList<OnlineCharacter> characters, IReadOnlyDictionary<string, string> nameToCode, string numberedParagraphs, IReadOnlyDictionary<string, string> draftAssignments, IReadOnlyList<string>? overlapSentences = null, bool repeatPrompt = false)
+    public static IReadOnlyList<OnlinePromptMessage> BuildQaPrompt(IReadOnlyList<OnlineCharacter> characters, IReadOnlyDictionary<string, string> nameToCode, string numberedParagraphs, IReadOnlyDictionary<string, string> draftAssignments, IReadOnlyList<string>? overlapSentences = null, bool repeatPrompt = false, IReadOnlySet<int>? chapters = null)
     {
         string systemBody = PromptTopology.AssembleSystemPrompt(
             QaRole,
@@ -215,8 +215,9 @@ Your job is to review a draft speaker attribution for a text, find mistakes, and
             + "Keep assignments the text supports. Remove narration keys. Add missing dialogue keys.\n"
             + "Reasoning is optional: one terse note (max 5 words) only for a correction or an ambiguous line; otherwise null.\n"
             + "Output the corrected JSON now.";
+        IReadOnlySet<string>? viewpointNames = PromptTopology.ViewpointNamesFor(characters, chapters);
         string user = PromptTopology.BuildAssignmentBody(
-            PromptTopology.FormatSpeakerCodeList(characters, nameToCode),
+            PromptTopology.FormatSpeakerCodeList(characters, nameToCode, viewpointNames),
             PromptTopology.FormatOverlapContext(overlapSentences),
             numberedParagraphs,
             stageContent);

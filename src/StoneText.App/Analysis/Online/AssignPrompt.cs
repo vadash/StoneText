@@ -271,14 +271,15 @@ CRITICAL FORMAT RULES:
             "(EN/NarratorAbstain)")
     ];
 
-    public static IReadOnlyList<OnlinePromptMessage> BuildAssignPrompt(IReadOnlyList<OnlineCharacter> characters, IReadOnlyDictionary<string, string> nameToCode, string numberedParagraphs, IReadOnlyList<string>? overlapSentences = null, bool repeatPrompt = false)
+    public static IReadOnlyList<OnlinePromptMessage> BuildAssignPrompt(IReadOnlyList<OnlineCharacter> characters, IReadOnlyDictionary<string, string> nameToCode, string numberedParagraphs, IReadOnlyList<string>? overlapSentences = null, bool repeatPrompt = false, IReadOnlySet<int>? chapters = null)
     {
         string systemBody = PromptTopology.AssembleSystemPrompt(
             AssignRole,
             PromptTopology.FormatExamples(GetAssignExamples()));
         string constraints = PromptTopology.AssembleUserConstraints(AssignRules, AssignSchemaText);
+        IReadOnlySet<string>? viewpointNames = PromptTopology.ViewpointNamesFor(characters, chapters);
         string user = PromptTopology.BuildAssignmentBody(
-            PromptTopology.FormatSpeakerCodeList(characters, nameToCode),
+            PromptTopology.FormatSpeakerCodeList(characters, nameToCode, viewpointNames),
             PromptTopology.FormatOverlapContext(overlapSentences),
             numberedParagraphs,
             "[FINAL INSTRUCTION]:\n"

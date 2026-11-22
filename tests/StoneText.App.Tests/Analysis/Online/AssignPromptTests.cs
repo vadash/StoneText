@@ -159,6 +159,51 @@ public sealed class AssignPromptTests
     }
 
     [Fact]
+    public void Viewpoint_label_renders_only_for_the_entry_flagged_in_the_block_chapter()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("John", ["John"], "male"),
+            new("Protagonist", ["Protagonist"], "unknown") { ViewpointChapters = [4] },
+        ];
+        var nameToCode = new Dictionary<string, string>
+        {
+            ["John"] = "A",
+            ["Protagonist"] = "P",
+        };
+
+        string flagged = AssignPrompt.BuildAssignPrompt(
+            characters, nameToCode, AssignParagraphs, chapters: new HashSet<int> { 4 })[1].Content;
+        Assert.Contains("- P = Protagonist (point of view: speaks as 'I')", flagged, StringComparison.Ordinal);
+        Assert.DoesNotContain("- A = John [male] (point of view", flagged, StringComparison.Ordinal);
+
+        string unflagged = AssignPrompt.BuildAssignPrompt(
+            characters, nameToCode, AssignParagraphs, chapters: new HashSet<int> { 5 })[1].Content;
+        Assert.DoesNotContain("point of view", unflagged, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Viewpoint_label_renders_for_every_flagged_entry_when_a_block_spans_chapters()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Erf", ["Erf"], "female") { ViewpointChapters = [1] },
+            new("Protagonist", ["Protagonist"], "male") { ViewpointChapters = [2] },
+        ];
+        var nameToCode = new Dictionary<string, string>
+        {
+            ["Erf"] = "E",
+            ["Protagonist"] = "P",
+        };
+
+        string user = AssignPrompt.BuildAssignPrompt(
+            characters, nameToCode, AssignParagraphs, chapters: new HashSet<int> { 1, 2 })[1].Content;
+
+        Assert.Contains("- E = Erf [female] (point of view: speaks as 'I')", user, StringComparison.Ordinal);
+        Assert.Contains("- P = Protagonist [male] (point of view: speaks as 'I')", user, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Narrator_abstain_example_teaches_the_torn_pick()
     {
         OnlinePromptExample example = AssignPrompt.GetAssignExamples()

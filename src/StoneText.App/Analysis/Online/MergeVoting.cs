@@ -348,6 +348,7 @@ public static class MergeVoting
             OnlineCharacter keep = characters[keepIndex];
             List<string> variations = [.. keep.Variations];
             string gender = keep.Gender;
+            IReadOnlyList<int> viewpointChapters = keep.ViewpointChapters;
             foreach (int index in group.Where(index => index != keepIndex))
             {
                 if (index < 0 || index >= characters.Count)
@@ -368,9 +369,16 @@ public static class MergeVoting
                 {
                     gender = absorbed.Gender;
                 }
+
+                viewpointChapters = OnlineCharacter.UnionViewpointChapters(
+                    viewpointChapters,
+                    absorbed.ViewpointChapters);
             }
 
-            result.Add(new OnlineCharacter(keep.CanonicalName, variations, gender));
+            result.Add(new OnlineCharacter(keep.CanonicalName, variations, gender)
+            {
+                ViewpointChapters = viewpointChapters,
+            });
             foreach (int index in group)
             {
                 mergedIndices.Add(index);
