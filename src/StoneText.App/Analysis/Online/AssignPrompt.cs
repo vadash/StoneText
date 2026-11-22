@@ -21,7 +21,7 @@ Your job is to read the numbered sentences and assign a speaker code from the ro
     public const string AssignRules = """
 1. SKIP NON-DIALOGUE:
    A line marked "(narration)" has no key and is never assigned; it is context for tracking the scene.
-   A keyed line in a mixed paragraph follows rule 10. Never invent a speaker for pure narration, even when it names a character.
+   A keyed line in a mixed paragraph follows rule 11. Never invent a speaker for pure narration, even when it names a character.
 
 2. SYSTEM MESSAGES = SYSTEM:
    If the text is a game message in brackets like [Level Up!], assign it to the System code.
@@ -58,15 +58,20 @@ Your job is to read the numbered sentences and assign a speaker code from the ro
    A short question, answer, or reply that follows a quote with no new speaker named stays with the current speaker. Continuity wins ties.
    Example: "Explain." "What do you need first?" -> both belong to the same speaker until another character is tagged or answers.
 
-10. MIXED PARAGRAPHS (DIALOGUE + NARRATION):
+10. PARAGRAPH UNITY:
+   A speech tag governs every quote in its paragraph. An action beat never transfers the turn; only a new tag, address, or handoff starts one.
+   A pronoun ("I", "my") inside a tagged paragraph loses to the tag: the tag owns the paragraph.
+   When a paragraph holds two tags, explicit tag priority still applies and the newer tag wins. Across paragraphs, rule 9 continues the turn.
+
+11. MIXED PARAGRAPHS (DIALOGUE + NARRATION):
    A paragraph that contains ANY quoted dialogue with a clear speaker belongs to that speaker, even if most of the paragraph is narration after the quote.
    Quoteless sentences inside that paragraph stay assignable because they continue the speaker's turn (dialogue adjacency), not because a name appears in them.
    The narration tail does not start a new turn and does NOT change the speaker. A character merely mentioned in narration is never the speaker; a mention counts only when a tag or beat ties a quote to that character.
 
-11. READ-ONLY CONTEXT:
+12. READ-ONLY CONTEXT:
    Lines inside <previous_context_do_not_assign> are context only. Their keys are never assignment keys.
 
-12. PROTAGONIST BIAS (WARNING):
+13. PROTAGONIST BIAS (WARNING):
    Do not default to the Protagonist. Assign the Protagonist only when the text names them ("I", "me", "my") or a tag does.
    When unsure, keep the evidence from the tag or the directive. Never swap a tagged female or authority speaker for the male Protagonist.
 
@@ -224,16 +229,18 @@ CRITICAL FORMAT RULES:
 [q5] "Explain." She folded her arms.
 [7z] "I will not suffer an illiterate educator in my house."
 [h2] "What do you need to make a working prototype?"
+[p7] "A simple spell," she said around the grape in her mouth. "My question?"
 [b1] I swallowed. "I can read, my Domina."
 [4n] The fire cracked in the hearth.
 """.Trim(),
             """
 {
-  "reasoning": "q5: directive + 'She'=Domina. h2: Domina continues her turn.",
+  "reasoning": "q5: directive + 'She'=Domina. p7: tag owns both quotes.",
   "assignments": {
     "q5": "D",
     "7z": "D",
     "h2": "D",
+    "p7": "D",
     "b1": "P"
   }
 }

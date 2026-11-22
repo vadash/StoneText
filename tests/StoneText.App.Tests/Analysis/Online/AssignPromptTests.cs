@@ -132,6 +132,44 @@ public sealed class AssignPromptTests
     }
 
     [Fact]
+    public void Paragraph_unity_rule_follows_turn_continuation_and_lets_the_tag_own_the_paragraph()
+    {
+        int continuation = AssignPrompt.AssignRules.IndexOf("9. TURN CONTINUATION", StringComparison.Ordinal);
+        int unity = AssignPrompt.AssignRules.IndexOf("10. PARAGRAPH UNITY:", StringComparison.Ordinal);
+
+        Assert.True(continuation >= 0, "The turn-continuation rule must stay in place.");
+        Assert.True(unity > continuation, "PARAGRAPH UNITY must follow the turn-continuation rule.");
+        Assert.Contains("A speech tag governs every quote in its paragraph", AssignPrompt.AssignRules, StringComparison.Ordinal);
+        Assert.Contains("An action beat never transfers the turn", AssignPrompt.AssignRules, StringComparison.Ordinal);
+        Assert.Contains("only a new tag, address, or handoff starts one", AssignPrompt.AssignRules, StringComparison.Ordinal);
+        Assert.Contains("loses to the tag", AssignPrompt.AssignRules, StringComparison.Ordinal);
+        Assert.Contains("the tag owns the paragraph", AssignPrompt.AssignRules, StringComparison.Ordinal);
+        Assert.Contains("11. MIXED PARAGRAPHS", AssignPrompt.AssignRules, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Paragraph_unity_keeps_explicit_tag_priority_for_two_tags_in_one_paragraph()
+    {
+        Assert.Contains("3. EXPLICIT TAGS OUTRANK EVERYTHING", AssignPrompt.AssignRules, StringComparison.Ordinal);
+        Assert.Contains("explicit tag priority still applies and the newer tag wins", AssignPrompt.AssignRules, StringComparison.Ordinal);
+        Assert.Contains("Across paragraphs, rule 9 continues the turn", AssignPrompt.AssignRules, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Authority_directive_example_keeps_a_tag_owned_second_quote_in_the_paragraph()
+    {
+        OnlinePromptExample example = AssignPrompt.GetAssignExamples()
+            .Single(example => example.Label == "(EN/AuthorityDirective)");
+
+        Assert.Contains(
+            "[p7] \"A simple spell,\" she said around the grape in her mouth. \"My question?\"",
+            example.Input,
+            StringComparison.Ordinal);
+        Assert.Contains("\"p7\": \"D\"", example.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"p7\": \"P\"", example.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Mixed_paragraph_rule_bases_quoteless_sentences_on_dialogue_adjacency()
     {
         Assert.Contains("dialogue adjacency", AssignPrompt.AssignRules, StringComparison.Ordinal);
@@ -426,16 +464,18 @@ Your job is to read the numbered sentences and assign a speaker code from the ro
 [q5] "Explain." She folded her arms.
 [7z] "I will not suffer an illiterate educator in my house."
 [h2] "What do you need to make a working prototype?"
+[p7] "A simple spell," she said around the grape in her mouth. "My question?"
 [b1] I swallowed. "I can read, my Domina."
 [4n] The fire cracked in the hearth.
 </input>
 <ideal_output>
 {
-  "reasoning": "q5: directive + 'She'=Domina. h2: Domina continues her turn.",
+  "reasoning": "q5: directive + 'She'=Domina. p7: tag owns both quotes.",
   "assignments": {
     "q5": "D",
     "7z": "D",
     "h2": "D",
+    "p7": "D",
     "b1": "P"
   }
 }
@@ -482,7 +522,7 @@ OUTPUT LANGUAGE PROTOCOL:
 <task_rules>
 1. SKIP NON-DIALOGUE:
    A line marked "(narration)" has no key and is never assigned; it is context for tracking the scene.
-   A keyed line in a mixed paragraph follows rule 10. Never invent a speaker for pure narration, even when it names a character.
+   A keyed line in a mixed paragraph follows rule 11. Never invent a speaker for pure narration, even when it names a character.
 
 2. SYSTEM MESSAGES = SYSTEM:
    If the text is a game message in brackets like [Level Up!], assign it to the System code.
@@ -519,15 +559,20 @@ OUTPUT LANGUAGE PROTOCOL:
    A short question, answer, or reply that follows a quote with no new speaker named stays with the current speaker. Continuity wins ties.
    Example: "Explain." "What do you need first?" -> both belong to the same speaker until another character is tagged or answers.
 
-10. MIXED PARAGRAPHS (DIALOGUE + NARRATION):
+10. PARAGRAPH UNITY:
+   A speech tag governs every quote in its paragraph. An action beat never transfers the turn; only a new tag, address, or handoff starts one.
+   A pronoun ("I", "my") inside a tagged paragraph loses to the tag: the tag owns the paragraph.
+   When a paragraph holds two tags, explicit tag priority still applies and the newer tag wins. Across paragraphs, rule 9 continues the turn.
+
+11. MIXED PARAGRAPHS (DIALOGUE + NARRATION):
    A paragraph that contains ANY quoted dialogue with a clear speaker belongs to that speaker, even if most of the paragraph is narration after the quote.
    Quoteless sentences inside that paragraph stay assignable because they continue the speaker's turn (dialogue adjacency), not because a name appears in them.
    The narration tail does not start a new turn and does NOT change the speaker. A character merely mentioned in narration is never the speaker; a mention counts only when a tag or beat ties a quote to that character.
 
-11. READ-ONLY CONTEXT:
+12. READ-ONLY CONTEXT:
    Lines inside <previous_context_do_not_assign> are context only. Their keys are never assignment keys.
 
-12. PROTAGONIST BIAS (WARNING):
+13. PROTAGONIST BIAS (WARNING):
    Do not default to the Protagonist. Assign the Protagonist only when the text names them ("I", "me", "my") or a tag does.
    When unsure, keep the evidence from the tag or the directive. Never swap a tagged female or authority speaker for the male Protagonist.
 
