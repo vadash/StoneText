@@ -16,18 +16,15 @@ internal static class OnlineAttribution
     /// <summary>
     /// The roster's canonical-name-to-code map. Codes are shuffled single uppercase base36
     /// characters, widened to two characters when the roster cannot fit one-character codes.
-    /// The narrator code is reserved, so no character can take it. The seed comes from the
-    /// roster itself, so every block of a run sees the same code for the same character.
-    /// This is the only code map; prompts and attribution both read it.
+    /// The seed comes from the roster itself, so every block of a run sees the same code for
+    /// the same character. This is the only code map; prompts and attribution both read it.
     /// </summary>
     internal static IReadOnlyDictionary<string, string> NameToCode(IReadOnlyList<OnlineCharacter> roster)
     {
         string rosterSeed = string.Join("\u001f", roster.Select(character => character.CanonicalName));
         int width = roster.Count >= 36 ? 2 : 1;
         string[] codes = PromptTopology.ShuffledCodes(
-                width, roster.Count + 1, PromptTopology.StableHash(rosterSeed), uppercase: true)
-            .Where(code => !string.Equals(code, PromptTopology.NarratorCode, StringComparison.Ordinal))
-            .Take(roster.Count)
+                width, roster.Count, PromptTopology.StableHash(rosterSeed), uppercase: true)
             .ToArray();
         var nameToCode = new Dictionary<string, string>(roster.Count, StringComparer.Ordinal);
         for (int index = 0; index < roster.Count; index++)

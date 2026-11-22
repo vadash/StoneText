@@ -27,6 +27,22 @@ public sealed class FrequencyCullTests
 
 
     [Fact]
+    public void Viewpoint_flagged_entry_survives_the_cull_below_threshold()
+    {
+        var characters = new OnlineCharacter[]
+        {
+            new("Alice", ["Alice"], "female"),
+            new("Protagonist", ["Protagonist"], "male") { ViewpointChapters = [4] },
+        };
+        string text = "Alice said hello. Alice went home. Alice slept.";
+
+        IReadOnlyList<OnlineCharacter> kept = FrequencyCull.Cull(characters, text);
+
+        Assert.Equal(["Alice", "Protagonist"], kept.Select(character => character.CanonicalName).ToArray());
+        Assert.Equal([4], kept[1].ViewpointChapters.ToArray());
+    }
+
+    [Fact]
     public void Total_cull_keeps_the_input_roster_for_downstream_assign()
     {
         var characters = new OnlineCharacter[]

@@ -210,12 +210,11 @@ public sealed class OnlineAttributionTests
         Assert.Equal(first.Select(entry => entry.Value), second.Select(entry => entry.Value));
         Assert.All(first.Values, code => Assert.Matches("^[0-9A-Z]$", code));
         Assert.Equal(2, first.Values.Distinct(StringComparer.Ordinal).Count());
-        Assert.DoesNotContain("N", first.Values);
         Assert.DoesNotContain(first.Values, code => code is "S001" or "S002");
     }
 
     [Fact]
-    public void NameToCode_widens_to_two_characters_from_thirty_six_and_never_mints_narrator()
+    public void NameToCode_widens_to_two_characters_from_thirty_six()
     {
         IReadOnlyList<OnlineCharacter> roster = Enumerable.Range(0, 36)
             .Select(index => new OnlineCharacter("Character " + index, ["Character " + index], "unknown"))
@@ -226,6 +225,5 @@ public sealed class OnlineAttributionTests
         Assert.Equal(36, nameToCode.Count);
         Assert.All(nameToCode.Values, code => Assert.Matches("^[0-9A-Z]{2}$", code));
         Assert.Equal(36, nameToCode.Values.Distinct(StringComparer.Ordinal).Count());
-        Assert.DoesNotContain("N", nameToCode.Values);
     }
 }

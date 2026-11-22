@@ -12,10 +12,10 @@ public static class AssignPrompt
 You are a dialogue matching bot.
 Your job is to read the numbered sentences and assign a speaker code from the roster to every sentence that contains dialogue, thought, or a system message.
 
-1. Read the speaker code list: one short code per character, plus N = Narrator.
+1. Read the speaker code list: one short code per character.
 2. Read the numbered paragraphs. Each line is "[key] sentence", where the key is a shuffled lowercase base36 key: two characters, or three in a very large block. Keys carry no order. A line that starts with "(narration)" has no key: it is context for tracking the scene and is never assigned.
 3. Decide who is speaking in each keyed paragraph.
-4. Output a JSON mapping each bracketed key to the correct speaker code. Use N when no roster voice fits, or when you are torn between two voices.
+4. Output a JSON mapping each bracketed key to the correct speaker code.
 """;
 
     public const string AssignRules = """
@@ -56,7 +56,6 @@ Your job is to read the numbered sentences and assign a speaker code from the ro
 9. TURN CONTINUATION (DEFAULT):
    Adjacent sentences in one scene keep the same speaker unless a tag, beat, address, or handoff signal names another speaker.
    A short question, answer, or reply that follows a quote with no new speaker named stays with the current speaker. Continuity wins ties.
-   When the current speaker is not established and two roster voices remain equally possible, map the key to N.
    Example: "Explain." "What do you need first?" -> both belong to the same speaker until another character is tagged or answers.
 
 10. MIXED PARAGRAPHS (DIALOGUE + NARRATION):
@@ -70,10 +69,6 @@ Your job is to read the numbered sentences and assign a speaker code from the ro
 12. PROTAGONIST BIAS (WARNING):
    Do not default to the Protagonist. Assign the Protagonist only when the text names them ("I", "me", "my") or a tag does.
    When unsure, keep the evidence from the tag or the directive. Never swap a tagged female or authority speaker for the male Protagonist.
-
-13. NARRATOR ABSTENTION (N):
-   N = Narrator. Map a key to N when no roster voice fits, or when the line is narration. When you are torn between two voices, choose N.
-   A deliberate N is correct; forcing a named character without text evidence is wrong.
 
 Reasoning policy: set "reasoning" to null by default. Use one terse note, at most 5 words, only for an ambiguous sentence or a corrected assignment. Never enumerate narration or obvious assignments. This overrides any general instruction to write reasoning.
 """;
@@ -89,7 +84,7 @@ Reasoning policy: set "reasoning" to null by default. Use one terse note, at mos
 
 CRITICAL FORMAT RULES:
 - The keys in "assignments" MUST be the exact bracketed keys shown before each sentence in <numbered_paragraphs>, two or three lowercase base36 characters (e.g., "q3", "7v"). Never renumber, never use sentence positions.
-- The values MUST be the short Speaker Codes listed in <speaker_codes>, one uppercase base36 character or two when the roster is large (e.g., "A", "B", "F7"), or "N" for the narrator abstention. NEVER use the character's full name.
+- The values MUST be the short Speaker Codes listed in <speaker_codes>, one uppercase base36 character or two when the roster is large (e.g., "A", "B", "F7"). NEVER use the character's full name.
 - Include only keys whose sentence has dialogue, thought, or a system message. Omit narration keys entirely. Never assign a "(narration)" line.
 - Never include a key from <previous_context_do_not_assign>.
 """;
@@ -243,32 +238,7 @@ CRITICAL FORMAT RULES:
   }
 }
 """.Trim(),
-            "(EN/AuthorityDirective)"),
-        new(
-            """
-[Speaker Codes]:
-- K = Wrena [female]
-- R = Yeva [female]
-- P = Protagonist [male]
-- N = Narrator (no roster voice fits, or the line is narration; when torn between two voices, N)
-
-[Numbered Paragraphs]:
-[t5] Wrena lowered her cup. "The east road is closed."
-[g2] "Since when?" Yeva asked.
-[7m] "Oh." She smiled at him.
-(narration) The fire cracked in the hearth.
-""".Trim(),
-            """
-{
-  "reasoning": "7m: two female voices, no tag.",
-  "assignments": {
-    "t5": "K",
-    "g2": "R",
-    "7m": "N"
-  }
-}
-""".Trim(),
-            "(EN/NarratorAbstain)")
+            "(EN/AuthorityDirective)")
     ];
 
     public static IReadOnlyList<OnlinePromptMessage> BuildAssignPrompt(IReadOnlyList<OnlineCharacter> characters, IReadOnlyDictionary<string, string> nameToCode, string numberedParagraphs, IReadOnlyList<string>? overlapSentences = null, bool repeatPrompt = false, IReadOnlySet<int>? chapters = null)
@@ -291,7 +261,6 @@ CRITICAL FORMAT RULES:
             + "6. Use the exact bracketed keys from <numbered_paragraphs>. Never assign keys from <previous_context_do_not_assign>.\n"
             + "7. Do not default to the Protagonist. Text evidence decides.\n"
             + "8. Adjacent sentences keep the current speaker unless a tag, beat, address, or handoff names another. Continuity wins ties.\n"
-            + "9. When no roster voice fits or you are torn between two voices, assign N. N is a deliberate narrator abstention.\n"
             + "Output the raw JSON now.");
         return PromptTopology.BuildMessages(systemBody, user + "\n\n" + constraints, repeatPrompt);
     }

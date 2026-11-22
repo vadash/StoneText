@@ -168,13 +168,23 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
-    public async Task Narrator_abstention_lands_in_unknown_spans()
+    public async Task Non_roster_narrator_code_lands_in_unknown_spans()
     {
         var wire = new FakeWire(
             """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"}]}""",
-            """{"merges":[]}""");
+            """{"merges":[]}""",
+            assignFactory: user =>
+            {
+                string[] keys = FakeWire.NumberedKeys(user);
+                string code = FakeWire.SpeakerCodes(user)[0];
+                return FakeWire.AssignmentsJson(keys
+                    .Select((key, index) => (Key: key, Code: index == 1 ? "N" : code))
+                    .ToArray());
+            });
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
-        string text = "\"Hello,\" said Alice. \"Goodbye,\" said Alice.";
+        string text = string.Join(
+            " ",
+            Enumerable.Range(0, 10).Select(index => $"\"Line {index},\" said Alice."));
 
         AnalysisResult result = await runner.AnalyzeAsync(
             [new Chapter(0, "Text/ch01.xhtml", text)],
@@ -183,10 +193,10 @@ public sealed class OnlineAnalysisRunnerTests
             CancellationToken.None);
 
         CharacterReview alice = Assert.Single(result.Characters);
-        Assert.Single(alice.Spans);
+        Assert.Equal(9, alice.PassageCount);
         SourceSpan unknown = Assert.Single(result.UnknownSpans);
         Assert.Equal(
-            "\"Goodbye,\" said Alice.",
+            "\"Line 1,\" said Alice.",
             text.Substring(unknown.CharStart, unknown.CharEnd - unknown.CharStart));
     }
 
@@ -482,7 +492,7 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.Contains(" = Domina [female]", speakerCodes, StringComparison.Ordinal);
         Assert.DoesNotContain("Domina_1", speakerCodes, StringComparison.Ordinal);
         Assert.DoesNotContain("Domina_2", speakerCodes, StringComparison.Ordinal);
-        Assert.Equal(2, speakerCodes.Split('\n').Length);
+        Assert.Single(speakerCodes.Split('\n'));
     }
 
     [Fact]
@@ -502,6 +512,31 @@ public sealed class OnlineAnalysisRunnerTests
         string speakerCodes = SpeakerCodeSection(Assert.Single(wire.AssignPrompts));
         Assert.Contains("Protagonist [male] (point of view: speaks as 'I')", speakerCodes, StringComparison.Ordinal);
         Assert.DoesNotContain("Alice [female] (point of view", speakerCodes, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Viewpoint_flagged_entry_below_the_frequency_threshold_survives_to_assign()
+    {
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Protagonist","variations":["Protagonist"],"gender":"male","viewpoint":true}]}""",
+            """{"merges":[]}""");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        string chapterText = string.Join(
+            "\n",
+            Enumerable.Range(0, 400).Select(index =>
+                $"\"Line {index},\" said Alice. Sentence {index} here with enough words to fill blocks and push the splitter past its budget."));
+
+        await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", chapterText)],
+            Options(wire.AppDirectory),
+            null,
+            CancellationToken.None);
+
+        string speakerCodes = string.Join(
+            "\n",
+            wire.AssignPrompts.Select(SpeakerCodeSection));
+        Assert.Contains("Alice [female]", speakerCodes, StringComparison.Ordinal);
+        Assert.Contains("Protagonist [male]", speakerCodes, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -731,7 +766,7 @@ public sealed class OnlineAnalysisRunnerTests
         private static readonly Regex SpeakerLine =
             new(@"^- ([0-9A-Z]+) = ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
-        private static string[] NumberedKeys(string user)
+        internal static string[] NumberedKeys(string user)
         {
             int start = user.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)
                 + "<numbered_paragraphs>\n".Length;
@@ -741,7 +776,7 @@ public sealed class OnlineAnalysisRunnerTests
                 .ToArray();
         }
 
-        private static string[] SpeakerCodes(string user)
+        internal static string[] SpeakerCodes(string user)
         {
             int start = user.IndexOf("<speaker_codes>\n", StringComparison.Ordinal)
                 + "<speaker_codes>\n".Length;
@@ -751,7 +786,7 @@ public sealed class OnlineAnalysisRunnerTests
                 .ToArray();
         }
 
-        private static string AssignmentsJson(params (string Key, string Code)[] entries) =>
+        internal static string AssignmentsJson(params (string Key, string Code)[] entries) =>
             "{\"reasoning\":\"x\",\"assignments\":{"
             + string.Join(",", entries.Select(entry => "\"" + entry.Key + "\":\"" + entry.Code + "\""))
             + "}}";

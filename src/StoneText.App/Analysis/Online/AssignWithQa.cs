@@ -7,12 +7,11 @@ namespace StoneText.App.Analysis.Online;
 /// to speaker codes, an optional QA pass corrects the draft, and only roster codes that resolve
 /// are returned by absolute sentence index. Sentences a caller marks unassignable, such as those
 /// from a paragraph with no quoted dialogue, render as bare narration context lines with no key,
-/// so the answer cannot name them and they stay unattributed. An answer may map a key to the
-/// reserved narrator code as a deliberate abstention. A failed draft or an unparsable answer
-/// resolves no codes; a failed QA keeps the draft. A stage call is usable only when at least 90% of its
-/// returned assignments name a sent key and a roster code or the narrator code; below that the
+/// so the answer cannot name them and they stay unattributed. A failed draft or an unparsable
+/// answer resolves no codes; a failed QA keeps the draft. A stage call is usable only when at
+/// least 90% of its returned assignments name a sent key and a roster code; below that the
 /// call fails into the retry. Residue above the gate drops, and the attribution module turns
-/// missing indices and narrator codes into the narrator fallback.
+/// missing indices and non-roster codes into the narrator fallback.
 /// </summary>
 public static class AssignWithQa
 {
@@ -208,9 +207,7 @@ public static class AssignWithQa
             }
 
             string code = entry.Value.GetString()!;
-            // N is a deliberate abstention, not an invented code, so it counts toward the gate.
-            bool knownCode = rosterCodes.Contains(code)
-                || string.Equals(code, PromptTopology.NarratorCode, StringComparison.Ordinal);
+            bool knownCode = rosterCodes.Contains(code);
             if (!keyToIndex.ContainsKey(entry.Name) || !knownCode)
             {
                 continue;

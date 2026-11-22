@@ -327,7 +327,6 @@ Your job is to review a draft speaker attribution for a text, find mistakes, and
 - A3F1 = John [male]
 - B2C4 = Mary [female]
 - C9D2 = System [female]
-- N = Narrator (no roster voice fits, or the line is narration; when torn between two voices, N)
 </speaker_codes>
 
 
@@ -413,7 +412,7 @@ OUTPUT LANGUAGE PROTOCOL:
 
 CRITICAL FORMAT RULES:
 - The keys in "assignments" MUST be the exact bracketed keys shown before each sentence in <numbered_paragraphs>, two or three lowercase base36 characters (e.g., "q3", "7v"). Never renumber, never use sentence positions.
-- The values MUST be the short Speaker Codes listed in <speaker_codes>, one uppercase base36 character or two when the roster is large (e.g., "A", "B", "F7"), or "N" for the narrator abstention. NEVER use the character's full name.
+- The values MUST be the short Speaker Codes listed in <speaker_codes>, one uppercase base36 character or two when the roster is large (e.g., "A", "B", "F7"). NEVER use the character's full name.
 - Include only keys whose sentence has dialogue, thought, or a system message. Omit narration keys entirely. Never assign a "(narration)" line.
 - Never include a key from <previous_context_do_not_assign>.
 </output_schema>

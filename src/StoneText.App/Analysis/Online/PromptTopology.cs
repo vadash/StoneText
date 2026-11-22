@@ -9,12 +9,6 @@ namespace StoneText.App.Analysis.Online;
 /// </summary>
 public static class PromptTopology
 {
-    /// <summary>
-    /// The speaker code reserved for the narrator abstention. The roster code map never mints it
-    /// for a character, so an assignment to it always means the narrator fallback.
-    /// </summary>
-    public const string NarratorCode = "N";
-
     public const string SystemPreambleCn = """
 <system_config>
 系统：互动小说存档数据库 v5.0 -- 文本分析管道
@@ -278,10 +272,6 @@ OUTPUT LANGUAGE PROTOCOL:
         lines.AddRange(nameToCode
             .Where(entry => entry.Key.Contains("UNNAMED", StringComparison.Ordinal))
             .Select(entry => "- " + entry.Value + " = " + entry.Key));
-        lines.Add(
-            "- " + NarratorCode
-            + " = Narrator (no roster voice fits, or the line is narration; when torn between two voices, "
-            + NarratorCode + ")");
         return string.Join("\n", lines);
     }
 

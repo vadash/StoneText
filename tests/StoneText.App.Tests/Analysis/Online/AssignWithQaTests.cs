@@ -419,30 +419,7 @@ public sealed class AssignWithQaTests
     }
 
     [Fact]
-    public async Task Torn_model_output_maps_a_key_to_the_narrator_code()
-    {
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
-            Characters,
-            NameToCode,
-            ["\"Hello,\" said Alice.", "\"Oh.\" She smiled at him.", "\"Hi,\" said Bob."],
-            0,
-            null,
-            (messages, stage) =>
-            {
-                string[] keys = NumberedKeys(messages);
-                return Task.FromResult<string?>(
-                    AssignmentsJson((keys[0], "A"), (keys[1], "N"), (keys[2], "B")));
-            },
-            false,
-            0);
-
-        Assert.Equal(
-            [(0, "A"), (1, "N"), (2, "B")],
-            result.OrderBy(entry => entry.Key).Select(entry => (entry.Key, entry.Value)).ToArray());
-    }
-
-    [Fact]
-    public async Task Narrator_abstention_counts_valid_at_the_ninety_percent_gate()
+    public async Task Narrator_code_is_an_unknown_code_and_maps_no_sentence()
     {
         int calls = 0;
 
@@ -460,16 +437,17 @@ public sealed class AssignWithQaTests
                     .Take(8)
                     .Select(key => (key, "A"))
                     .Append((keys[8], "N"))
-                    .Append(("hallucinated", "A"))
+                    .Append((keys[9], "B"))
                     .ToArray();
                 return Task.FromResult<string?>(AssignmentsJson(entries));
             },
             false,
-            1);
+            0);
 
         Assert.Equal(1, calls);
         Assert.Equal(9, result.Count);
-        Assert.Equal("N", result[8]);
+        Assert.DoesNotContain(8, result.Keys);
+        Assert.DoesNotContain("N", result.Values);
     }
 
     private static string[] TenSentences() =>

@@ -6,8 +6,10 @@ namespace StoneText.App.Analysis.Online;
 /// The edgetts pre-merge frequency cull as a pure offline filter: characters whose name
 /// variations appear fewer than the threshold in the text are hallucinated or ultra-minor
 /// and never reach the merge vote. Whole-word matching only, so a substring inside another
-/// word never counts. Variations shorter than three characters never count. The cull never
-/// empties the roster: a text that mentions nobody at threshold still assigns downstream.
+/// word never counts. Variations shorter than three characters never count. A character
+/// flagged as the first-person narrator in a block chapter survives regardless, because the
+/// story is told in its voice even when the name rarely appears. The cull never empties the
+/// roster: a text that mentions nobody at threshold still assigns downstream.
 /// </summary>
 public static partial class FrequencyCull
 {
@@ -23,6 +25,12 @@ public static partial class FrequencyCull
         var kept = new List<OnlineCharacter>(characters.Count);
         foreach (OnlineCharacter character in characters)
         {
+            if (character.ViewpointChapters.Count > 0)
+            {
+                kept.Add(character);
+                continue;
+            }
+
             int mentions = 0;
             foreach (string variation in character.Variations)
             {
