@@ -86,13 +86,12 @@ public sealed partial class AnalysisWorkflowTests
         string extract,
         string merge,
         Func<string, string> assign,
-        Func<string, string>? qa = null,
         int sendDelayMilliseconds = 0)
     {
         string epub = OnlineBookEpub(caseDirectory);
         string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-app");
         WriteOnlineEnv(appDirectory);
-        var handler = new OnlineChatHandler(extract, merge, assign, qa, sendDelayMilliseconds);
+        var handler = new OnlineChatHandler(extract, merge, assign, sendDelayMilliseconds);
         return ComposeOnline(caseDirectory, epub, appDirectory, handler);
     }
 
@@ -100,20 +99,6 @@ public sealed partial class AnalysisWorkflowTests
         """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""";
 
     private static readonly string OnlineMerge = """{"merges":[]}""";
-
-    private static string AssignAliceBobBob(string user)
-    {
-        string[] keys = NumberedKeys(user);
-        string[] codes = SpeakerCodes(user);
-        return AssignmentsJson((keys[0], codes[0]), (keys[1], codes[1]), (keys[2], codes[1]));
-    }
-
-    private static string QaAliceAliceBob(string user)
-    {
-        string[] keys = NumberedKeys(user);
-        string[] codes = SpeakerCodes(user);
-        return AssignmentsJson((keys[0], codes[0]), (keys[1], codes[0]), (keys[2], codes[1]));
-    }
 
     private static string AssignEverySentenceToFirstSpeaker(string user)
     {
@@ -164,7 +149,6 @@ public sealed partial class AnalysisWorkflowTests
         string extract,
         string merge,
         Func<string, string> assign,
-        Func<string, string>? qa,
         int sendDelayMilliseconds = 0) : HttpMessageHandler
     {
         private int _active;
@@ -194,11 +178,9 @@ public sealed partial class AnalysisWorkflowTests
                 .Select(message => message.GetProperty("content").GetString() ?? "")
                 .ToArray();
             string user = roles[^1];
-            bool isExtract = !user.Contains("<draft_assignments>", StringComparison.Ordinal)
-                && !user.Contains("<character_list>", StringComparison.Ordinal)
+            bool isExtract = !user.Contains("<character_list>", StringComparison.Ordinal)
                 && !user.Contains("<speaker_codes>", StringComparison.Ordinal);
-            bool isAssign = user.Contains("<speaker_codes>", StringComparison.Ordinal)
-                || user.Contains("<draft_assignments>", StringComparison.Ordinal);
+            bool isAssign = user.Contains("<speaker_codes>", StringComparison.Ordinal);
             int current = Interlocked.Increment(ref _active);
             int observed = Volatile.Read(ref _maxInFlight);
             while (current > observed
@@ -221,13 +203,11 @@ public sealed partial class AnalysisWorkflowTests
             {
                 if (sendDelayMilliseconds > 0)
                     await Task.Delay(sendDelayMilliseconds, CancellationToken.None).ConfigureAwait(false);
-                string content = user.Contains("<draft_assignments>", StringComparison.Ordinal)
-                    ? (qa is null ? assign(user) : qa(user))
-                    : user.Contains("<character_list>", StringComparison.Ordinal)
-                        ? merge
-                        : user.Contains("<speaker_codes>", StringComparison.Ordinal)
-                            ? assign(user)
-                            : extract;
+                string content = user.Contains("<character_list>", StringComparison.Ordinal)
+                    ? merge
+                    : user.Contains("<speaker_codes>", StringComparison.Ordinal)
+                        ? assign(user)
+                        : extract;
                 string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -305,50 +285,13 @@ public sealed partial class AnalysisWorkflowTests
             caseDirectory,
             epub,
             appDirectory,
-            new OnlineChatHandler(OnlineExtract, OnlineMerge, AssignEverySentenceToFirstSpeaker, null));
+            new OnlineChatHandler(OnlineExtract, OnlineMerge, AssignEverySentenceToFirstSpeaker));
 
         await online.ViewModel.AnalyzeAsync();
 
         Assert.Contains(".env", online.ViewModel.BookFailureText, StringComparison.Ordinal);
         Assert.Empty(online.ViewModel.ReviewRows);
         Assert.Null(online.Workflow.ReadSnapshot().Analysis);
-    }
-
-    [Fact]
-    public async Task Online_qa_toggle_off_keeps_the_draft_attribution()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-qa-off");
-        OnlineComposition online = ComposeOnlineBook(
-            caseDirectory, OnlineExtract, OnlineMerge, AssignAliceBobBob, QaAliceAliceBob);
-        online.ViewModel.OnlineQaEnabled = false;
-
-        await online.ViewModel.AnalyzeAsync();
-        Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
-        AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
-        CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
-        CharacterReview bob = result.Characters.Single(character => character.DisplayName == "Bob");
-        Assert.Equal(1, alice.PassageCount);
-        Assert.Equal(2, bob.PassageCount);
-    }
-
-    [Fact]
-    public async Task Online_qa_toggle_on_applies_the_correction()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-qa-on");
-        OnlineComposition online = ComposeOnlineBook(
-            caseDirectory, OnlineExtract, OnlineMerge, AssignAliceBobBob, QaAliceAliceBob);
-        online.ViewModel.OnlineQaEnabled = true;
-
-        await online.ViewModel.AnalyzeAsync();
-        Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
-        AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
-        CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
-        CharacterReview bob = result.Characters.Single(character => character.DisplayName == "Bob");
-        Assert.Equal(2, alice.PassageCount);
-        Assert.Equal(CastingPreference.Female, alice.Suggestion);
-        Assert.Equal(PreferenceSource.GenderTag, alice.PreferenceSource);
-        Assert.Equal(CastingPreference.Male, bob.Suggestion);
-        Assert.Equal(PreferenceSource.GenderTag, bob.PreferenceSource);
     }
 
     [Fact]
@@ -386,7 +329,6 @@ public sealed partial class AnalysisWorkflowTests
             """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"}]}""",
             """{"merges":[]}""",
             AssignEverySentenceToFirstSpeaker,
-            null,
             sendDelayMilliseconds: 50);
         OnlineComposition online = ComposeOnline(
             caseDirectory,

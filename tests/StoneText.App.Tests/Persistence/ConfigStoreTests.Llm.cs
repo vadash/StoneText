@@ -16,7 +16,6 @@ public sealed partial class ConfigStoreTests
         AppConfig config = ConfigStore.Load(directory);
 
         Assert.Equal(4, config.LlmConcurrency);
-        Assert.False(config.OnlineQaEnabled);
         Assert.False(config.OnlineStreamingEnabled);
     }
 
@@ -25,12 +24,11 @@ public sealed partial class ConfigStoreTests
     {
         string directory = WriteConfig(
             DefaultPhonon,
-            llm: """{ "concurrency": 7, "qa_enabled": false, "streaming_enabled": true }""");
+            llm: """{ "concurrency": 7, "streaming_enabled": true }""");
 
         AppConfig config = ConfigStore.Load(directory);
 
         Assert.Equal(7, config.LlmConcurrency);
-        Assert.False(config.OnlineQaEnabled);
         Assert.True(config.OnlineStreamingEnabled);
     }
 
@@ -41,7 +39,7 @@ public sealed partial class ConfigStoreTests
     {
         string directory = WriteConfig(
             DefaultPhonon,
-            llm: $$"""{ "concurrency": {{concurrency}}, "qa_enabled": true, "streaming_enabled": false }""");
+            llm: $$"""{ "concurrency": {{concurrency}}, "streaming_enabled": false }""");
 
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
 
@@ -50,8 +48,7 @@ public sealed partial class ConfigStoreTests
     }
 
     [Theory]
-    [InlineData("""{ "concurrency": 4, "qa_enabled": "yes", "streaming_enabled": false }""", "llm.qa_enabled")]
-    [InlineData("""{ "concurrency": 4, "qa_enabled": true, "streaming_enabled": 1 }""", "llm.streaming_enabled")]
+    [InlineData("""{ "concurrency": 4, "streaming_enabled": 1 }""", "llm.streaming_enabled")]
     public void Non_bool_llm_flag_is_rejected_by_field(string llm, string field)
     {
         string directory = WriteConfig(DefaultPhonon, llm: llm);
@@ -69,7 +66,6 @@ public sealed partial class ConfigStoreTests
         AppConfig config = ValidConfig(directory) with
         {
             LlmConcurrency = 7,
-            OnlineQaEnabled = false,
             OnlineStreamingEnabled = true,
         };
 
@@ -77,7 +73,6 @@ public sealed partial class ConfigStoreTests
         AppConfig loaded = ConfigStore.Load(directory);
 
         Assert.Equal(7, loaded.LlmConcurrency);
-        Assert.False(loaded.OnlineQaEnabled);
         Assert.True(loaded.OnlineStreamingEnabled);
         string text = File.ReadAllText(Path.Combine(directory, "config.json"));
         Assert.Contains("\"llm\"", text, StringComparison.Ordinal);
@@ -91,7 +86,6 @@ public sealed partial class ConfigStoreTests
         AppConfig current = ValidConfig(directory) with
         {
             LlmConcurrency = 7,
-            OnlineQaEnabled = false,
             OnlineStreamingEnabled = false,
         };
         const string json = """{ "llm": { "streaming_enabled": true } }""";
@@ -99,10 +93,9 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(1, imported.Applied);
-        Assert.Equal(27, imported.Kept);
+        Assert.Equal(26, imported.Kept);
         Assert.Equal(0, imported.Ignored);
         Assert.Equal(7, imported.Config.LlmConcurrency);
-        Assert.False(imported.Config.OnlineQaEnabled);
         Assert.True(imported.Config.OnlineStreamingEnabled);
     }
 }

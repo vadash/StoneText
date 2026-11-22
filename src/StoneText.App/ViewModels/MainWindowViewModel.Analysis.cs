@@ -505,7 +505,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             new OnlineAnalysisOptions(
                 _document.AppDirectory,
                 Math.Clamp(_document.Current.LlmConcurrency, 1, 8),
-                OnlineQaEnabled,
                 OnlineStreamingEnabled),
             progress,
             cancellationToken);

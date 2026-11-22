@@ -219,8 +219,8 @@
                                 <!-- Line 1 (mode line): offline/online choice plus online options and the unavailable reason. -->
                                 <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal">
                                     <!-- The attribution source sits above Analyze: offline BookNLP is
-                                         the default with no settings; online analysis holds its QA and
-                                         streaming toggles in the expander. -->
+                                         the default with no settings; online analysis holds its
+                                         streaming toggle in the expander. -->
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <RadioButton Content="Offline BookNLP" GroupName="AttributionSource"
                                                      IsChecked="{Binding IsBookNlpSelected, Mode=OneWay}"
@@ -238,9 +238,6 @@
                                               Visibility="{Binding IsOnlineSelected, Converter={StaticResource BoolToVisibility}}"
                                               AutomationProperties.AutomationId="OnlineOptionsExpander">
                                         <StackPanel Margin="0,4,0,0">
-                                            <CheckBox Content="QA pass" Margin="0,0,0,4"
-                                                      IsChecked="{Binding OnlineQaEnabled, Mode=TwoWay}"
-                                                      AutomationProperties.AutomationId="OnlineQaToggle" />
                                             <CheckBox Content="Streaming"
                                                       IsChecked="{Binding OnlineStreamingEnabled, Mode=TwoWay}"
                                                       AutomationProperties.AutomationId="OnlineStreamingToggle" />

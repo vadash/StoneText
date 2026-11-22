@@ -5,117 +5,47 @@ using Xunit;
 namespace StoneText.App.Tests.Analysis.Online;
 
 /// <summary>
-/// The draft plus QA routing at the online-analysis seam: a flawed draft is corrected by QA,
-/// a failed QA keeps the draft, QA off returns the draft, draft failure resolves no codes,
-/// a call below the 90% reference gate fails into the retry, residue above the gate drops,
-/// and hashed sentence keys map back to absolute indices. Only resolved roster codes are
-/// returned; the attribution module turns a missing index into the narrator.
+/// The assign stage at the online-analysis seam: one scripted call maps speakers, a failed call
+/// resolves no codes, a call below the 90% reference gate fails into the retry, residue above
+/// the gate drops, and hashed sentence keys map back to absolute indices. Only resolved roster
+/// codes are returned; the attribution module turns a missing index into the narrator.
 /// </summary>
-public sealed class AssignWithQaTests
+public sealed class AssignStageTests
 {
     [Fact]
-    public async Task Qa_corrects_a_flawed_draft_vocative_trap()
+    public async Task Assign_runs_one_call_and_never_a_correction_stage()
     {
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+        int calls = 0;
+
+        IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
             Characters,
             NameToCode,
-            ["\"Hello Bob,\" said Alice.", "\"Hi Alice,\" replied Bob."],
+            ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
             0,
             null,
-            (messages, stage) =>
+            (messages) =>
             {
-                string[] keys = NumberedKeys(messages);
-                return Task.FromResult<string?>(stage == "assign"
-                    ? AssignmentsJson((keys[0], "B"), (keys[1], "A"))
-                    : AssignmentsJson((keys[0], "A"), (keys[1], "B")));
-            },
-            true,
-            3);
-
-        Assert.Equal(
-            [(0, "A"), (1, "B")],
-            result.OrderBy(entry => entry.Key).Select(entry => (entry.Key, entry.Value)).ToArray());
-    }
-
-    [Fact]
-    public async Task Qa_failure_keeps_the_draft()
-    {
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
-            Characters,
-            NameToCode,
-            ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
-            0,
-            null,
-            (messages, stage) => stage == "assign"
-                ? Task.FromResult<string?>(AssignmentsJsonFor(messages, "A", "B"))
-                : Task.FromException<string?>(new InvalidOperationException("qa blew up")),
-            true,
-            1);
-
-        Assert.Equal(
-            [(0, "A"), (1, "B")],
-            result.OrderBy(entry => entry.Key).Select(entry => (entry.Key, entry.Value)).ToArray());
-    }
-
-    [Fact]
-    public async Task Qa_null_answers_keep_the_draft()
-    {
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
-            Characters,
-            NameToCode,
-            ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
-            0,
-            null,
-            (messages, stage) => Task.FromResult<string?>(
-                stage == "assign" ? AssignmentsJsonFor(messages, "A", "B") : null),
-            true,
-            1);
-
-        Assert.Equal(
-            [(0, "A"), (1, "B")],
-            result.OrderBy(entry => entry.Key).Select(entry => (entry.Key, entry.Value)).ToArray());
-    }
-
-    [Fact]
-    public async Task Qa_off_returns_the_draft_without_a_qa_call()
-    {
-        int qaCalls = 0;
-
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
-            Characters,
-            NameToCode,
-            ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
-            0,
-            null,
-            (messages, stage) =>
-            {
-                if (stage == "qa")
-                {
-                    qaCalls++;
-                }
-
+                calls++;
                 return Task.FromResult<string?>(AssignmentsJsonFor(messages, "A", "B"));
             },
-            false,
             3);
 
+        Assert.Equal(1, calls);
         Assert.Equal(
             [(0, "A"), (1, "B")],
             result.OrderBy(entry => entry.Key).Select(entry => (entry.Key, entry.Value)).ToArray());
-        Assert.Equal(0, qaCalls);
     }
 
     [Fact]
     public async Task Draft_failure_resolves_no_codes()
     {
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
             Characters,
             NameToCode,
             ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
             0,
             null,
-            (messages, stage) => Task.FromResult<string?>(null),
-            true,
+            (messages) => Task.FromResult<string?>(null),
             1);
 
         Assert.Empty(result);
@@ -124,14 +54,13 @@ public sealed class AssignWithQaTests
     [Fact]
     public async Task Draft_parse_failure_resolves_no_codes()
     {
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
             Characters,
             NameToCode,
             ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
             0,
             null,
-            (messages, stage) => Task.FromResult<string?>("{\"reasoning\":\"no assignments here\"}"),
-            true,
+            (messages) => Task.FromResult<string?>("{\"reasoning\":\"no assignments here\"}"),
             1);
 
         Assert.Empty(result);
@@ -142,13 +71,13 @@ public sealed class AssignWithQaTests
     {
         string[] sentences = TenSentences();
 
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
             Characters,
             NameToCode,
             sentences,
             0,
             null,
-            (messages, stage) =>
+            (messages) =>
             {
                 string[] keys = NumberedKeys(messages);
                 (string Key, string Code)[] entries = keys
@@ -158,7 +87,6 @@ public sealed class AssignWithQaTests
                     .ToArray();
                 return Task.FromResult<string?>(AssignmentsJson(entries));
             },
-            false,
             0);
 
         Assert.Equal(9, result.Count);
@@ -168,18 +96,17 @@ public sealed class AssignWithQaTests
     [Fact]
     public async Task Missing_indices_are_omitted_for_the_module_to_fall_back()
     {
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
             Characters,
             NameToCode,
             ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
             0,
             null,
-            (messages, stage) =>
+            (messages) =>
             {
                 string[] keys = NumberedKeys(messages);
                 return Task.FromResult<string?>(AssignmentsJson((keys[0], "A")));
             },
-            false,
             0);
 
         Assert.Equal([(0, "A")], result.Select(entry => (entry.Key, entry.Value)).ToArray());
@@ -190,13 +117,13 @@ public sealed class AssignWithQaTests
     {
         int assignCalls = 0;
 
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
             Characters,
             NameToCode,
             TenSentences(),
             0,
             null,
-            (messages, stage) =>
+            (messages) =>
             {
                 string[] keys = NumberedKeys(messages);
                 assignCalls++;
@@ -214,55 +141,11 @@ public sealed class AssignWithQaTests
                 return Task.FromResult<string?>(
                     AssignmentsJson(keys.Select(key => (key, "A")).ToArray()));
             },
-            false,
             1);
 
         Assert.Equal(2, assignCalls);
         Assert.Equal(10, result.Count);
         Assert.All(result.Values, code => Assert.Equal("A", code));
-    }
-
-    [Fact]
-    public async Task Qa_below_the_gate_fails_the_call_and_the_retry_fires()
-    {
-        int qaCalls = 0;
-
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
-            Characters,
-            NameToCode,
-            TenSentences(),
-            0,
-            null,
-            (messages, stage) =>
-            {
-                string[] keys = NumberedKeys(messages);
-                if (stage == "assign")
-                {
-                    return Task.FromResult<string?>(
-                        AssignmentsJson(keys.Select(key => (key, "A")).ToArray()));
-                }
-
-                qaCalls++;
-                if (qaCalls == 1)
-                {
-                    (string Key, string Code)[] bad = keys
-                        .Take(8)
-                        .Select(key => (key, "A"))
-                        .Append(("hallucinated-one", "A"))
-                        .Append(("hallucinated-two", "A"))
-                        .ToArray();
-                    return Task.FromResult<string?>(AssignmentsJson(bad));
-                }
-
-                return Task.FromResult<string?>(
-                    AssignmentsJson(keys.Select(key => (key, "B")).ToArray()));
-            },
-            true,
-            1);
-
-        Assert.Equal(2, qaCalls);
-        Assert.Equal(10, result.Count);
-        Assert.All(result.Values, code => Assert.Equal("B", code));
     }
 
     [Fact]
@@ -279,13 +162,13 @@ public sealed class AssignWithQaTests
         static async Task<(int Calls, int Resolved)> RunAsync(int validCount)
         {
             int calls = 0;
-            IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+            IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
                 Characters,
                 NameToCode,
                 TenSentences(),
                 0,
                 null,
-                (messages, stage) =>
+                (messages) =>
                 {
                     calls++;
                     string[] keys = NumberedKeys(messages);
@@ -296,7 +179,6 @@ public sealed class AssignWithQaTests
                         .ToArray();
                     return Task.FromResult<string?>(AssignmentsJson(entries));
                 },
-                false,
                 0);
             return (calls, result.Count);
         }
@@ -305,18 +187,17 @@ public sealed class AssignWithQaTests
     [Fact]
     public async Task System_voice_is_returned_as_a_roster_code_without_touching_gender()
     {
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
             Characters,
             NameToCode,
             ["[Level up!]"],
             7,
             null,
-            (messages, stage) =>
+            (messages) =>
             {
                 string[] keys = NumberedKeys(messages);
                 return Task.FromResult<string?>(AssignmentsJson((keys[0], "C")));
             },
-            false,
             0);
 
         Assert.Equal([(7, "C")], result.Select(entry => (entry.Key, entry.Value)).ToArray());
@@ -326,13 +207,13 @@ public sealed class AssignWithQaTests
     [Fact]
     public async Task Overlap_keys_are_read_only_and_never_enter_the_assignment_map()
     {
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
             Characters,
             NameToCode,
             TenSentences(),
             0,
             ["Previous line."],
-            (messages, stage) =>
+            (messages) =>
             {
                 string[] keys = NumberedKeys(messages);
                 string[] overlap = OverlapKeys(messages);
@@ -342,7 +223,6 @@ public sealed class AssignWithQaTests
                     .ToArray();
                 return Task.FromResult<string?>(AssignmentsJson(entries));
             },
-            false,
             0);
 
         Assert.Equal(Enumerable.Range(0, 10).ToArray(), result.Keys.OrderBy(index => index).ToArray());
@@ -367,18 +247,17 @@ public sealed class AssignWithQaTests
         static async Task<string[]> CapturedKeysAsync()
         {
             string[]? captured = null;
-            await AssignWithQa.AssignBlockAsync(
+            await AssignStage.AssignBlockAsync(
                 Characters,
                 NameToCode,
                 ["One.", "Two.", "Three.", "Four."],
                 0,
                 null,
-                (messages, stage) =>
+                (messages) =>
                 {
                     captured = NumberedKeys(messages);
                     return Task.FromResult<string?>(AssignmentsJson());
                 },
-                false,
                 0);
             return captured!;
         }
@@ -391,20 +270,19 @@ public sealed class AssignWithQaTests
         string? promptText = null;
         int keyCount = 0;
 
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
             Characters,
             NameToCode,
             sentences,
             0,
             null,
-            (messages, stage) =>
+            (messages) =>
             {
                 promptText = messages[^1].Content;
                 string[] keys = NumberedKeys(messages);
                 keyCount = keys.Length;
                 return Task.FromResult<string?>(AssignmentsJson(keys.Select(key => (key, "B")).ToArray()));
             },
-            false,
             0,
             assignable: [true, false, true]);
 
@@ -423,13 +301,13 @@ public sealed class AssignWithQaTests
     {
         int calls = 0;
 
-        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
             Characters,
             NameToCode,
             TenSentences(),
             0,
             null,
-            (messages, stage) =>
+            (messages) =>
             {
                 calls++;
                 string[] keys = NumberedKeys(messages);
@@ -441,7 +319,6 @@ public sealed class AssignWithQaTests
                     .ToArray();
                 return Task.FromResult<string?>(AssignmentsJson(entries));
             },
-            false,
             0);
 
         Assert.Equal(1, calls);

@@ -83,7 +83,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         _clock = clock ?? (() => DateTimeOffset.Now);
         _document = document;
         _llmEntryCount = Math.Max(0, llmEntryCount?.Invoke() ?? 0);
-        _onlineQaEnabled = document.Current.OnlineQaEnabled;
         _onlineStreamingEnabled = document.Current.OnlineStreamingEnabled;
         SelectBookNlpCommand = new RelayCommand(() => SelectedAttributionSource = AttributionSource.BookNlp);
         SelectOnlineCommand = new RelayCommand(

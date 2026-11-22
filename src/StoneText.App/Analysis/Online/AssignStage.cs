@@ -3,21 +3,20 @@ using System.Text.Json;
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>
-/// The edgetts assign stage as a pure offline block: a scripted draft maps hashed paragraph keys
-/// to speaker codes, an optional QA pass corrects the draft, and only roster codes that resolve
-/// are returned by absolute sentence index. Sentences a caller marks unassignable, such as those
-/// from a paragraph with no quoted dialogue, render as bare narration context lines with no key,
-/// so the answer cannot name them and they stay unattributed. A failed draft or an unparsable
-/// answer resolves no codes; a failed QA keeps the draft. A stage call is usable only when at
-/// least 90% of its returned assignments name a sent key and a roster code; below that the
-/// call fails into the retry. Residue above the gate drops, and the attribution module turns
-/// missing indices and non-roster codes into the narrator fallback.
+/// The edgetts assign stage as a pure offline block: a scripted call maps hashed paragraph keys
+/// to speaker codes, and only roster codes that resolve are returned by absolute sentence index.
+/// Sentences a caller marks unassignable, such as those from a paragraph with no quoted dialogue,
+/// render as bare narration context lines with no key, so the answer cannot name them and they
+/// stay unattributed. A failed call or an unparsable answer resolves no codes. A call is usable
+/// only when at least 90% of its returned assignments name a sent key and a roster code; below
+/// that the call fails into the retry. Residue above the gate drops, and the attribution module
+/// turns missing indices and non-roster codes into the narrator fallback.
 /// </summary>
-public static class AssignWithQa
+public static class AssignStage
 {
     /// <summary>
-    /// Attributes one block of sentences: drafts speakers, optionally corrects them with a QA
-    /// pass, and keeps only resolved roster codes by absolute sentence index.
+    /// Attributes one block of sentences: drafts speakers and keeps only resolved roster codes
+    /// by absolute sentence index.
     /// </summary>
     /// <param name="characters">The roster in speaker-code list order.</param>
     /// <param name="nameToCode">The roster mapping from canonical name to speaker code.</param>
@@ -25,11 +24,10 @@ public static class AssignWithQa
     /// <param name="sentenceStartIndex">The absolute index of the first block sentence.</param>
     /// <param name="overlapSentences">Read-only context from the previous block, never assigned.</param>
     /// <param name="transport">
-    /// One scripted answer per stage: the prompt plus the stage name ("assign" or "qa"),
-    /// answering the assignments JSON or null on failure. A throw counts as a failure too.
+    /// One scripted answer per attempt: the prompt, answering the assignments JSON or null on
+    /// failure. A throw counts as a failure too.
     /// </param>
-    /// <param name="useQa">True to correct the draft with a QA pass; false to keep the draft.</param>
-    /// <param name="retryCount">The retries after the initial attempt, per stage call.</param>
+    /// <param name="retryCount">The retries after the initial attempt.</param>
     /// <param name="blockIndex">The zero-based block in the run; seeds this block's sentence keys.</param>
     /// <param name="assignable">
     /// One flag per block sentence; false sentences render as bare narration lines with no key.
@@ -46,8 +44,7 @@ public static class AssignWithQa
         IReadOnlyList<string> blockSentences,
         int sentenceStartIndex = 0,
         IReadOnlyList<string>? overlapSentences = null,
-        Func<IReadOnlyList<OnlinePromptMessage>, string, Task<string?>>? transport = null,
-        bool useQa = false,
+        Func<IReadOnlyList<OnlinePromptMessage>, Task<string?>>? transport = null,
         int retryCount = 3,
         int blockIndex = 0,
         IReadOnlyList<bool>? assignable = null,
@@ -97,34 +94,15 @@ public static class AssignWithQa
         IReadOnlyList<OnlinePromptMessage> draftPrompt =
             AssignPrompt.BuildAssignPrompt(characters, nameToCode, numberedParagraphs, overlapSentences, chapters: chapters);
         HashSet<string> rosterCodes = nameToCode.Values.ToHashSet(StringComparer.Ordinal);
-        Dictionary<string, string>? draft = await TryCallAsync(
+        Dictionary<string, string>? chosen = await TryCallAsync(
             draftPrompt,
-            "assign",
             transport,
             keyToIndex,
             rosterCodes,
             retryCount).ConfigureAwait(false);
-        if (draft is null)
+        if (chosen is null)
         {
             return new Dictionary<int, string>();
-        }
-
-        Dictionary<string, string> chosen = draft;
-        if (useQa)
-        {
-            IReadOnlyList<OnlinePromptMessage> qaPrompt =
-                QaPrompt.BuildQaPrompt(characters, nameToCode, numberedParagraphs, draft, overlapSentences, chapters: chapters);
-            Dictionary<string, string>? corrected = await TryCallAsync(
-                qaPrompt,
-                "qa",
-                transport,
-                keyToIndex,
-                rosterCodes,
-                retryCount).ConfigureAwait(false);
-            if (corrected is not null)
-            {
-                chosen = corrected;
-            }
         }
 
         var resolved = new Dictionary<int, string>(chosen.Count);
@@ -138,8 +116,7 @@ public static class AssignWithQa
 
     private static async Task<Dictionary<string, string>?> TryCallAsync(
         IReadOnlyList<OnlinePromptMessage> prompt,
-        string stage,
-        Func<IReadOnlyList<OnlinePromptMessage>, string, Task<string?>>? transport,
+        Func<IReadOnlyList<OnlinePromptMessage>, Task<string?>>? transport,
         IReadOnlyDictionary<string, int> keyToIndex,
         IReadOnlySet<string> rosterCodes,
         int retryCount)
@@ -150,7 +127,7 @@ public static class AssignWithQa
             string? json;
             try
             {
-                json = transport is null ? null : await transport(prompt, stage).ConfigureAwait(false);
+                json = transport is null ? null : await transport(prompt).ConfigureAwait(false);
             }
             catch (Exception)
             {

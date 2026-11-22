@@ -13,17 +13,16 @@ internal enum AttributionSource
 
 /// <summary>
 /// The Book screen's attribution source beside the Analyze action: offline BookNLP, the default
-/// with no settings, or online analysis with a QA toggle defaulting off and a streaming toggle
-/// defaulting off. Both toggles persist through the configuration the same way the chain toggles
-/// do. While the counted entries are zero the online option stays unselectable with the reason
-/// naming the missing entries, so the gate reads before any run starts.
+/// with no settings, or online analysis with a streaming toggle defaulting off. The toggle
+/// persists through the configuration the same way the chain toggles do. While the counted
+/// entries are zero the online option stays unselectable with the reason naming the missing
+/// entries, so the gate reads before any run starts.
 /// </summary>
 internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
     private readonly ConfigDocument _document;
     private readonly int _llmEntryCount;
     private AttributionSource _selectedAttributionSource = AttributionSource.BookNlp;
-    private bool _onlineQaEnabled;
     private bool _onlineStreamingEnabled;
 
     /// <summary>The chosen source; a request for online without entries keeps BookNLP.</summary>
@@ -71,20 +70,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <summary>Whether the unavailable reason shows.</summary>
     public bool HasOnlineUnavailableReason => !CanSelectOnline;
 
-    /// <summary>The online QA pass toggle; persists through the configuration on change.</summary>
-    public bool OnlineQaEnabled
-    {
-        get => _onlineQaEnabled;
-        set
-        {
-            if (_onlineQaEnabled == value)
-                return;
-            _onlineQaEnabled = value;
-            Raise(nameof(OnlineQaEnabled));
-            PersistAttributionToggles();
-        }
-    }
-
     /// <summary>The online streaming toggle; persists through the configuration on change.</summary>
     public bool OnlineStreamingEnabled
     {
@@ -95,29 +80,26 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 return;
             _onlineStreamingEnabled = value;
             Raise(nameof(OnlineStreamingEnabled));
-            PersistAttributionToggles();
+            PersistAttributionToggle();
         }
     }
 
     /// <summary>
-    /// Writes both toggles as one record. A refused write restores the toggles from the running
+    /// Writes the toggle as one record. A refused write restores the toggle from the running
     /// document and reports on the Book failure line, so the display never disagrees with the file.
     /// </summary>
-    private void PersistAttributionToggles()
+    private void PersistAttributionToggle()
     {
         try
         {
             _document.Save(_document.Current with
             {
-                OnlineQaEnabled = _onlineQaEnabled,
                 OnlineStreamingEnabled = _onlineStreamingEnabled,
             });
         }
         catch (BootstrapFailedException failure)
         {
-            _onlineQaEnabled = _document.Current.OnlineQaEnabled;
             _onlineStreamingEnabled = _document.Current.OnlineStreamingEnabled;
-            Raise(nameof(OnlineQaEnabled));
             Raise(nameof(OnlineStreamingEnabled));
             BookFailureText = failure.Message;
         }

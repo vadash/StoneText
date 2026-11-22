@@ -15,8 +15,8 @@ namespace StoneText.App.Tests.Analysis.Online;
 
 /// <summary>
 /// The live online pipeline at the chapter seam: canned extract, merge, and assign stages
-/// yield characters with spans and unknown-span routing, QA behavior keeps the draft on
-/// failure or opt-out, concurrency stays capped, and wire failures name the entry and block.
+/// yield characters with spans and unknown-span routing, concurrency stays capped, and wire
+/// failures name the entry and block.
 /// </summary>
 public sealed class OnlineAnalysisRunnerTests
 {
@@ -90,41 +90,6 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
-    public async Task Qa_off_keeps_the_draft_when_qa_would_correct()
-    {
-        FakeWire wire = ScriptedWire();
-        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
-
-        AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice. \"Hi,\" said Bob.")],
-            Options(wire.AppDirectory, useQa: false),
-            null,
-            CancellationToken.None);
-        Assert.Equal(
-            ["Alice", "Bob"],
-            result.Characters.OrderBy(character => character.Spans.Single().CharStart).Select(character => character.DisplayName).ToArray());
-        Assert.Equal(
-            ["Alice", "Bob"],
-            result.Characters.OrderBy(character => character.Spans.Single().CharStart).Select(character => character.CharacterId).ToArray());
-    }
-
-    [Fact]
-    public async Task Qa_failure_keeps_the_draft()
-    {
-        FakeWire wire = ScriptedWire(qa: null);
-        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
-
-        AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice. \"Hi,\" said Bob.")],
-            Options(wire.AppDirectory),
-            null,
-            CancellationToken.None);
-
-        Assert.Equal(2, result.Characters.Count);
-        Assert.Empty(result.UnknownSpans);
-    }
-
-    [Fact]
     public async Task Narrator_sentences_land_in_unknown_spans()
     {
         FakeWire wire = new FakeWire(
@@ -188,7 +153,7 @@ public sealed class OnlineAnalysisRunnerTests
 
         AnalysisResult result = await runner.AnalyzeAsync(
             [new Chapter(0, "Text/ch01.xhtml", text)],
-            Options(wire.AppDirectory, useQa: false),
+            Options(wire.AppDirectory),
             null,
             CancellationToken.None);
 
@@ -245,7 +210,6 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.True(Number(start, "Sentences") > 0);
         Assert.Equal(1, Number(start, "ExtractBlocks"));
         Assert.Equal(2, Number(start, "Concurrency"));
-        Assert.True(bool.Parse(Text(start, "UseQa")!));
         Assert.False(bool.Parse(Text(start, "Streaming")!));
 
         LogEvent extract = Event(logs, LogEventLevel.Information, "extract-complete");
@@ -401,7 +365,7 @@ public sealed class OnlineAnalysisRunnerTests
         AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
             () => runner.AnalyzeAsync(
                 [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice.")],
-                new OnlineAnalysisOptions(appDirectory, 2, true, false),
+                new OnlineAnalysisOptions(appDirectory, 2, false),
                 null,
                 CancellationToken.None));
 
@@ -574,20 +538,18 @@ public sealed class OnlineAnalysisRunnerTests
             ? number
             : null;
 
-    private static OnlineAnalysisOptions Options(string appDirectory, bool useQa = true, int maxConcurrency = 2) =>
-        new(appDirectory, maxConcurrency, useQa, false);
+    private static OnlineAnalysisOptions Options(string appDirectory, int maxConcurrency = 2) =>
+        new(appDirectory, maxConcurrency, false);
 
-    private static FakeWire ScriptedWire(string? qa = null) => new(
+    private static FakeWire ScriptedWire() => new(
         """{"characters":[{"canonicalName":"Alice","variations":["Alice","Al"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
-        """{"merges":[]}""",
-        qa: qa);
+        """{"merges":[]}""");
 
     private sealed class FakeWire
     {
         private readonly string _extract;
         private readonly string _merge;
         private readonly string? _assign;
-        private readonly string? _qa;
         private readonly Func<string, string>? _assignFactory;
         private readonly List<string> _assignPrompts = [];
         private readonly int _sendDelayMilliseconds;
@@ -603,7 +565,6 @@ public sealed class OnlineAnalysisRunnerTests
             string extract,
             string merge,
             string? assign = null,
-            string? qa = null,
             int sendDelayMilliseconds = 0,
             int mergeFailures = 0,
             Func<string, string>? assignFactory = null)
@@ -611,7 +572,6 @@ public sealed class OnlineAnalysisRunnerTests
             _extract = extract;
             _merge = merge;
             _assign = assign;
-            _qa = qa;
             _assignFactory = assignFactory;
             _sendDelayMilliseconds = sendDelayMilliseconds;
             _mergeFailuresRemaining = mergeFailures;
@@ -676,10 +636,6 @@ public sealed class OnlineAnalysisRunnerTests
         private string Route(IReadOnlyList<string> roles)
         {
             string user = roles[^1];
-            if (user.Contains("<draft_assignments>", StringComparison.Ordinal))
-            {
-                return _qa ?? AssignmentResponse(user);
-            }
             if (user.Contains("<character_list>", StringComparison.Ordinal))
             {
                 return _merge;
@@ -703,19 +659,16 @@ public sealed class OnlineAnalysisRunnerTests
                 .Select(message => message.GetProperty("content").GetString() ?? "")
                 .ToArray();
             string user = roles[^1];
-            if (user.Contains("<speaker_codes>", StringComparison.Ordinal)
-                && !user.Contains("<draft_assignments>", StringComparison.Ordinal))
+            if (user.Contains("<speaker_codes>", StringComparison.Ordinal))
             {
                 lock (_assignPrompts)
                 {
                     _assignPrompts.Add(user);
                 }
             }
-            bool isExtract = !user.Contains("<draft_assignments>", StringComparison.Ordinal)
-                && !user.Contains("<character_list>", StringComparison.Ordinal)
+            bool isExtract = !user.Contains("<character_list>", StringComparison.Ordinal)
                 && !user.Contains("<speaker_codes>", StringComparison.Ordinal);
-            bool isAssign = user.Contains("<speaker_codes>", StringComparison.Ordinal)
-                || user.Contains("<draft_assignments>", StringComparison.Ordinal);
+            bool isAssign = user.Contains("<speaker_codes>", StringComparison.Ordinal);
             int current = Interlocked.Increment(ref _active);
             TrackMax(ref _maxInFlight, current);
             int stageCurrent = 0;

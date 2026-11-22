@@ -518,7 +518,7 @@ public sealed class SettingsScreenTests
         settings.ImportConfigCommand.Execute(null);
 
         Assert.Equal(
-            "Imported 12 values, kept 16, ignored 3. Saved. Restart StoneText to apply the new values.",
+            "Imported 12 values, kept 15, ignored 3. Saved. Restart StoneText to apply the new values.",
             settings.StatusText);
         AppConfig saved = ConfigStore.Load(directory);
         Assert.Equal(7, saved.EdgeConcurrency);

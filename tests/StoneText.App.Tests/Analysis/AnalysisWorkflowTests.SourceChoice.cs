@@ -10,9 +10,9 @@ namespace StoneText.App.Tests.Analysis;
 
 /// <summary>
 /// The Book screen's attribution-source choice at the ViewModel seam: offline BookNLP selected by
-/// default with today's Analyze path unchanged, QA and streaming off seeded from the
-/// configuration, both toggles persisting through the document, and the online option disabled
-/// with a reason while the counted entries are zero or unknown.
+/// default with today's Analyze path unchanged, streaming off seeded from the configuration,
+/// the toggle persisting through the document, and the online option disabled with a reason
+/// while the counted entries are zero or unknown.
 /// </summary>
 public sealed partial class AnalysisWorkflowTests
 {
@@ -49,12 +49,11 @@ public sealed partial class AnalysisWorkflowTests
     }
 
     [Fact]
-    public void Qa_and_streaming_default_off()
+    public void Streaming_defaults_off()
     {
         string directory = WorkPaths.NewCaseDirectory("analysis-source-defaults");
         MainWindowViewModel model = SourceChoiceModel(directory, TestSettings.Document(directory), () => 2);
 
-        Assert.False(model.OnlineQaEnabled);
         Assert.False(model.OnlineStreamingEnabled);
     }
 
@@ -124,23 +123,20 @@ public sealed partial class AnalysisWorkflowTests
     }
 
     [Fact]
-    public void Qa_and_streaming_toggles_persist_through_the_configuration()
+    public void Streaming_toggle_persists_through_the_configuration()
     {
         string directory = WorkPaths.NewCaseDirectory("analysis-source-persist");
         ConfigDocument document = SavedSourceDocument(directory);
         MainWindowViewModel model = SourceChoiceModel(directory, document, () => 1);
 
-        model.OnlineQaEnabled = false;
         model.OnlineStreamingEnabled = true;
 
         AppConfig saved = ConfigStore.Load(directory);
-        Assert.False(saved.OnlineQaEnabled);
         Assert.True(saved.OnlineStreamingEnabled);
 
         MainWindowViewModel restarted = SourceChoiceModel(
             directory, new ConfigDocument(ConfigStore.Load(directory), directory), () => 1);
 
-        Assert.False(restarted.OnlineQaEnabled);
         Assert.True(restarted.OnlineStreamingEnabled);
     }
 

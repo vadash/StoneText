@@ -41,7 +41,7 @@ public static partial class ConfigStore
     };
 
     private const string SchemaEightShape =
-        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "qa_enabled": false, "streaming_enabled": false }, "stt": { "batch_size": 4, "pause_split_ms": 800, "top_speakers": 5, "min_clips_per_speaker": 5, "max_clips_per_speaker": 50 } }""";
+        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "streaming_enabled": false }, "stt": { "batch_size": 4, "pause_split_ms": 800, "top_speakers": 5, "min_clips_per_speaker": 5, "max_clips_per_speaker": 50 } }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -210,11 +210,6 @@ public static partial class ConfigStore
             current.LlmConcurrency,
             ref applied,
             ref kept);
-        bool onlineQaEnabled = Read(
-            () => RequireLlmFlag(root, path, "qa_enabled"),
-            current.OnlineQaEnabled,
-            ref applied,
-            ref kept);
         bool onlineStreamingEnabled = Read(
             () => RequireLlmFlag(root, path, "streaming_enabled"),
             current.OnlineStreamingEnabled,
@@ -269,7 +264,6 @@ public static partial class ConfigStore
                 normalizeEnabled,
                 fadeInEnabled,
                 llmConcurrency,
-                onlineQaEnabled,
                 onlineStreamingEnabled,
                 chapterGapMs,
                 sttBatchSize,
@@ -315,7 +309,6 @@ public static partial class ConfigStore
             ["llm"] = new
             {
                 concurrency = config.LlmConcurrency,
-                qa_enabled = config.OnlineQaEnabled,
                 streaming_enabled = config.OnlineStreamingEnabled,
             },
             ["stt"] = new
@@ -394,7 +387,6 @@ public static partial class ConfigStore
             OptionalChainFlag(root, path, "normalize_enabled"),
             OptionalChainFlag(root, path, "fade_in_enabled"),
             OptionalLlmConcurrency(root, path),
-            OptionalLlmFlag(root, path, "qa_enabled", false),
             OptionalLlmFlag(root, path, "streaming_enabled", false),
             OptionalChapterGapMs(root, path),
             OptionalSttInteger(root, path, "batch_size", 4, 1, 8),

@@ -5,17 +5,16 @@ using StoneText.App.BookProcessing;
 
 namespace StoneText.App.Analysis.Online;
 
-/// <summary>Online run settings: the entries location, stage parallelism, QA toggle, wire streaming.</summary>
+/// <summary>Online run settings: the entries location, stage parallelism, wire streaming.</summary>
 public sealed record OnlineAnalysisOptions(
     string AppDirectory,
     int MaxConcurrency,
-    bool UseQa = true,
     bool Streaming = false);
 
 /// <summary>
 /// The live online pipeline over the credential entries: one sentence stream feeds extract
 /// blocks and assign blocks, extract elects the roster, auto-merge absorbs duplicates, assign
-/// with QA attributes every sentence, and only characters with spans cross the seam downstream.
+/// attributes every sentence, and only characters with spans cross the seam downstream.
 /// Entry or block failures surface naming the entry and the block.
 /// </summary>
 public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> createClient)
@@ -44,12 +43,11 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         IReadOnlyList<SplitBlock> extractBlocks = SentenceSplitter.SplitIntoBlocks(
             sentences, SentenceSplitter.BlockTargetTokens, SentenceSplitter.BlockHardCapTokens);
         Log.Information(
-            "Online pipeline {OnlineEvent}: {Sentences} sentences in {ExtractBlocks} extract blocks; cap {Concurrency}, QA {UseQa}, streaming {Streaming}.",
+            "Online pipeline {OnlineEvent}: {Sentences} sentences in {ExtractBlocks} extract blocks; cap {Concurrency}, streaming {Streaming}.",
             "pipeline-start",
             sentences.Count,
             extractBlocks.Count,
             cap,
-            options.UseQa,
             options.Streaming);
         IReadOnlyList<OnlineCharacter> extracted =
             await ExtractAsync(wire, extractBlocks, options, cap, progress, cancellationToken).ConfigureAwait(false);
@@ -404,14 +402,13 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             IReadOnlySet<int> chapters = block.Sentences
                 .Select(sentence => sentence.Span.SpineIndex)
                 .ToHashSet();
-            IReadOnlyDictionary<int, string> assignments = await AssignWithQa.AssignBlockAsync(
+            IReadOnlyDictionary<int, string> assignments = await AssignStage.AssignBlockAsync(
                 roster,
                 nameToCode,
                 blockTexts,
                 start,
                 overlap,
                 Transport,
-                options.UseQa,
                 blockIndex: index,
                 assignable: assignable,
                 chapters: chapters).ConfigureAwait(false);
@@ -428,18 +425,13 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 50 + (index + 1) * 50 / Math.Max(1, blocks.Count),
                 "assign " + (index + 1) + "/" + blocks.Count));
 
-            Task<string?> Transport(IReadOnlyList<OnlinePromptMessage> prompt, string stage)
-            {
-                string blockName = stage == "qa"
-                    ? "assign/block-" + index + "/qa"
-                    : "assign/block-" + index;
-                return wire.ChatAsync(
+            Task<string?> Transport(IReadOnlyList<OnlinePromptMessage> prompt) =>
+                wire.ChatAsync(
                     prompt,
-                    blockName,
+                    "assign/block-" + index,
                     null,
                     options.Streaming,
                     cancellationToken)!;
-            }
         }
         cancellationToken.ThrowIfCancellationRequested();
 
