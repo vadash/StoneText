@@ -109,13 +109,14 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         {
             foreach (SplitSentence sentence in SentenceSplitter.SplitIntoSentences(chapter.Text, chapter.ParagraphBreaks))
             {
-                sentences.Add(new SplitSentence(
-                    sentence.Text,
-                    new SourceSpan(
+                sentences.Add(sentence with
+                {
+                    Span = new SourceSpan(
                         chapter.SpineIndex,
                         chapter.SourceHref,
                         sentence.Span.CharStart,
-                        sentence.Span.CharEnd)));
+                        sentence.Span.CharEnd),
+                });
             }
         }
 
@@ -333,6 +334,9 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             IReadOnlyList<string> blockTexts = block.Sentences
                 .Select(sentence => sentence.Text)
                 .ToArray();
+            IReadOnlyList<bool> assignable = block.Sentences
+                .Select(sentence => sentence.Assignable)
+                .ToArray();
             IReadOnlyDictionary<int, string> assignments = await AssignWithQa.AssignBlockAsync(
                 roster,
                 nameToCode,
@@ -341,9 +345,10 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 overlap,
                 Transport,
                 options.UseQa,
-                blockIndex: index).ConfigureAwait(false);
+                blockIndex: index,
+                assignable: assignable).ConfigureAwait(false);
             perBlock[index] = assignments;
-            if (assignments.Count == 0)
+            if (assignments.Count == 0 && assignable.Contains(true))
             {
                 Log.Warning(
                     "Online analysis {OnlineEvent}: block {BlockName} returned no assignments for {SentenceCount} sentences; those sentences stay unattributed.",

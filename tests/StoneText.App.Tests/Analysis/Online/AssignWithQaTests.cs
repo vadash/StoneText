@@ -384,6 +384,36 @@ public sealed class AssignWithQaTests
         }
     }
 
+    [Fact]
+    public async Task Unassignable_sentences_get_no_keys_and_never_resolve()
+    {
+        string[] sentences = ["\"Hello,\" said Alice.", "The wind moved through the trees.", "\"Hi,\" said Bob."];
+        string? promptText = null;
+        int keyCount = 0;
+
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+            Characters,
+            NameToCode,
+            sentences,
+            0,
+            null,
+            (messages, stage) =>
+            {
+                promptText = messages[^1].Content;
+                string[] keys = NumberedKeys(messages);
+                keyCount = keys.Length;
+                return Task.FromResult<string?>(AssignmentsJson(keys.Select(key => (key, "B")).ToArray()));
+            },
+            false,
+            0,
+            assignable: [true, false, true]);
+
+        Assert.Equal([0, 2], result.Keys.OrderBy(index => index).ToArray());
+        Assert.All(result.Values, code => Assert.Equal("B", code));
+        Assert.DoesNotContain("The wind moved through the trees.", promptText!);
+        Assert.Equal(2, keyCount);
+    }
+
     private static string[] TenSentences() =>
         Enumerable.Range(0, 10).Select(index => $"Sentence {index}.").ToArray();
 

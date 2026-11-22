@@ -4,7 +4,14 @@ using StoneText.App.Analysis;
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>One sentence line plus its source span; spans partition the input text.</summary>
-public sealed record SplitSentence(string Text, SourceSpan Span);
+public sealed record SplitSentence(string Text, SourceSpan Span)
+{
+    /// <summary>
+    /// False when the source paragraph holds no quoted dialogue. The assign pass must not key
+    /// such a sentence, so it stays unattributable and falls back to the narrator.
+    /// </summary>
+    public bool Assignable { get; init; } = true;
+}
 
 /// <summary>One token-budgeted block of sentence lines plus the first line index.</summary>
 public sealed record SplitBlock(int BlockIndex, IReadOnlyList<SplitSentence> Sentences, int SentenceStartIndex);
@@ -105,7 +112,7 @@ public static partial class SentenceSplitter
             if (line.Length > 0)
             {
                 int offset = rawLine.IndexOf(line, StringComparison.Ordinal);
-                sentences.AddRange(SplitParagraph(lineIndex, lineStart + offset, line));
+                sentences.AddRange(SplitParagraph(lineIndex, lineStart + offset, line, HasQuotedDialogue(line)));
             }
 
             lineStart += rawLine.Length + 1;
@@ -115,7 +122,7 @@ public static partial class SentenceSplitter
         return ForceSplitLongParagraphs(sentences);
     }
 
-    private static List<SplitSentence> SplitParagraph(int lineIndex, int contentStart, string line)
+    private static List<SplitSentence> SplitParagraph(int lineIndex, int contentStart, string line, bool hasQuotedDialogue)
     {
         List<SplitSentence> sentences = [];
         int cursor = 0;
@@ -138,7 +145,10 @@ public static partial class SentenceSplitter
                 int head = line.IndexOf(candidate, cursor, StringComparison.Ordinal);
                 sentences.Add(new SplitSentence(
                     candidate,
-                    new SourceSpan(lineIndex, string.Empty, contentStart + head, contentStart + head + candidate.Length)));
+                    new SourceSpan(lineIndex, string.Empty, contentStart + head, contentStart + head + candidate.Length))
+                {
+                    Assignable = hasQuotedDialogue,
+                });
             }
 
             cursor = end;
@@ -374,7 +384,10 @@ public static partial class SentenceSplitter
 
             result.Add(new SplitSentence(
                 trimmed,
-                sentence.Span with { CharStart = sentence.Span.CharStart + relative, CharEnd = sentence.Span.CharStart + relative + trimmed.Length }));
+                sentence.Span with { CharStart = sentence.Span.CharStart + relative, CharEnd = sentence.Span.CharStart + relative + trimmed.Length })
+            {
+                Assignable = sentence.Assignable,
+            });
             cursor = relative + trimmed.Length;
         }
 
@@ -398,7 +411,10 @@ public static partial class SentenceSplitter
                 {
                     int relative = sentence.Text.IndexOf(trimmed, currentStart, StringComparison.Ordinal);
                     int start = sentence.Span.CharStart + relative;
-                    result.Add(new SplitSentence(trimmed, sentence.Span with { CharStart = start, CharEnd = start + trimmed.Length }));
+                    result.Add(new SplitSentence(trimmed, sentence.Span with { CharStart = start, CharEnd = start + trimmed.Length })
+                    {
+                        Assignable = sentence.Assignable,
+                    });
                     currentStart = relative + trimmed.Length + 1;
                 }
 
@@ -415,7 +431,10 @@ public static partial class SentenceSplitter
         {
             int relative = sentence.Text.LastIndexOf(tail, StringComparison.Ordinal);
             int start = sentence.Span.CharStart + (relative >= 0 ? relative : sentence.Text.Length - tail.Length);
-            result.Add(new SplitSentence(tail, sentence.Span with { CharStart = start, CharEnd = start + tail.Length }));
+            result.Add(new SplitSentence(tail, sentence.Span with { CharStart = start, CharEnd = start + tail.Length })
+            {
+                Assignable = sentence.Assignable,
+            });
         }
 
         return result;
@@ -449,7 +468,10 @@ public static partial class SentenceSplitter
 
                 string head = remaining.Substring(0, splitPoint).Trim();
                 int headStart = sentence.Span.CharEnd - remaining.Length;
-                result.Add(new SplitSentence(head, sentence.Span with { CharStart = headStart, CharEnd = headStart + head.Length }));
+                result.Add(new SplitSentence(head, sentence.Span with { CharStart = headStart, CharEnd = headStart + head.Length })
+                {
+                    Assignable = sentence.Assignable,
+                });
                 remaining = remaining.Substring(splitPoint).Trim();
             }
 
@@ -457,7 +479,10 @@ public static partial class SentenceSplitter
             {
                 result.Add(new SplitSentence(
                     remaining,
-                    sentence.Span with { CharStart = sentence.Span.CharEnd - remaining.Length, CharEnd = sentence.Span.CharEnd }));
+                    sentence.Span with { CharStart = sentence.Span.CharEnd - remaining.Length, CharEnd = sentence.Span.CharEnd })
+                {
+                    Assignable = sentence.Assignable,
+                });
             }
         }
 
@@ -579,6 +604,11 @@ public static partial class SentenceSplitter
         || text.Contains('‹')
         || text.Contains('›')
         || text.Contains('‘');
+
+    // The same markers FindSentenceEnd tracks for quote depth. The typographic apostrophe
+    // (U+2019) is excluded because English contractions must not mark a paragraph as dialogue.
+    private static bool HasQuotedDialogue(string line) =>
+        line.IndexOfAny(['"', '“', '”', '«', '»', '„', '‘', '‹', '›']) >= 0;
 
     private static bool IsPronounceable(string text)
     {

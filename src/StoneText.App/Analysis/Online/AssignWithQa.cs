@@ -5,8 +5,10 @@ namespace StoneText.App.Analysis.Online;
 /// <summary>
 /// The edgetts assign stage as a pure offline block: a scripted draft maps hashed paragraph keys
 /// to speaker codes, an optional QA pass corrects the draft, and only roster codes that resolve
-/// are returned by absolute sentence index. A failed draft or an unparsable answer resolves no
-/// codes; a failed QA keeps the draft. A stage call is usable only when at least 90% of its
+/// are returned by absolute sentence index. Sentences a caller marks unassignable, such as those
+/// from a paragraph with no quoted dialogue, receive no key, so the answer cannot name them and
+/// they stay unattributed. A failed draft or an unparsable answer resolves no codes; a failed QA
+/// keeps the draft. A stage call is usable only when at least 90% of its
 /// returned assignments name a sent key and a roster code; below that the call fails into the
 /// retry. Residue above the gate drops, and the attribution module turns missing indices into
 /// the narrator fallback.
@@ -29,6 +31,9 @@ public static class AssignWithQa
     /// <param name="useQa">True to correct the draft with a QA pass; false to keep the draft.</param>
     /// <param name="retryCount">The retries after the initial attempt, per stage call.</param>
     /// <param name="blockIndex">The zero-based block in the run; seeds this block's sentence keys.</param>
+    /// <param name="assignable">
+    /// One flag per block sentence; false sentences stay unkeyed. A null list keys every sentence.
+    /// </param>
     /// <returns>The resolved roster codes keyed by absolute sentence index; missing indices are absent.</returns>
     public static async Task<IReadOnlyDictionary<int, string>> AssignBlockAsync(
         IReadOnlyList<OnlineCharacter> characters,
@@ -39,17 +44,41 @@ public static class AssignWithQa
         Func<IReadOnlyList<OnlinePromptMessage>, string, Task<string?>>? transport = null,
         bool useQa = false,
         int retryCount = 3,
-        int blockIndex = 0)
+        int blockIndex = 0,
+        IReadOnlyList<bool>? assignable = null)
     {
-        IReadOnlyList<string> sentenceKeys =
-            PromptTopology.BuildSentenceKeys(blockIndex, blockSentences.Count, overlapSentences);
-        var keyToIndex = new Dictionary<string, int>(blockSentences.Count, StringComparer.Ordinal);
-        for (int relative = 0; relative < blockSentences.Count; relative++)
+        if (assignable is not null && assignable.Count != blockSentences.Count)
         {
-            keyToIndex[sentenceKeys[relative]] = sentenceStartIndex + relative;
+            throw new ArgumentException("Each block sentence needs exactly one assignable flag.", nameof(assignable));
         }
 
-        string numberedParagraphs = PromptTopology.FormatNumberedParagraphs(blockSentences, sentenceKeys);
+        List<int> keyedIndices = new(blockSentences.Count);
+        List<string> keyedSentences = new(blockSentences.Count);
+        for (int relative = 0; relative < blockSentences.Count; relative++)
+        {
+            if (assignable is not null && !assignable[relative])
+            {
+                continue;
+            }
+
+            keyedIndices.Add(relative);
+            keyedSentences.Add(blockSentences[relative]);
+        }
+
+        if (keyedSentences.Count == 0)
+        {
+            return new Dictionary<int, string>();
+        }
+
+        IReadOnlyList<string> sentenceKeys =
+            PromptTopology.BuildSentenceKeys(blockIndex, keyedSentences.Count, overlapSentences);
+        var keyToIndex = new Dictionary<string, int>(keyedSentences.Count, StringComparer.Ordinal);
+        for (int keyed = 0; keyed < keyedSentences.Count; keyed++)
+        {
+            keyToIndex[sentenceKeys[keyed]] = sentenceStartIndex + keyedIndices[keyed];
+        }
+
+        string numberedParagraphs = PromptTopology.FormatNumberedParagraphs(keyedSentences, sentenceKeys);
         IReadOnlyList<OnlinePromptMessage> draftPrompt =
             AssignPrompt.BuildAssignPrompt(characters, nameToCode, numberedParagraphs, overlapSentences);
         HashSet<string> rosterCodes = nameToCode.Values.ToHashSet(StringComparer.Ordinal);

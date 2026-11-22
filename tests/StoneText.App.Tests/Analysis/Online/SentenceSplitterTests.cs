@@ -38,9 +38,9 @@ public sealed class SentenceSplitterTests
 
         Assert.Equal(
         [
-            new SplitSentence("Hello world.", new SourceSpan(0, string.Empty, 0, 12)),
-            new SplitSentence("Bye.", new SourceSpan(0, string.Empty, 13, 17)),
-            new SplitSentence("Second line here.", new SourceSpan(1, string.Empty, 18, 35)),
+            new SplitSentence("Hello world.", new SourceSpan(0, string.Empty, 0, 12)) { Assignable = false },
+            new SplitSentence("Bye.", new SourceSpan(0, string.Empty, 13, 17)) { Assignable = false },
+            new SplitSentence("Second line here.", new SourceSpan(1, string.Empty, 18, 35)) { Assignable = false },
         ],
         sentences);
     }
@@ -96,6 +96,35 @@ public sealed class SentenceSplitterTests
         Assert.Equal(new('a', 100), sentences[1].Text);
         Assert.Equal(new SourceSpan(0, string.Empty, 0, 2000), sentences[0].Span);
         Assert.Equal(new SourceSpan(0, string.Empty, 2000, 2100), sentences[1].Span);
+        Assert.All(sentences, sentence => Assert.False(sentence.Assignable));
+    }
+
+    [Fact]
+    public void Split_marks_sentences_from_a_quoteless_paragraph_unassignable()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "The wind moved through the trees.\n\"Hello,\" said Alice.");
+
+        Assert.Equal([false, true], sentences.Select(sentence => sentence.Assignable));
+    }
+
+    [Fact]
+    public void Split_keeps_a_mixed_paragraph_fully_assignable()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "\"Hello,\" said Alice. The wind moved through the trees.");
+
+        Assert.Equal([true, true], sentences.Select(sentence => sentence.Assignable));
+    }
+
+    [Fact]
+    public void Split_propagates_the_paragraph_quote_mark_through_long_sentence_splits()
+    {
+        string text = new string('a', 290) + "," + new string('b', 290);
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(text);
+
+        Assert.True(sentences.Count >= 2);
+        Assert.All(sentences, sentence => Assert.False(sentence.Assignable));
     }
 
     [Fact]

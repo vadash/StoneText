@@ -145,6 +145,27 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Quoteless_paragraph_sentences_fall_back_to_the_narrator_without_a_key()
+    {
+        FakeWire wire = ScriptedWire();
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        const string narration = "The wind moved through the trees.";
+        string text = "\"Hello,\" said Alice.\n" + narration;
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory),
+            null,
+            CancellationToken.None);
+
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal("Alice", alice.DisplayName);
+        SourceSpan unknown = Assert.Single(result.UnknownSpans);
+        Assert.Equal(narration, text.Substring(unknown.CharStart, unknown.CharEnd - unknown.CharStart));
+        Assert.DoesNotContain(narration, Assert.Single(wire.AssignPrompts));
+    }
+
+    [Fact]
     public async Task Paragraph_breaks_split_a_fused_quote_from_its_narration()
     {
         string quote = "\"Six hours. No more.\"";
@@ -167,13 +188,11 @@ public sealed class OnlineAnalysisRunnerTests
             CancellationToken.None);
 
         Assert.Single(plain.Characters);
-        Assert.Equal(2, broken.Characters.Sum(character => character.PassageCount));
-        SourceSpan[] spans = broken.Characters
-            .SelectMany(character => character.Spans)
-            .OrderBy(span => span.CharStart)
-            .ToArray();
-        Assert.Equal(quote, text.Substring(spans[0].CharStart, spans[0].CharEnd - spans[0].CharStart));
-        Assert.Equal(narration, text.Substring(spans[1].CharStart, spans[1].CharEnd - spans[1].CharStart));
+        CharacterReview quoted = Assert.Single(broken.Characters);
+        SourceSpan quoteSpan = Assert.Single(quoted.Spans);
+        Assert.Equal(quote, text.Substring(quoteSpan.CharStart, quoteSpan.CharEnd - quoteSpan.CharStart));
+        SourceSpan narrationSpan = Assert.Single(broken.UnknownSpans);
+        Assert.Equal(narration, text.Substring(narrationSpan.CharStart, narrationSpan.CharEnd - narrationSpan.CharStart));
     }
 
     [Fact]
@@ -293,7 +312,7 @@ public sealed class OnlineAnalysisRunnerTests
             """{"merges":[]}""",
             sendDelayMilliseconds: 50);
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
-        string chapterText = string.Join("\n", Enumerable.Range(0, 400).Select(index => $"Sentence {index} here with enough words to fill blocks and push the splitter past its budget."));
+        string chapterText = string.Join("\n", Enumerable.Range(0, 400).Select(index => $"\"Line {index},\" said Alice. Sentence {index} here with enough words to fill blocks and push the splitter past its budget."));
 
         await runner.AnalyzeAsync([new Chapter(0, "Text/ch01.xhtml", chapterText)], Options(wire.AppDirectory, maxConcurrency: 2), null, CancellationToken.None);
 
@@ -309,7 +328,7 @@ public sealed class OnlineAnalysisRunnerTests
             """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
             """{"merges":[]}""");
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
-        string chapterText = string.Join("\n", Enumerable.Range(0, 400).Select(index => $"Sentence {index} here with enough words to fill blocks and push the splitter past its budget."));
+        string chapterText = string.Join("\n", Enumerable.Range(0, 400).Select(index => $"\"Line {index},\" said Alice. Sentence {index} here with enough words to fill blocks and push the splitter past its budget."));
 
         await runner.AnalyzeAsync(
             [new Chapter(0, "Text/ch01.xhtml", chapterText)],
@@ -405,7 +424,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
         string chapterText = string.Join(
             "\n",
-            Enumerable.Range(0, 600).Select(index => $"Sentence {index} carries enough words to push the extract stage past its block budget."));
+            Enumerable.Range(0, 600).Select(index => $"\"Line {index},\" said Alice. Sentence {index} carries enough words to push the extract stage past its block budget."));
 
         AnalysisResult result = await runner.AnalyzeAsync(
             [new Chapter(0, "Text/ch01.xhtml", chapterText)],

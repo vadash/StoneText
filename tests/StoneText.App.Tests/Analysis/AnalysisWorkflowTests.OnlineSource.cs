@@ -352,6 +352,23 @@ public sealed partial class AnalysisWorkflowTests
     }
 
     [Fact]
+    public async Task Online_quoteless_paragraph_sentences_fall_back_to_the_narrator()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-narration");
+        OnlineComposition online = ComposeOnlineBook(
+            caseDirectory, OnlineExtract, OnlineMerge, AssignEverySentenceToFirstSpeaker);
+
+        await online.ViewModel.AnalyzeAsync();
+
+        Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
+        AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
+        CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
+        Assert.Equal(3, alice.PassageCount);
+        Assert.Equal(2, result.UnknownSpans.Count);
+        Assert.All(result.UnknownSpans, span => Assert.Equal("Text/ch01.xhtml", span.SourceHref));
+    }
+
+    [Fact]
     public async Task Online_concurrency_caps_extract_at_the_configured_value()
     {
         // Extract fans out over blocks in parallel under the LLM concurrency cap; assign
@@ -362,7 +379,7 @@ public sealed partial class AnalysisWorkflowTests
         string epub = OnlineBook(
             caseDirectory,
             "long.epub",
-            Enumerable.Range(0, 400).Select(index => $"Sentence {index} here with enough words to fill blocks and push the splitter past its budget.").ToArray());
+            Enumerable.Range(0, 400).Select(index => $"\"Line {index},\" said Alice. Sentence {index} here with enough words to fill blocks and push the splitter past its budget.").ToArray());
         string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-concurrency-app");
         WriteOnlineEnv(appDirectory);
         var handler = new OnlineChatHandler(
