@@ -4,7 +4,7 @@ namespace StoneText.App.Persistence;
 /// toggles are the exception: a document written before they existed reads as on with no
 /// migration write, so existing installs keep today's chain behavior until edited. The
 /// <c>llm</c> section is the same kind of exception: a document without it reads as
-/// concurrency 4, QA on, streaming off. The chapter gap is the same kind of exception: a
+/// concurrency 4, QA off, streaming off. The chapter gap is the same kind of exception: a
 /// document without it reads as 5000 ms, the pause new conversions add after each chapter. The
 /// <c>stt</c> section is the same kind again: a document without it reads as batch size 4, an
 /// 800 ms pause split, the top 5 speakers with at least 5 clips each, and at most 50 clips.
@@ -31,7 +31,7 @@ public sealed record AppConfig(
     bool NormalizeEnabled = true,
     bool FadeInEnabled = true,
     int LlmConcurrency = 4,
-    bool OnlineQaEnabled = true,
+    bool OnlineQaEnabled = false,
     bool OnlineStreamingEnabled = false,
     int ChapterGapMs = 5000,
     int SttBatchSize = 4,

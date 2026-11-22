@@ -13,7 +13,7 @@ internal enum AttributionSource
 
 /// <summary>
 /// The Book screen's attribution source beside the Analyze action: offline BookNLP, the default
-/// with no settings, or online analysis with a QA toggle defaulting on and a streaming toggle
+/// with no settings, or online analysis with a QA toggle defaulting off and a streaming toggle
 /// defaulting off. Both toggles persist through the configuration the same way the chain toggles
 /// do. While the counted entries are zero the online option stays unselectable with the reason
 /// naming the missing entries, so the gate reads before any run starts.

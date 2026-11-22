@@ -16,7 +16,7 @@ public sealed partial class ConfigStoreTests
         AppConfig config = ConfigStore.Load(directory);
 
         Assert.Equal(4, config.LlmConcurrency);
-        Assert.True(config.OnlineQaEnabled);
+        Assert.False(config.OnlineQaEnabled);
         Assert.False(config.OnlineStreamingEnabled);
     }
 

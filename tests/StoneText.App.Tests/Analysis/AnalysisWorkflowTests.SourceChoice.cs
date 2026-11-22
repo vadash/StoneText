@@ -10,7 +10,7 @@ namespace StoneText.App.Tests.Analysis;
 
 /// <summary>
 /// The Book screen's attribution-source choice at the ViewModel seam: offline BookNLP selected by
-/// default with today's Analyze path unchanged, QA on and streaming off seeded from the
+/// default with today's Analyze path unchanged, QA and streaming off seeded from the
 /// configuration, both toggles persisting through the document, and the online option disabled
 /// with a reason while the counted entries are zero or unknown.
 /// </summary>
@@ -49,12 +49,12 @@ public sealed partial class AnalysisWorkflowTests
     }
 
     [Fact]
-    public void Qa_defaults_on_and_streaming_defaults_off()
+    public void Qa_and_streaming_default_off()
     {
         string directory = WorkPaths.NewCaseDirectory("analysis-source-defaults");
         MainWindowViewModel model = SourceChoiceModel(directory, TestSettings.Document(directory), () => 2);
 
-        Assert.True(model.OnlineQaEnabled);
+        Assert.False(model.OnlineQaEnabled);
         Assert.False(model.OnlineStreamingEnabled);
     }
 

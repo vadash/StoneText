@@ -293,6 +293,7 @@ public sealed partial class AnalysisWorkflowTests
         string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-qa-on");
         OnlineComposition online = ComposeOnlineBook(
             caseDirectory, OnlineExtract, OnlineMerge, OnlineAssign, OnlineQaCorrection);
+        online.ViewModel.OnlineQaEnabled = true;
 
         await online.ViewModel.AnalyzeAsync();
         Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
