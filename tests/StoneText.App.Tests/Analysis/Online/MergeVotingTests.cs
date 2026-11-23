@@ -349,6 +349,82 @@ public sealed class MergeVotingTests
     }
 
     [Fact]
+    public async Task Viewpoint_flagged_entry_never_folds_into_the_canonical_bypass()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Aikerim", ["Domina", "Aikerim"], "female"),
+            new("Domina", ["Aikerim", "Domina"], "female"),
+            new("Protagonist", ["Aikerim", "the Protagonist"], "unknown") { ViewpointChapters = [2] },
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(["Aikerim", "Protagonist"], merged.Select(character => character.CanonicalName).ToArray());
+        Assert.Contains("Domina", ByName(merged, "Aikerim").Variations);
+        Assert.Equal(["Aikerim", "the Protagonist"], ByName(merged, "Protagonist").Variations.ToArray());
+        Assert.Equal([2], ByName(merged, "Protagonist").ViewpointChapters.ToArray());
+    }
+
+    [Fact]
+    public async Task Viewpoint_flagged_entry_still_folds_through_the_vote_quorum()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Aikerim", ["Aikerim"], "female"),
+            new("Protagonist", ["Aikerim"], "unknown") { ViewpointChapters = [4] },
+        ];
+        int calls = 0;
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (_, _) =>
+        {
+            calls++;
+            return Task.FromResult<string?>( """{"merges":[[0,1]]}""");
+        }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Equal(5, calls);
+        OnlineCharacter only = Assert.Single(merged);
+        Assert.Equal("Aikerim", only.CanonicalName);
+        Assert.Equal("female", only.Gender);
+        Assert.Equal([4], only.ViewpointChapters.ToArray());
+    }
+
+    [Fact]
+    public async Task Unflagged_families_still_fold_while_a_flagged_neighbour_stays_apart()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sykora", ["Majesty", "Batty", "Princess Sykora", "dove"], "female"),
+            new("Princess Sykora", ["Sykora", "Kora", "Wen"], "female"),
+            new("Grant", ["Grantyde", "dove", "hubby"], "male"),
+            new("Grantyde", ["Grant", "Prince Consort"], "male"),
+            new("Arenta Konia", ["Baroness Konia", "Konia", "snapdragon"], "female"),
+            new("Baroness Konia", ["Konia", "Arenta Konia"], "female"),
+            new("Baroness Arenta Konia", ["Baroness Konia", "Konia"], "female"),
+            new("Protagonist", ["Sykora", "the Protagonist"], "unknown") { ViewpointChapters = [1] },
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(
+            ["Baroness Arenta Konia", "Grantyde", "Princess Sykora", "Protagonist"],
+            merged.Select(character => character.CanonicalName).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["Sykora", "the Protagonist"], ByName(merged, "Protagonist").Variations.ToArray());
+    }
+
+    [Fact]
     public async Task Banned_pronoun_variations_never_reach_the_merge_prompt_or_the_merged_roster()
     {
         IReadOnlyList<OnlineCharacter> characters =

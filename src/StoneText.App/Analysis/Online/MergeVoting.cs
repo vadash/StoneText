@@ -87,7 +87,8 @@ public static class MergeVoting
     /// token only when that token is at least four characters, uppercase-first as extracted, and
     /// not a pronoun, role label, or rank title. A token that appears in some canonical name
     /// links every entry that shares it, which folds "Grant" into "Grantyde" while a shared
-    /// "dove" or "Majesty" variation links nothing.
+    /// "dove" or "Majesty" variation links nothing. A viewpoint-flagged entry takes no part in
+    /// this prepass, so only the vote quorum can fold it and its chapter attribution survives.
     /// </summary>
     private static List<OnlineCharacter> LinkSharedNames(List<OnlineCharacter> characters, string? chapterText)
     {
@@ -98,6 +99,11 @@ public static class MergeVoting
 
         for (int index = 0; index < characters.Count; index++)
         {
+            if (characters[index].ViewpointChapters.Count > 0)
+            {
+                continue;
+            }
+
             string canonical = characters[index].CanonicalName.Trim();
             if (canonical.Length > 0)
             {
@@ -108,6 +114,11 @@ public static class MergeVoting
         for (int index = 0; index < characters.Count; index++)
         {
             OnlineCharacter character = characters[index];
+            if (character.ViewpointChapters.Count > 0)
+            {
+                continue;
+            }
+
             foreach (string form in Forms(character))
             {
                 string trimmed = form.Trim();
