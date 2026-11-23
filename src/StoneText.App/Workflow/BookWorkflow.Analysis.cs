@@ -209,8 +209,11 @@ public sealed partial class BookWorkflow
             // Analysis belongs to one conversion: a fresh import drops the previous result and reopens
             // the single analysis attempt in the same write.
             // The cast belongs to one conversion too: choices and the automatic-casting notes reset
-            // with the analysis state they were built from. The voice catalog does not: it describes
-            // the providers, not the book, and dropping it would empty the picker until a refresh.
+            // with the analysis state they were built from, and the remembered static voices pre-fill
+            // the four ever-present roles from the settings file, so a dropped book shows the mains
+            // before any analysis runs; the successful analysis re-applies them over the kept manual
+            // choices. The voice catalog does not reset: it describes the providers, not the book,
+            // and dropping it would empty the picker until a refresh.
             _state.Update(facts =>
             {
                 facts.Import = result;
@@ -224,6 +227,12 @@ public sealed partial class BookWorkflow
                 facts.AccentSelection = new AccentSelection(true, true, false);
                 facts.CastRound = 0;
                 facts.ConversionStatus = IdleStatus();
+                IReadOnlyDictionary<string, CastAssignment> prefilled = CastReset.ApplyRemembered(
+                    new Dictionary<string, CastAssignment>(StringComparer.Ordinal),
+                    CastRolesCore(facts, facts.Analysis),
+                    _rememberedVoices(), facts.Catalog, _providers);
+                foreach ((string roleKey, CastAssignment assignment) in prefilled)
+                    facts.Assignments[roleKey] = assignment;
             });
             Log.Information(
                 "Import {BookEvent}: {ConversionId} ({BookStem}) from {Path} ({FileName}) in {ElapsedMs} ms, "

@@ -14,8 +14,9 @@ namespace StoneText.App.Persistence;
 /// <c>data_root</c> means the <c>data</c> folder beside the executable. The optional
 /// <c>voices</c> array carries per-voice preferences that outlive the catalog and are only read by
 /// casting; false and empty values are omitted from the written form. The optional
-/// <c>remembered_voices</c> array carries one manual voice per static role, and a successful
-/// analysis applies it as a manual assignment.
+/// <c>remembered_voices</c> array carries one manual voice per static role: a fresh import
+/// pre-fills the four ever-present roles from it, and a successful analysis applies it as a
+/// manual assignment.
 /// </summary>
 public static partial class ConfigStore
 {

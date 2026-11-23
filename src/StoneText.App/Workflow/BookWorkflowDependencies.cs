@@ -72,8 +72,8 @@ internal sealed record BookWorkflowDependencies
     public Func<IReadOnlySet<VoiceReference>>? ExcludedVoices { get; init; }
 
     /// <summary>
-    /// The remembered manual voice per static role, read when a successful analysis applies them.
-    /// Null means none.
+    /// The remembered manual voice per static role, read when a fresh import pre-fills the static
+    /// roles and when a successful analysis applies them. Null means none.
     /// </summary>
     public Func<IReadOnlyList<RememberedVoice>>? RememberedVoices { get; init; }
 }

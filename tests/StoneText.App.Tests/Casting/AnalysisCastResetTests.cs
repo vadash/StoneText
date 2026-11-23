@@ -10,11 +10,11 @@ using Xunit;
 
 namespace StoneText.App.Tests.Casting;
 
-/// <summary>
-/// The cast reset a successful analysis applies at the public BookWorkflow seam: the cast lands at
-/// round 0 with a manual assignment made before the analysis intact, and readiness still judges
-/// the manual voice against the catalog. A failed analysis leaves the cast exactly as it was.
-/// </summary>
+/// The cast reset a fresh import and a successful analysis apply at the public BookWorkflow seam:
+/// an import pre-fills the four ever-present static roles from the remembered settings voices, the
+/// cast lands at round 0 with a manual assignment made before the analysis intact, and readiness
+/// still judges the manual voice against the catalog. A failed analysis leaves the cast exactly as
+/// it was.
 [Collection("WorkerProcesses")]
 public sealed class AnalysisCastResetTests
 {
@@ -78,6 +78,48 @@ public sealed class AnalysisCastResetTests
         Assert.Equal(
             new CastAssignment(Aria, VoiceProvenance.Manual),
             cast.StateOf(NarratorOf(workflow))?.Assignment);
+    }
+
+    [Fact]
+    public void A_fresh_import_prefills_the_remembered_static_voices_before_any_analysis()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-remembered-prefill");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var fallbackFemale = new VoiceReference(
+            ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        var fallbackMale = new VoiceReference(
+            ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.MaleFallbackVoice);
+        var unknown = new VoiceReference("edge", "en-GB-RyanNeural");
+        TtsProviderRegistry providers =
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "dddddddd-dddd-dddd-dddd-dddddddddddd",
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            providers,
+            rememberedVoices: () =>
+            [
+                new RememberedVoice("narrator", Aria.Provider, Aria.VoiceId),
+                new RememberedVoice("fallback-female", fallbackFemale.Provider, fallbackFemale.VoiceId),
+                new RememberedVoice("fallback-male", fallbackMale.Provider, fallbackMale.VoiceId),
+                new RememberedVoice("unknown-speaker", unknown.Provider, unknown.VoiceId),
+            ]);
+        workflow.RefreshCatalog(CancellationToken.None);
+
+        workflow.Import(BookEpub(caseDirectory));
+
+        CastSnapshot cast = workflow.ReadSnapshot().Cast;
+        Assert.Equal(
+            new CastAssignment(Aria, VoiceProvenance.Manual),
+            cast.StateOf(cast.Roles.Single(role => role.Kind == CastRoleKind.Narrator))?.Assignment);
+        Assert.Equal(
+            new CastAssignment(fallbackFemale, VoiceProvenance.Manual),
+            cast.StateOf(cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackFemale))?.Assignment);
+        Assert.Equal(
+            new CastAssignment(fallbackMale, VoiceProvenance.Manual),
+            cast.StateOf(cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackMale))?.Assignment);
+        Assert.Equal(
+            new CastAssignment(unknown, VoiceProvenance.Manual),
+            cast.StateOf(cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker))?.Assignment);
     }
 
     [Fact]
