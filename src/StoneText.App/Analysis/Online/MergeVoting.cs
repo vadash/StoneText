@@ -12,6 +12,9 @@ namespace StoneText.App.Analysis.Online;
 /// An entry-fixed temperature skips the spread: the transport carries the value.
 /// Blocked pronoun and honorific variations are stripped before the prompt, and the
 /// canonical name elected from each group is the most name-like, not the voted keep.
+/// A variation claimed in fewer than two extract outputs is hidden from the vote prompt,
+/// and a vote pair counts only through equal canonicals or a shared form that clears the
+/// same two-output claim bar.
 /// </summary>
 public static class MergeVoting
 {
@@ -20,6 +23,7 @@ public static class MergeVoting
     private const int RequiredVotes = 3;
     private const int FullConsensusVotes = 3;
     private const int PartialConsensusVotes = 2;
+    private const int RequiredClaimOutputs = 2;
     private const int MaxReplacementRounds = 1;
     private const double MinTemperature = 0.1;
     private const double MaxTemperature = 0.7;
@@ -68,7 +72,8 @@ public static class MergeVoting
             return linked;
         }
 
-        IReadOnlyList<OnlinePromptMessage> prompt = MergePrompt.BuildMergePrompt(linked);
+        ClaimLedger ledger = new(stripped);
+        IReadOnlyList<OnlinePromptMessage> prompt = MergePrompt.BuildMergePrompt(StripOnceClaimed(linked, ledger));
         int budget = Math.Min(60, (VoteCount + SafetyMargin) * (1 + MaxReplacementRounds));
         int cap = Math.Max(1, parallel);
         List<double> temps = fixedTemperature.HasValue
@@ -80,7 +85,7 @@ public static class MergeVoting
             return linked;
         }
 
-        return ApplyMergeGroups(linked, BuildMergeConsensus(votes), chapterText);
+        return ApplyMergeGroups(linked, BuildMergeConsensus(votes, linked, ledger), chapterText);
     }
 
     /// <summary>
@@ -96,7 +101,6 @@ public static class MergeVoting
     /// </summary>
     private static List<OnlineCharacter> LinkSharedNames(List<OnlineCharacter> characters, string? chapterText)
     {
-        const int RequiredClaimOutputs = 2;
         UnionFind unionFind = new();
         Dictionary<string, List<int>> identities = new(StringComparer.OrdinalIgnoreCase);
 
@@ -162,6 +166,39 @@ public static class MergeVoting
         }
 
         return outputs.Count;
+    }
+
+    /// <summary>
+    /// Hides each variation that no canonical group claims in at least two distinct extract
+    /// outputs. A canonical name always stays, so an entry whose variations all fail the bar
+    /// still reaches the prompt and votes on its canonical alone.
+    /// </summary>
+    private static List<OnlineCharacter> StripOnceClaimed(List<OnlineCharacter> characters, ClaimLedger ledger)
+    {
+        List<OnlineCharacter> result = new(characters.Count);
+        bool stripped = false;
+        foreach (OnlineCharacter character in characters)
+        {
+            List<string> kept = [];
+            foreach (string variation in character.Variations)
+            {
+                if (ledger.MaxOutputs(variation) >= RequiredClaimOutputs)
+                {
+                    kept.Add(variation);
+                }
+            }
+
+            if (kept.Count == character.Variations.Count)
+            {
+                result.Add(character);
+                continue;
+            }
+
+            result.Add(character with { Variations = kept });
+            stripped = true;
+        }
+
+        return stripped ? result : characters;
     }
 
     private static bool Claims(OnlineCharacter character, string canonical)
@@ -376,7 +413,10 @@ public static class MergeVoting
         return members.Count < 2 ? null : members.ToArray();
     }
 
-    private static List<int[]> BuildMergeConsensus(List<List<int[]>> votes)
+    private static List<int[]> BuildMergeConsensus(
+        List<List<int[]>> votes,
+        IReadOnlyList<OnlineCharacter> characters,
+        ClaimLedger ledger)
     {
         // Five survivors need three matching votes per pair; three or four need two.
         int required = votes.Count >= VoteCount ? FullConsensusVotes : PartialConsensusVotes;
@@ -398,6 +438,11 @@ public static class MergeVoting
                 {
                     for (int j = i + 1; j < sorted.Length; j++)
                     {
+                        if (!PairCounts(characters, ledger, sorted[i], sorted[j]))
+                        {
+                            continue;
+                        }
+
                         string key = sorted[i] + "," + sorted[j];
                         pairCounts[key] = pairCounts.TryGetValue(key, out int count) ? count + 1 : 1;
                     }
@@ -422,6 +467,99 @@ public static class MergeVoting
         }
 
         return unionFind.Groups();
+    }
+
+    /// <summary>
+    /// A pair counts through equal canonicals or a shared form that clears the same
+    /// claim-frequency bar as the prepass, so the vote cannot fold what the prepass rejects.
+    /// </summary>
+    private static bool PairCounts(
+        IReadOnlyList<OnlineCharacter> characters,
+        ClaimLedger ledger,
+        int first,
+        int second)
+    {
+        if (first < 0 || second < 0 || first >= characters.Count || second >= characters.Count)
+        {
+            return false;
+        }
+
+        OnlineCharacter left = characters[first];
+        OnlineCharacter right = characters[second];
+        if (left.CanonicalName.Trim().Equals(right.CanonicalName.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return SharesTrustedForm(left, right, ledger) || SharesTrustedForm(right, left, ledger);
+    }
+
+    private static bool SharesTrustedForm(OnlineCharacter owner, OnlineCharacter claimant, ClaimLedger ledger)
+    {
+        foreach (string form in Forms(owner))
+        {
+            string trimmed = form.Trim();
+            if (trimmed.Length > 0
+                && Claims(claimant, trimmed)
+                && ledger.MaxOutputs(trimmed) >= RequiredClaimOutputs)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The claim-frequency bar shared by the prompt strip and the consensus gate. A canonical
+    /// group trusts a form when its members claim the form in at least two distinct extract
+    /// outputs, which is exactly the count the link prepass applies.
+    /// </summary>
+    private sealed class ClaimLedger(List<OnlineCharacter> characters)
+    {
+        private readonly Dictionary<string, int> _maxOutputs = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<List<int>> _groups = BuildGroups(characters);
+
+        public int MaxOutputs(string form)
+        {
+            string key = form.Trim();
+            if (_maxOutputs.TryGetValue(key, out int cached))
+            {
+                return cached;
+            }
+
+            int max = 0;
+            foreach (List<int> group in _groups)
+            {
+                max = Math.Max(max, ClaimOutputs(characters, group, key));
+            }
+
+            _maxOutputs[key] = max;
+            return max;
+        }
+
+        private static List<List<int>> BuildGroups(List<OnlineCharacter> characters)
+        {
+            Dictionary<string, List<int>> groups = new(StringComparer.OrdinalIgnoreCase);
+            for (int index = 0; index < characters.Count; index++)
+            {
+                string canonical = characters[index].CanonicalName.Trim();
+                if (canonical.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!groups.TryGetValue(canonical, out List<int>? members))
+                {
+                    members = [];
+                    groups[canonical] = members;
+                }
+
+                members.Add(index);
+            }
+
+            return [.. groups.Values];
+        }
     }
 
     private sealed class UnionFind

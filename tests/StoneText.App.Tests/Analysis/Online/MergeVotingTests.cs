@@ -7,7 +7,9 @@ namespace StoneText.App.Tests.Analysis.Online;
 /// The merge vote at the online-analysis seam: a deterministic token-link prepass shrinks
 /// the candidate roster before five scripted votes elect the edgetts consensus groups, a
 /// lone pair merges nothing, the most-voted keep wins, gender tags pass through untouched,
-/// failed votes are replaced, and a missed quorum keeps the prepass roster.
+/// failed votes are replaced, and a missed quorum keeps the prepass roster. Once-claimed
+/// variations never reach the prompt or a vote pair, while multi-block claims and equal
+/// canonicals still count.
 /// </summary>
 public sealed class MergeVotingTests
 {
@@ -424,8 +426,8 @@ public sealed class MergeVotingTests
         [
             new("Sykora", ["Majesty", "Batty", "Princess Sykora", "dove"], "female"),
             new("Princess Sykora", ["Sykora", "Kora", "Wen"], "female"),
-            new("Ann", ["Ann"], "female"),
-            new("Bob", ["Bob"], "male"),
+            new("Ann", ["Ann", "Rex"], "female"),
+            new("Bob", ["Bob", "Rex"], "male"),
         ];
         characters = [.. characters, .. characters];
         List<string> prompts = [];
@@ -477,12 +479,13 @@ public sealed class MergeVotingTests
         IReadOnlyList<OnlineCharacter> characters =
         [
             new("Erf", ["Erf"], "female") { ViewpointChapters = [2] },
-            new("Protagonist", ["Protagonist"], "male") { ViewpointChapters = [1, 3] },
+            new("Protagonist", ["Protagonist", "Erf"], "male") { ViewpointChapters = [1, 3] },
+            new("Erf", ["Erf"], "female") { ViewpointChapters = [2] },
         ];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
             characters,
-            (_, _) => Task.FromResult<string?>( """{"merges":[[0,1]]}"""),
+            (_, _) => Task.FromResult<string?>( """{"merges":[[0,1,2]]}"""),
             parallel: 5,
             fixedTemperature: null,
             onVoteSettled: null,
@@ -524,6 +527,7 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
+            new("Aikerim", ["Aikerim"], "female"),
             new("Aikerim", ["Aikerim"], "female"),
             new("Protagonist", ["Aikerim"], "unknown") { ViewpointChapters = [4] },
         ];
@@ -627,11 +631,12 @@ public sealed class MergeVotingTests
         [
             new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
             new("Alex", ["Alex"], "male"),
+            new("Alex", ["Alex"], "male"),
         ];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
             characters,
-            (_, _) => Task.FromResult<string?>( """{"merges":[[1,0]]}"""), parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+            (_, _) => Task.FromResult<string?>( """{"merges":[[0,1]]}"""), parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
 
         Assert.Single(merged);
         Assert.Equal("Alexander Gray", merged[0].CanonicalName);
@@ -642,8 +647,9 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Protagonist", ["Protagonist", "the leading man"], "male"),
-            new("Erf", ["Erf"], "male"),
+            new("Protagonist", ["Protagonist", "the leading man", "Rex"], "male"),
+            new("Protagonist", ["Protagonist", "the leading man", "Rex"], "male"),
+            new("Erf", ["Erf", "Rex"], "male"),
         ];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
@@ -659,8 +665,9 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Bo", ["Bo"], "male"),
-            new("Bartholomew", ["Bartholomew"], "male"),
+            new("Bo", ["Bo", "Rex"], "male"),
+            new("Bo", ["Bo", "Rex"], "male"),
+            new("Bartholomew", ["Bartholomew", "Rex"], "male"),
         ];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
@@ -677,8 +684,9 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Ann", ["Ann"], "female"),
-            new("Anne", ["Anne"], "female"),
+            new("Ann", ["Ann", "Rex"], "female"),
+            new("Ann", ["Ann", "Rex"], "female"),
+            new("Anne", ["Anne", "Rex"], "female"),
         ];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
@@ -694,8 +702,9 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Ann", ["Ann"], "female"),
-            new("Bob", ["Bob"], "male"),
+            new("Ann", ["Ann", "Rex"], "female"),
+            new("Ann", ["Ann", "Rex"], "female"),
+            new("Bob", ["Bob", "Rex"], "male"),
         ];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
@@ -711,8 +720,9 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Ann", ["Ann"], "female"),
-            new("Mary", ["Mary"], "female"),
+            new("Ann", ["Ann", "Rex"], "female"),
+            new("Ann", ["Ann", "Rex"], "female"),
+            new("Mary", ["Mary", "Rex"], "female"),
         ];
         int calls = 0;
 
@@ -730,12 +740,7 @@ public sealed class MergeVotingTests
     [Fact]
     public async Task Malformed_groups_are_dropped_and_the_valid_group_still_counts()
     {
-        IReadOnlyList<OnlineCharacter> characters =
-        [
-            new("Ann", ["Ann"], "female"),
-            new("Bob", ["Bob"], "male"),
-            new("Cy", ["Cy"], "male"),
-        ];
+        IReadOnlyList<OnlineCharacter> characters = [.. VotePair(), new("Cy", ["Cy"], "male")];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
             characters,
@@ -772,11 +777,7 @@ public sealed class MergeVotingTests
     [Fact]
     public async Task A_pair_in_two_of_five_votes_does_not_merge()
     {
-        IReadOnlyList<OnlineCharacter> characters =
-        [
-            new("Ann", ["Ann"], "female"),
-            new("Bob", ["Bob"], "male"),
-        ];
+        IReadOnlyList<OnlineCharacter> characters = VotePair();
         int calls = 0;
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
@@ -793,11 +794,7 @@ public sealed class MergeVotingTests
     [Fact]
     public async Task A_pair_in_two_of_three_votes_merges()
     {
-        IReadOnlyList<OnlineCharacter> characters =
-        [
-            new("Ann", ["Ann"], "female"),
-            new("Bob", ["Bob"], "male"),
-        ];
+        IReadOnlyList<OnlineCharacter> characters = VotePair();
         int calls = 0;
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
@@ -818,11 +815,7 @@ public sealed class MergeVotingTests
     [Fact]
     public async Task A_pair_in_two_of_four_votes_merges()
     {
-        IReadOnlyList<OnlineCharacter> characters =
-        [
-            new("Ann", ["Ann"], "female"),
-            new("Bob", ["Bob"], "male"),
-        ];
+        IReadOnlyList<OnlineCharacter> characters = VotePair();
         int calls = 0;
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
@@ -843,11 +836,7 @@ public sealed class MergeVotingTests
     [Fact]
     public async Task A_pair_in_three_of_five_votes_merges()
     {
-        IReadOnlyList<OnlineCharacter> characters =
-        [
-            new("Ann", ["Ann"], "female"),
-            new("Bob", ["Bob"], "male"),
-        ];
+        IReadOnlyList<OnlineCharacter> characters = VotePair();
         int calls = 0;
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
@@ -866,7 +855,8 @@ public sealed class MergeVotingTests
         IReadOnlyList<OnlineCharacter> characters =
         [
             new("Alex", ["Alex"], "male"),
-            new("Alexander Gray", ["Alexander Gray"], "male"),
+            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
+            new("Alex", ["Alex"], "male"),
         ];
         int calls = 0;
 
@@ -888,6 +878,7 @@ public sealed class MergeVotingTests
         [
             new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
             new("Alex", ["Alex", "the clerk"], "male"),
+            new("Alex", ["Alex", "the clerk"], "male"),
         ];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
@@ -905,8 +896,9 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("System", ["System"], "female"),
-            new("Interface", ["Interface"], "unknown"),
+            new("System", ["System", "Console"], "female"),
+            new("System", ["System", "Console"], "female"),
+            new("Interface", ["Interface", "Console"], "unknown"),
             new("Tower", ["the Tower's voice"], "unknown"),
         ];
 
@@ -917,18 +909,14 @@ public sealed class MergeVotingTests
         Assert.Equal(2, merged.Count);
         Assert.Equal("Interface", merged[0].CanonicalName);
         Assert.Equal("female", merged[0].Gender);
-        Assert.Equal(["Interface"], merged[0].Variations.ToArray());
+        Assert.Equal(["Interface", "Console"], merged[0].Variations.ToArray());
         Assert.Equal("unknown", merged[1].Gender);
     }
 
     [Fact]
     public async Task Failed_votes_are_replaced_by_fresh_temps_until_the_quota_fills()
     {
-        IReadOnlyList<OnlineCharacter> characters =
-        [
-            new("Ann", ["Ann"], "female"),
-            new("Bob", ["Bob"], "male"),
-        ];
+        IReadOnlyList<OnlineCharacter> characters = VotePair();
         List<double> seenTemps = [];
         int calls = 0;
 
@@ -975,11 +963,7 @@ public sealed class MergeVotingTests
     [Fact]
     public async Task Three_surviving_votes_meet_quorum()
     {
-        IReadOnlyList<OnlineCharacter> characters =
-        [
-            new("Ann", ["Ann"], "female"),
-            new("Bob", ["Bob"], "male"),
-        ];
+        IReadOnlyList<OnlineCharacter> characters = VotePair();
         int calls = 0;
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
@@ -997,11 +981,7 @@ public sealed class MergeVotingTests
     [Fact]
     public async Task Two_surviving_votes_miss_quorum_and_keep_the_input_characters()
     {
-        IReadOnlyList<OnlineCharacter> characters =
-        [
-            new("Ann", ["Ann"], "female"),
-            new("Bob", ["Bob"], "male"),
-        ];
+        IReadOnlyList<OnlineCharacter> characters = VotePair();
         int calls = 0;
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
@@ -1113,6 +1093,160 @@ public sealed class MergeVotingTests
         Assert.Equal(characters.Count, merged.Count);
         Assert.Equal("Bob", merged[1].CanonicalName);
     }
+
+    [Fact]
+    public async Task Once_claimed_variations_are_hidden_from_the_merge_prompt()
+    {
+        List<string> prompts = [];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            JunkTriangle(),
+            (prompt, _) =>
+            {
+                prompts.Add(string.Join("\n", prompt.Select(message => message.Content)));
+                return Task.FromResult<string?>( """{"merges":[]}""");
+            },
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(3, merged.Count);
+        Assert.NotEmpty(prompts);
+        Assert.All(prompts, prompt =>
+        {
+            Assert.Contains("0. canonicalName: \"Aikerim\", variations: []", prompt, StringComparison.Ordinal);
+            Assert.Contains("1. canonicalName: \"Domina\", variations: []", prompt, StringComparison.Ordinal);
+            Assert.Contains("2. canonicalName: \"Protagonist\", variations: []", prompt, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task A_once_claimed_shared_form_never_counts_at_consensus()
+    {
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            JunkTriangle(),
+            (_, _) => Task.FromResult<string?>( """{"merges":[[1,2]]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(
+            ["Aikerim", "Domina", "Protagonist"],
+            merged.Select(character => character.CanonicalName).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public async Task Multi_block_variations_stay_in_the_merge_prompt_and_count_at_consensus()
+    {
+        List<string> prompts = [];
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sykora", ["Sykora", "Batty"], "female") { ExtractOutput = 0 },
+            new("Grant", ["Grant", "Batty", "Majesty"], "male") { ExtractOutput = 1 },
+            new("Sykora", ["Sykora", "Batty"], "female") { ExtractOutput = 2 },
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (prompt, _) =>
+            {
+                prompts.Add(string.Join("\n", prompt.Select(message => message.Content)));
+                return Task.FromResult<string?>( """{"merges":[[0,1]]}""");
+            },
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.NotEmpty(prompts);
+        Assert.All(prompts, prompt =>
+        {
+            Assert.Contains("variations: [\"Sykora\",\"Batty\"]", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("Majesty", prompt, StringComparison.Ordinal);
+        });
+        Assert.Single(merged);
+        Assert.Equal("Sykora", merged[0].CanonicalName);
+        Assert.Contains("Batty", merged[0].Variations);
+    }
+
+    [Fact]
+    public async Task Equal_canonicals_count_at_consensus_without_a_shared_variation()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Vora", [], "female") { ExtractOutput = 0 },
+            new("Vora", [], "female") { ExtractOutput = 1, ViewpointChapters = [2] },
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[[0,1]]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        OnlineCharacter only = Assert.Single(merged);
+        Assert.Equal("Vora", only.CanonicalName);
+        Assert.Equal([2], only.ViewpointChapters.ToArray());
+    }
+
+    [Fact]
+    public async Task An_entry_whose_variations_are_all_stripped_still_votes_on_its_canonical()
+    {
+        List<string> prompts = [];
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sykora", ["Batty"], "female") { ExtractOutput = 0 },
+            new("Sykora", ["Majesty"], "female") { ExtractOutput = 1, ViewpointChapters = [3] },
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (prompt, _) =>
+            {
+                prompts.Add(string.Join("\n", prompt.Select(message => message.Content)));
+                return Task.FromResult<string?>( """{"merges":[[0,1]]}""");
+            },
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.NotEmpty(prompts);
+        Assert.All(prompts, prompt =>
+        {
+            Assert.Contains("0. canonicalName: \"Sykora\", variations: []", prompt, StringComparison.Ordinal);
+            Assert.Contains("1. canonicalName: \"Sykora\", variations: []", prompt, StringComparison.Ordinal);
+        });
+        OnlineCharacter only = Assert.Single(merged);
+        Assert.Equal("Sykora", only.CanonicalName);
+        Assert.Equal([3], only.ViewpointChapters.ToArray());
+    }
+
+    /// <summary>
+    /// The r17a shape: every form is claimed in exactly one extract output, so neither the
+    /// prompt strip nor the consensus bar can trust any shared name.
+    /// </summary>
+    private static IReadOnlyList<OnlineCharacter> JunkTriangle() =>
+    [
+        new("Aikerim", ["Aikerim"], "female") { ExtractOutput = 0 },
+        new("Domina", ["Domina", "Aikerim Adal"], "female") { ExtractOutput = 1 },
+        new("Protagonist", ["Aikerim", "the Protagonist"], "unknown") { ExtractOutput = 2 },
+    ];
+
+    /// <summary>
+    /// A vote pair with a multi-block shared variation. "Rex" is not a canonical, so the
+    /// prepass keeps Ann and Bob apart while both Ann blocks claim the form.
+    /// </summary>
+    private static IReadOnlyList<OnlineCharacter> VotePair() =>
+    [
+        new("Ann", ["Ann", "Rex"], "female") { ExtractOutput = 0 },
+        new("Bob", ["Bob", "Rex"], "male") { ExtractOutput = 1 },
+        new("Ann", ["Ann", "Rex"], "female") { ExtractOutput = 2 },
+    ];
 
     private static OnlineCharacter ByName(IReadOnlyList<OnlineCharacter> characters, string name) =>
         characters.Single(character => character.CanonicalName == name);

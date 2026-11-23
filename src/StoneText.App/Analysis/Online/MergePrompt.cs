@@ -149,7 +149,9 @@ CRITICAL FORMAT RULES:
     }
 
     private static string FormatVariations(IReadOnlyList<string> variations) =>
-        "[\"" + string.Join("\",\"", variations.Select(EscapeVariation)) + "\"]";
+        variations.Count == 0
+            ? "[]"
+            : "[\"" + string.Join("\",\"", variations.Select(EscapeVariation)) + "\"]";
 
     private static string EscapeVariation(string variation) =>
         variation.Replace("\\", "\\\\").Replace("\"", "\\\"");
