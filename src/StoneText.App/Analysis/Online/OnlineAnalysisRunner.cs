@@ -143,7 +143,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                     null,
                     options.Streaming,
                     token).ConfigureAwait(false);
-                perBlock[entry.index] = ParseExtractCharacters(json, "extract/block-" + entry.index, entry.block);
+                perBlock[entry.index] = ParseExtractCharacters(json, "extract/block-" + entry.index, entry.block, entry.index);
                 int finished = Interlocked.Increment(ref done);
                 progress?.Report(new WorkerProtocol.AnalysisProgress(
                     finished * 40 / Math.Max(1, blocks.Count),
@@ -153,7 +153,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         return perBlock.SelectMany(characters => characters ?? []).ToList();
     }
 
-    private static List<OnlineCharacter> ParseExtractCharacters(string json, string blockName, SplitBlock block)
+    private static List<OnlineCharacter> ParseExtractCharacters(string json, string blockName, SplitBlock block, int outputIndex)
     {
         int[] blockChapters = block.Sentences
             .Select(sentence => sentence.Span.SpineIndex)
@@ -212,6 +212,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 roster.Add(new OnlineCharacter(name.GetString()!, NameBlocklist.Strip(variations), gender)
                 {
                     ViewpointChapters = viewpoint ? blockChapters : [],
+                    ExtractOutput = outputIndex,
                 });
             }
 

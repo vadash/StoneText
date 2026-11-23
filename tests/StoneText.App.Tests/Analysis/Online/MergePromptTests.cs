@@ -100,6 +100,17 @@ public sealed class MergePromptTests
         }
     }
 
+    [Fact]
+    public void Rules_warn_that_a_variation_may_name_another_character()
+    {
+        IReadOnlyList<OnlinePromptMessage> messages = MergePrompt.BuildMergePrompt(MergeCharacters);
+
+        Assert.Contains(
+            "A variation may mistakenly name another character, so only merge when the canonical names match or overlap.",
+            messages[1].Content,
+            StringComparison.Ordinal);
+    }
+
     private static readonly IReadOnlyList<OnlineCharacter> MergeCharacters =
     [
         new("System", ["System"], "female"),
@@ -232,6 +243,7 @@ OUTPUT LANGUAGE PROTOCOL:
 <task_rules>
 1. CHECK VARIATIONS AND CONTEXT:
    If Character A and Character B share a name in their variations, MERGE them.
+   A variation may mistakenly name another character, so only merge when the canonical names match or overlap.
    If they do not share an exact name, but context clearly proves they are the same entity (e.g., "The Purple Man" and "The Registrar" in the same scene), MERGE them.
    Example: 0 has ["Marcus", "Marc"], 1 has ["Marcus Stone", "Marcus"]. They both have "Marcus". -> MERGE [1, 0].
 

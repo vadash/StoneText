@@ -16,7 +16,7 @@ public sealed class MergeVotingTests
     {
         IReadOnlyList<OnlineCharacter> merged =
             await MergeVoting.MergeAsync(
-                R12Characters,
+                [.. R12Characters, .. R12Characters],
                 (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
                 parallel: 5,
                 fixedTemperature: null,
@@ -25,7 +25,7 @@ public sealed class MergeVotingTests
                 chapterText: "Sykora met Grant. Grant nodded. Sykora left. Grant smiled. Grant waved. Narika watched. Vora bowed. Vora spoke. Konia smiled.");
 
         Assert.Equal(
-            ["Sykora", "Grant", "Baroness Arenta Konia", "Princess Narika of the Glory Banner", "Vora", "Brigadier Hyax", "Helen", "Meena", "Ajax"],
+            ["Sykora", "Grant", "Baroness Arenta Konia", "Princess Narika of the Glory Banner", "Vora", "Helen", "Meena", "Ajax", "Brigadier Hyax"],
             merged.Select(character => character.CanonicalName).ToArray());
         Assert.Equal(
             ["Majesty", "Princess of the Taiikari", "Batty", "Princess Sykora", "dove", "the Princess", "Sykora", "Kora", "Wen"],
@@ -45,6 +45,7 @@ public sealed class MergeVotingTests
             new("Sykora", ["Majesty", "Princess of the Taiikari", "Batty", "Princess Sykora", "dove", "the Princess"], "female"),
             new("Princess Sykora", ["Sykora", "Kora", "Majesty", "Wen"], "female"),
         ];
+        characters = [.. characters, .. characters];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
             characters,
@@ -72,6 +73,7 @@ public sealed class MergeVotingTests
             new("Grantyde of Maekyon", ["Grantyde", "Grant", "Grantyde of the Black Pike"], "male"),
             new("Grant Hyde", ["Grant", "Grantyde", "dearheart", "lover", "baby", "darling"], "male"),
         ];
+        characters = [.. characters, .. characters];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
             characters,
@@ -97,6 +99,7 @@ public sealed class MergeVotingTests
             new("Baroness Konia", ["Konia", "Arenta Konia", "milady", "Baroness Arenta Konia"], "female"),
             new("Baroness Arenta Konia", ["Baroness Konia", "Konia"], "female"),
         ];
+        characters = [.. characters, .. characters];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
             characters,
@@ -175,12 +178,85 @@ public sealed class MergeVotingTests
     }
 
     [Fact]
-    public async Task Exact_shared_variation_still_folds_without_a_canonical_token()
+    public async Task A_canonical_claim_in_one_extract_output_does_not_link()
     {
         IReadOnlyList<OnlineCharacter> characters =
         [
-            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
-            new("Mary", ["Mary", "Alex"], "female"),
+            new("Sykora", ["Majesty", "Princess Sykora", "Grantyde"], "female"),
+            new("Grant", ["Grant", "Grantyde", "Prince Consort"], "male"),
+            new("Grant", ["Grant", "Grantyde", "Prince Consort"], "male"),
+            new("Grantyde", ["Grantyde", "Grant"], "male"),
+            new("Grantyde", ["Grantyde", "Grant"], "male"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(
+            ["Grantyde", "Sykora"],
+            merged.Select(character => character.CanonicalName).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public async Task A_canonical_claim_in_two_extract_outputs_links()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sykora", ["Majesty", "Princess Sykora"], "female"),
+            new("Princess Sykora", ["Sykora", "Kora"], "female"),
+            new("Sykora", ["Majesty", "Princess Sykora"], "female"),
+            new("Princess Sykora", ["Sykora", "Kora"], "female"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None,
+            chapterText: "Sykora spoke. Sykora left.");
+
+        OnlineCharacter only = Assert.Single(merged);
+        Assert.Equal("Sykora", only.CanonicalName);
+        Assert.Contains("Princess Sykora", only.Variations);
+    }
+
+    [Fact]
+    public async Task Claims_inside_one_extract_output_count_once()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sykora", ["Sykora", "Grantyde"], "female") { ExtractOutput = 0 },
+            new("Sykora", ["Sykora", "Grantyde"], "female") { ExtractOutput = 0 },
+            new("Grantyde", ["Grantyde", "Grant"], "male") { ExtractOutput = 1 },
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(
+            ["Grantyde", "Sykora"],
+            merged.Select(character => character.CanonicalName).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public async Task Equal_canonicals_link_without_claim_frequency()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Vora", ["Vora"], "female"),
+            new("vora", ["Vora"], "female"),
         ];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
@@ -192,9 +268,75 @@ public sealed class MergeVotingTests
             cancellationToken: CancellationToken.None);
 
         OnlineCharacter only = Assert.Single(merged);
-        Assert.Equal("Alexander Gray", only.CanonicalName);
-        Assert.Contains("Alex", only.Variations);
-        Assert.Equal("male", only.Gender);
+        Assert.Equal("Vora", only.CanonicalName);
+    }
+
+    [Fact]
+    public async Task A_single_output_Aikerim_claim_under_Protagonist_does_not_link()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Aikerim", ["Aikerim"], "female"),
+            new("Domina", ["Domina", "Aikerim Adal"], "female"),
+            new("Protagonist", ["Aikerim", "the Protagonist"], "unknown"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(
+            ["Aikerim", "Domina", "Protagonist"],
+            merged.Select(character => character.CanonicalName).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public async Task A_single_output_Sulla_claim_under_Domina_does_not_link()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Sulla", ["Sulla"], "male"),
+            new("Domina", ["Domina", "Sulla"], "female"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(
+            ["Domina", "Sulla"],
+            merged.Select(character => character.CanonicalName).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public async Task Shared_variation_outside_both_canonicals_does_not_link()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Alexander Gray", ["Alexander Gray", "Alex"], "male"),
+            new("Mary", ["Mary", "Alex"], "female"),
+        ];
+        characters = [.. characters, .. characters];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>( """{"merges":[]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(
+            ["Alexander Gray", "Mary"],
+            merged.Select(character => character.CanonicalName).ToArray());
     }
 
     [Fact]
@@ -205,6 +347,7 @@ public sealed class MergeVotingTests
             new("Erf", ["Erf"], "male"),
             new("Protagonist", ["Erf", "the Protagonist"], "unknown"),
         ];
+        characters = [.. characters, .. characters];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
             characters,
@@ -227,6 +370,7 @@ public sealed class MergeVotingTests
             new("Sykora", ["Batty"], "female"),
             new("Protagonist", ["  sykora  "], "unknown"),
         ];
+        characters = [.. characters, .. characters];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
             characters,
@@ -283,6 +427,7 @@ public sealed class MergeVotingTests
             new("Ann", ["Ann"], "female"),
             new("Bob", ["Bob"], "male"),
         ];
+        characters = [.. characters, .. characters];
         List<string> prompts = [];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
@@ -311,6 +456,7 @@ public sealed class MergeVotingTests
             new("Princess Sykora", ["Sykora", "Kora", "Wen"], "female"),
             new("Ann", ["Ann"], "female"),
         ];
+        characters = [.. characters, .. characters];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
             characters,
@@ -357,6 +503,7 @@ public sealed class MergeVotingTests
             new("Domina", ["Aikerim", "Domina"], "female"),
             new("Protagonist", ["Aikerim", "the Protagonist"], "unknown") { ViewpointChapters = [2] },
         ];
+        characters = [characters[0], characters[1], characters[0], characters[1], characters[2]];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
             characters,
@@ -409,6 +556,7 @@ public sealed class MergeVotingTests
             new("Baroness Arenta Konia", ["Baroness Konia", "Konia"], "female"),
             new("Protagonist", ["Sykora", "the Protagonist"], "unknown") { ViewpointChapters = [1] },
         ];
+        characters = [.. characters.Take(7), .. characters.Take(7), characters[7]];
 
         IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
             characters,

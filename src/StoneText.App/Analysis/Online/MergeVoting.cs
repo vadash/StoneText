@@ -85,35 +85,20 @@ public static class MergeVoting
 
     /// <summary>
     /// The deterministic prepass: entries whose name forms link fold before the votes, so the
-    /// votes only decide the residue. A canonical name equal to a whole variation of another
-    /// entry, compared after trim and case folding, folds the pair with no token test: "Erf" is
-    /// too short for a linkable token but still names the same person. A whole form links a
-    /// token only when that token is at least four characters, uppercase-first as extracted, and
-    /// not a pronoun, role label, or rank title. A token that appears in some canonical name
-    /// links every entry that shares it, which folds "Grant" into "Grantyde" while a shared
-    /// "dove" or "Majesty" variation links nothing. A viewpoint-flagged entry takes no part in
-    /// this prepass, so only the vote quorum can fold it and its chapter attribution survives.
+    /// votes only decide the residue. A link needs a name T that equals the whole canonical of
+    /// one entry after trim and case folding, and the other side must claim T as a whole
+    /// variation or a linkable token in at least two distinct extract outputs. A T equal to
+    /// both canonicals links unconditionally. A linkable token is at least four characters,
+    /// uppercase-first as extracted, and not a pronoun, role label, or rank title. One stray
+    /// claim in a single output never folds, so a mistaken "Grantyde" variation cannot pull an
+    /// unrelated character into another family. A viewpoint-flagged entry takes no part in this
+    /// prepass, so only the vote quorum can fold it and its chapter attribution survives.
     /// </summary>
     private static List<OnlineCharacter> LinkSharedNames(List<OnlineCharacter> characters, string? chapterText)
     {
+        const int RequiredClaimOutputs = 2;
         UnionFind unionFind = new();
-        Dictionary<string, int> canonicalOwners = new(StringComparer.OrdinalIgnoreCase);
-        Dictionary<string, int> formOwner = new(StringComparer.OrdinalIgnoreCase);
-        Dictionary<string, List<int>> tokenOwners = new(StringComparer.OrdinalIgnoreCase);
-
-        for (int index = 0; index < characters.Count; index++)
-        {
-            if (characters[index].ViewpointChapters.Count > 0)
-            {
-                continue;
-            }
-
-            string canonical = characters[index].CanonicalName.Trim();
-            if (canonical.Length > 0)
-            {
-                canonicalOwners.TryAdd(canonical, index);
-            }
-        }
+        Dictionary<string, List<int>> identities = new(StringComparer.OrdinalIgnoreCase);
 
         for (int index = 0; index < characters.Count; index++)
         {
@@ -123,65 +108,40 @@ public static class MergeVoting
                 continue;
             }
 
-            foreach (string form in Forms(character))
-            {
-                string trimmed = form.Trim();
-                if (trimmed.Length == 0)
-                {
-                    continue;
-                }
-
-                if (canonicalOwners.TryGetValue(trimmed, out int canonicalOwner))
-                {
-                    unionFind.Union(canonicalOwner, index);
-                }
-
-                if (!HasLinkToken(trimmed))
-                {
-                    continue;
-                }
-
-                if (formOwner.TryGetValue(trimmed, out int owner))
-                {
-                    unionFind.Union(owner, index);
-                }
-                else
-                {
-                    formOwner[trimmed] = index;
-                }
-            }
-
-            foreach (string token in Tokens(character))
-            {
-                if (!IsLinkToken(token))
-                {
-                    continue;
-                }
-
-                if (!tokenOwners.TryGetValue(token, out List<int>? owners))
-                {
-                    owners = [];
-                    tokenOwners[token] = owners;
-                }
-
-                if (owners.Count == 0 || owners[^1] != index)
-                {
-                    owners.Add(index);
-                }
-            }
-        }
-
-        foreach ((string token, List<int> owners) in tokenOwners)
-        {
-            if (owners.Count < 2
-                || !owners.Any(owner => Tokens(characters[owner].CanonicalName).Contains(token, StringComparer.OrdinalIgnoreCase)))
+            string canonical = character.CanonicalName.Trim();
+            if (canonical.Length == 0)
             {
                 continue;
             }
 
-            for (int index = 1; index < owners.Count; index++)
+            if (!identities.TryGetValue(canonical, out List<int>? members))
             {
-                unionFind.Union(owners[0], owners[index]);
+                members = [];
+                identities[canonical] = members;
+            }
+
+            members.Add(index);
+        }
+
+        foreach (List<int> members in identities.Values)
+        {
+            for (int index = 1; index < members.Count; index++)
+            {
+                unionFind.Union(members[0], members[index]);
+            }
+        }
+
+        foreach ((string canonical, List<int> owners) in identities)
+        {
+            foreach (List<int> claimants in identities.Values)
+            {
+                if (ReferenceEquals(owners, claimants)
+                    || ClaimOutputs(characters, claimants, canonical) < RequiredClaimOutputs)
+                {
+                    continue;
+                }
+
+                unionFind.Union(owners[0], claimants[0]);
             }
         }
 
@@ -189,11 +149,46 @@ public static class MergeVoting
         return groups.Count == 0 ? characters : ApplyMergeGroups(characters, groups, chapterText);
     }
 
+    private static int ClaimOutputs(List<OnlineCharacter> characters, List<int> claimants, string canonical)
+    {
+        HashSet<int> outputs = [];
+        foreach (int index in claimants)
+        {
+            OnlineCharacter character = characters[index];
+            if (Claims(character, canonical))
+            {
+                outputs.Add(OutputIdentity(character, index));
+            }
+        }
+
+        return outputs.Count;
+    }
+
+    private static bool Claims(OnlineCharacter character, string canonical)
+    {
+        bool tokenTest = IsLinkToken(canonical);
+        foreach (string form in Forms(character))
+        {
+            string trimmed = form.Trim();
+            if (trimmed.Equals(canonical, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (tokenTest && Tokens(trimmed).Contains(canonical, StringComparer.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int OutputIdentity(OnlineCharacter character, int index) =>
+        character.ExtractOutput >= 0 ? character.ExtractOutput : index;
+
     private static IEnumerable<string> Forms(OnlineCharacter character) =>
         character.Variations.Prepend(character.CanonicalName);
-
-    private static IEnumerable<string> Tokens(OnlineCharacter character) =>
-        Forms(character).SelectMany(Tokens);
 
     private static IEnumerable<string> Tokens(string value)
     {
@@ -218,8 +213,6 @@ public static class MergeVoting
             yield return value[start..];
         }
     }
-
-    private static bool HasLinkToken(string value) => Tokens(value).Any(IsLinkToken);
 
     private static bool IsLinkToken(string token) =>
         token.Length >= 4

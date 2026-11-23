@@ -18,6 +18,7 @@ Output an array of "merges". Each merge is a list of ID numbers that belong to t
     public const string MergeRules = """
 1. CHECK VARIATIONS AND CONTEXT:
    If Character A and Character B share a name in their variations, MERGE them.
+   A variation may mistakenly name another character, so only merge when the canonical names match or overlap.
    If they do not share an exact name, but context clearly proves they are the same entity (e.g., "The Purple Man" and "The Registrar" in the same scene), MERGE them.
    Example: 0 has ["Marcus", "Marc"], 1 has ["Marcus Stone", "Marcus"]. They both have "Marcus". -> MERGE [1, 0].
 
