@@ -580,6 +580,139 @@ public sealed class MergeVotingTests
     }
 
     [Fact]
+    public async Task Malformed_groups_are_dropped_and_the_valid_group_still_counts()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
+            new("Cy", ["Cy"], "male"),
+        ];
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            characters,
+            (_, _) => Task.FromResult<string?>(
+                """{"merges":[[0,1],[2],[-1,2],["x",1],5]}"""),
+            parallel: 5,
+            fixedTemperature: null,
+            onVoteSettled: null,
+            cancellationToken: CancellationToken.None);
+
+        Assert.Equal(["Ann", "Cy"], merged.Select(character => character.CanonicalName).ToArray());
+    }
+
+    [Fact]
+    public async Task A_vote_of_only_malformed_groups_still_fails()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
+        ];
+        int calls = 0;
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
+        {
+            calls++;
+            return Task.FromResult<string?>("""{"merges":[[0],[1],[-1,0],5]}""");
+        }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Equal(2, merged.Count);
+        Assert.True(calls > 5, $"all-malformed votes must be replaced; {calls} attempts ran");
+    }
+
+    [Fact]
+    public async Task A_pair_in_two_of_five_votes_does_not_merge()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
+        ];
+        int calls = 0;
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
+        {
+            calls++;
+            return Task.FromResult<string?>(calls <= 2 ? """{"merges":[[0,1]]}""" : """{"merges":[]}""");
+        }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Equal(2, merged.Count);
+        Assert.Equal("Ann", merged[0].CanonicalName);
+        Assert.Equal("Bob", merged[1].CanonicalName);
+    }
+
+    [Fact]
+    public async Task A_pair_in_two_of_three_votes_merges()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
+        ];
+        int calls = 0;
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
+        {
+            calls++;
+            if (calls <= 2)
+            {
+                return Task.FromResult<string?>("""{"merges":[[0,1]]}""");
+            }
+
+            return Task.FromResult<string?>(calls == 3 ? """{"merges":[]}""" : null);
+        }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Single(merged);
+        Assert.Equal("Ann", merged[0].CanonicalName);
+    }
+
+    [Fact]
+    public async Task A_pair_in_two_of_four_votes_merges()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
+        ];
+        int calls = 0;
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
+        {
+            calls++;
+            if (calls <= 2)
+            {
+                return Task.FromResult<string?>("""{"merges":[[0,1]]}""");
+            }
+
+            return Task.FromResult<string?>(calls <= 4 ? """{"merges":[]}""" : null);
+        }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Single(merged);
+        Assert.Equal("Ann", merged[0].CanonicalName);
+    }
+
+    [Fact]
+    public async Task A_pair_in_three_of_five_votes_merges()
+    {
+        IReadOnlyList<OnlineCharacter> characters =
+        [
+            new("Ann", ["Ann"], "female"),
+            new("Bob", ["Bob"], "male"),
+        ];
+        int calls = 0;
+
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(characters, (prompt, temp) =>
+        {
+            calls++;
+            return Task.FromResult<string?>(calls <= 3 ? """{"merges":[[0,1]]}""" : """{"merges":[]}""");
+        }, parallel: 5, fixedTemperature: null, onVoteSettled: null, cancellationToken: CancellationToken.None);
+
+        Assert.Single(merged);
+        Assert.Equal("Ann", merged[0].CanonicalName);
+    }
+
+    [Fact]
     public async Task Canonical_election_ignores_the_voted_keep_index()
     {
         IReadOnlyList<OnlineCharacter> characters =

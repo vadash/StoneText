@@ -4,9 +4,11 @@ namespace StoneText.App.Analysis.Online;
 
 /// <summary>
 /// The edgetts merge stage as a pure offline vote: five scripted votes at distinct
-/// temperatures elect index groups, and the fixed quorum decides what survives.
-/// A null or thrown transport answer is a failed vote that a fresh temperature
-/// replaces under the shared fan-out cap; fewer than quorum survivors keep the input.
+/// temperatures elect index groups, and a pair consensus that needs three votes when
+/// all five land decides what survives. A malformed group is dropped on its own, but a
+/// vote whose groups are all malformed is a failed vote. A null or thrown transport
+/// answer is a failed vote that a fresh temperature replaces under the shared fan-out
+/// cap; fewer than quorum survivors keep the input.
 /// An entry-fixed temperature skips the spread: the transport carries the value.
 /// Blocked pronoun and honorific variations are stripped before the prompt, and the
 /// canonical name elected from each group is the most name-like, not the voted keep.
@@ -16,6 +18,8 @@ public static class MergeVoting
     private const int VoteCount = 5;
     private const int SafetyMargin = 3;
     private const int RequiredVotes = 3;
+    private const int FullConsensusVotes = 3;
+    private const int PartialConsensusVotes = 2;
     private const int MaxReplacementRounds = 1;
     private const double MinTemperature = 0.1;
     private const double MaxTemperature = 0.7;
@@ -342,37 +346,47 @@ public static class MergeVoting
         }
 
         List<int[]> groups = [];
+        bool sawGroup = false;
         foreach (JsonElement group in merges.EnumerateArray())
         {
-            if (group.ValueKind != JsonValueKind.Array)
+            sawGroup = true;
+            int[]? members = ParseGroup(group);
+            if (members is not null)
             {
-                return null;
+                groups.Add(members);
             }
-
-            List<int> members = [];
-            foreach (JsonElement member in group.EnumerateArray())
-            {
-                if (member.ValueKind != JsonValueKind.Number || !member.TryGetInt32(out int index) || index < 0)
-                {
-                    return null;
-                }
-
-                members.Add(index);
-            }
-
-            if (members.Count < 2)
-            {
-                return null;
-            }
-
-            groups.Add(members.ToArray());
         }
 
-        return groups;
+        // An empty merges array is a valid "nothing merges" vote. If the model sent
+        // groups but none parsed, the vote failed and a replacement temperature retries it.
+        return sawGroup && groups.Count == 0 ? null : groups;
+    }
+
+    private static int[]? ParseGroup(JsonElement group)
+    {
+        if (group.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        List<int> members = [];
+        foreach (JsonElement member in group.EnumerateArray())
+        {
+            if (member.ValueKind != JsonValueKind.Number || !member.TryGetInt32(out int index) || index < 0)
+            {
+                return null;
+            }
+
+            members.Add(index);
+        }
+
+        return members.Count < 2 ? null : members.ToArray();
     }
 
     private static List<int[]> BuildMergeConsensus(List<List<int[]>> votes)
     {
+        // Five survivors need three matching votes per pair; three or four need two.
+        int required = votes.Count >= VoteCount ? FullConsensusVotes : PartialConsensusVotes;
         Dictionary<string, int> pairCounts = new(StringComparer.Ordinal);
 
         foreach (List<int[]> vote in votes)
@@ -401,7 +415,7 @@ public static class MergeVoting
         List<(int First, int Second)> edges = [];
         foreach ((string key, int count) in pairCounts)
         {
-            if (count >= 2)
+            if (count >= required)
             {
                 int comma = key.IndexOf(',');
                 edges.Add((int.Parse(key[..comma]), int.Parse(key[(comma + 1)..])));
