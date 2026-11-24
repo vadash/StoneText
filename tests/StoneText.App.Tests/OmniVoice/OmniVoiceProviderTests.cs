@@ -320,6 +320,26 @@ public sealed class OmniVoiceProviderTests
     }
 
     [Fact]
+    public void An_expired_resident_worker_is_replaced_and_the_next_chunk_uses_a_new_process()
+    {
+        // A zero lifetime expires the worker at the end of its own request, so the replacement is
+        // proved without a wall-clock wait.
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-expiry");
+
+        using var provider = new OmniVoiceProvider(
+            fixture.Options() with { WorkerLifetime = TimeSpan.Zero });
+        TtsSynthesisResult first = Chunk(provider, fixture, "first");
+        TtsSynthesisResult second = Chunk(provider, fixture, "second");
+
+        Assert.Equal(0.1, first.DurationSeconds, 9);
+        Assert.Equal(0.1, second.DurationSeconds, 9);
+        Assert.Equal(
+            ["request", "done", "request", "done"],
+            fixture.LogEntries().Select(entry => entry.Event).ToArray());
+        Assert.NotEqual(RequestPid(fixture, 0), RequestPid(fixture, 1));
+    }
+
+    [Fact]
     public void Availability_is_checked_again_on_every_synthesis()
     {
         OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-recheck");

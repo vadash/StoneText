@@ -38,6 +38,13 @@ internal sealed record OmniVoiceProviderOptions
 
     public TimeSpan TotalTimeout { get; init; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// How long a resident worker may serve after creation. The provider retires an expired worker
+    /// at the end of its request, so the next chunk starts a fresh process. Tests shorten this to
+    /// prove the replacement without waiting for the production 30 minutes.
+    /// </summary>
+    public TimeSpan WorkerLifetime { get; init; } = TimeSpan.FromMinutes(30);
+
     /// <summary>The one bounded CUDA question; tests script its answer.</summary>
     public IComputeCapabilityProbe CapabilityProbe { get; init; } = NvidiaSmiComputeCapabilityProbe.Instance;
 

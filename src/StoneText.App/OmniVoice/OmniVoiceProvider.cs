@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using StoneText.App.Conversion;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
@@ -261,16 +262,22 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
 
     /// <summary>
     /// Takes a worker for one request: an idle one first, otherwise a new resident worker that
-    /// joins the tracked set. A new worker spawns lazily on its first send, so renting costs no
-    /// process start.
+    /// joins the tracked set. An idle worker that has reached its lifetime is disposed instead of
+    /// rented. A new worker spawns lazily on its first send, so renting costs no process start.
     /// </summary>
     private ResidentWorker Rent()
     {
         lock (_lane)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_idle.Count > 0)
-                return _idle.Dequeue();
+            while (_idle.Count > 0)
+            {
+                ResidentWorker idle = _idle.Dequeue();
+                if (!Expired(idle))
+                    return idle;
+                _workers.Remove(idle);
+                idle.Dispose();
+            }
             var worker = NewWorker();
             _workers.Add(worker);
             return worker;
@@ -278,9 +285,10 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     }
 
     /// <summary>
-    /// Ends one request under the pool lock: the worker returns to the idle queue unless the
-    /// provider was disposed or released it meanwhile, then the request slot frees. A disposed
-    /// provider has already disposed every worker and its own semaphore.
+    /// Ends one request under the pool lock: an expired worker is removed and disposed, otherwise
+    /// the worker returns to the idle queue unless the provider was disposed or released it
+    /// meanwhile, then the request slot frees. A disposed provider has already disposed every
+    /// worker and its own semaphore.
     /// </summary>
     private void EndRequest(ResidentWorker? worker)
     {
@@ -292,12 +300,28 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
                 return;
             }
             if (worker is not null && _workers.Contains(worker))
-                _idle.Enqueue(worker);
+            {
+                if (Expired(worker))
+                {
+                    _workers.Remove(worker);
+                    worker.Dispose();
+                }
+                else
+                {
+                    _idle.Enqueue(worker);
+                }
+            }
             else
+            {
                 worker?.Dispose();
+            }
             _requests.Release();
         }
     }
+
+    /// <summary>True once a worker has reached its configured lifetime since creation. Every
+    /// caller holds <see cref="_lane"/>.</summary>
+    private bool Expired(ResidentWorker worker) => worker.Age.Elapsed >= _options.WorkerLifetime;
 
     /// <summary>
     /// The result for a completed round: the duration is read from the file the worker wrote. A
@@ -544,6 +568,9 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     private sealed class ResidentWorker(JobObject job, ResidentWorkerClient client) : IDisposable
     {
         public ResidentWorkerClient Client { get; } = client;
+
+        /// <summary>Time since the provider created this worker; the process starts lazily.</summary>
+        public Stopwatch Age { get; } = Stopwatch.StartNew();
 
         public void Dispose()
         {
