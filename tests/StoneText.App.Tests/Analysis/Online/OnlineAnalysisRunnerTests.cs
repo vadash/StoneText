@@ -13,10 +13,9 @@ using Xunit;
 
 namespace StoneText.App.Tests.Analysis.Online;
 
-/// <summary>
 /// The live online pipeline at the chapter seam: canned extract, merge, and assign stages
-/// yield characters with spans and unknown-span routing, concurrency stays capped, and wire
-/// failures name the entry and block.
+/// yield merged rosters, character spans, gender evidence, and unknown-span routing; concurrency
+/// stays capped, and wire failures name the entry and block.
 /// </summary>
 public sealed class OnlineAnalysisRunnerTests
 {
@@ -90,6 +89,345 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Claims_in_two_extract_blocks_merge_and_keep_later_gender_evidence()
+    {
+        const string firstExtract =
+            """{"characters":[{"canonicalName":"Boris","variations":["Boris","Rex"],"gender":"unknown"},{"canonicalName":"Bartholomew","variations":["Bartholomew","Rex"],"gender":"unknown"}]}""";
+        const string secondExtract =
+            """{"characters":[{"canonicalName":"Boris","variations":["Boris","Rex"],"gender":"female"},{"canonicalName":"Bartholomew","variations":["Bartholomew","Rex"],"gender":"unknown"}]}""";
+        string text = ChapterWithTwoExtractBlocks("Boris", "Bartholomew");
+        var wire = new FakeWire(
+            firstExtract,
+            """{"merges":[[0,1]]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Boris"),
+            extractFactory: input => input.Contains("Second line 0", StringComparison.Ordinal)
+                ? secondExtract
+                : firstExtract);
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview boris = Assert.Single(result.Characters);
+        Assert.Equal("Boris", boris.DisplayName);
+        Assert.Equal(["Rex", "Bartholomew"], boris.Aliases);
+        Assert.Equal(403, boris.PassageCount);
+        Assert.Equal(403, boris.Spans.Count);
+        Assert.Equal(0, boris.Spans[0].CharStart);
+        Assert.Equal(text.Length, boris.Spans[^1].CharEnd);
+        Assert.Equal(CastingPreference.Female, boris.Suggestion);
+        Assert.Equal(PreferenceSource.GenderTag, boris.PreferenceSource);
+        Assert.Equal(new Dictionary<string, string> { ["Boris"] = "female" }, boris.GenderTagByOriginalId);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Token_links_fold_shared_name_families_and_keep_every_speaker_span()
+    {
+        const string extract =
+            """{"characters":[{"canonicalName":"Sykora","variations":["Sykora","Princess Sykora"],"gender":"female"},{"canonicalName":"Princess Sykora","variations":["Sykora","Kora"],"gender":"female"}]}""";
+        string text = ChapterWithTwoExtractBlocks("Sykora", "Princess Sykora");
+        var wire = new FakeWire(
+            extract,
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Sykora"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview sykora = Assert.Single(result.Characters);
+        Assert.Equal("Sykora", sykora.DisplayName);
+        Assert.Equal(["Princess Sykora", "Kora"], sykora.Aliases);
+        Assert.Equal(403, sykora.PassageCount);
+        Assert.Equal(403, sykora.Spans.Count);
+        Assert.Equal(0, sykora.Spans[0].CharStart);
+        Assert.Equal(text.Length, sykora.Spans[^1].CharEnd);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Shared_alias_outside_both_canonicals_does_not_fold_families()
+    {
+        const string extract =
+            """{"characters":[{"canonicalName":"Alexander Gray","variations":["Alexander Gray","Alex"],"gender":"male"},{"canonicalName":"Mary","variations":["Mary","Alex"],"gender":"female"}]}""";
+        string text = ChapterWithTwoExtractBlocks("Alexander Gray", "Mary");
+        var wire = new FakeWire(
+            extract,
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(
+                user,
+                sentence => sentence.Contains("Second line", StringComparison.Ordinal) ? "Mary" : "Alexander Gray"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        Assert.Equal(["Alexander Gray", "Mary"], result.Characters.Select(character => character.DisplayName).ToArray());
+        Assert.All(result.Characters, character => Assert.Equal(["Alex"], character.Aliases));
+        Assert.Equal(400, result.Characters[0].PassageCount);
+        Assert.Equal(3, result.Characters[1].PassageCount);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Once_claimed_shared_form_never_merges_characters_at_consensus()
+    {
+        const string aikerimLine = "\"First,\" said Aikerim.";
+        const string dominaLine = "\"Second,\" said Domina.";
+        const string protagonistLine = "\"Third,\" said the Protagonist.";
+        string text = string.Join(" ", aikerimLine, dominaLine, protagonistLine);
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Aikerim","variations":["Aikerim"],"gender":"female"},{"canonicalName":"Domina","variations":["Domina","Aikerim Adal"],"gender":"female"},{"canonicalName":"Protagonist","variations":["Aikerim","the Protagonist"],"gender":"unknown"}]}""",
+            """{"merges":[[1,2]]}""",
+            assignFactory: user => FakeWire.AssignByName(
+                user,
+                sentence => sentence switch
+                {
+                    var line when line == aikerimLine => "Aikerim",
+                    var line when line == dominaLine => "Domina",
+                    _ => "Protagonist",
+                }));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        Assert.Equal(
+            ["Aikerim", "Domina", "Protagonist"],
+            result.Characters.Select(character => character.DisplayName).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal([aikerimLine], SpanTexts(text, result.Characters.Single(character => character.DisplayName == "Aikerim").Spans));
+        Assert.Equal([dominaLine], SpanTexts(text, result.Characters.Single(character => character.DisplayName == "Domina").Spans));
+        Assert.Equal([protagonistLine], SpanTexts(text, result.Characters.Single(character => character.DisplayName == "Protagonist").Spans));
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Canonical_election_prefers_the_fuller_proper_name()
+    {
+        const string extract =
+            """{"characters":[{"canonicalName":"Alexander Gray","variations":["Alexander Gray","Alex"],"gender":"male"},{"canonicalName":"Alex","variations":["Alex"],"gender":"male"}]}""";
+        string text = ChapterWithTwoExtractBlocks("Alexander Gray", "Alex");
+        var wire = new FakeWire(
+            extract,
+            """{"merges":[[0,1]]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Alexander Gray"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview alexander = Assert.Single(result.Characters);
+        Assert.Equal("Alexander Gray", alexander.DisplayName);
+        Assert.Equal(["Alex"], alexander.Aliases);
+        Assert.Equal(403, alexander.PassageCount);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Canonical_election_breaks_a_score_tie_by_name_length_and_keeps_known_gender()
+    {
+        const string extract =
+            """{"characters":[{"canonicalName":"System","variations":["System","Console","the System"],"gender":"female"},{"canonicalName":"Interface","variations":["Interface","Console"],"gender":"unknown"}]}""";
+        string text = ChapterWithTwoExtractBlocks("the System", "Interface", secondLineCount: 400);
+        var wire = new FakeWire(
+            extract,
+            """{"merges":[[0,1]]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Interface"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview system = Assert.Single(result.Characters);
+        Assert.Equal("Interface", system.DisplayName);
+        Assert.Equal(["Console", "the System"], system.Aliases);
+        Assert.Equal(800, system.PassageCount);
+        Assert.Equal(CastingPreference.Female, system.Suggestion);
+        Assert.Equal(PreferenceSource.GenderTag, system.PreferenceSource);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Canonical_election_keeps_the_first_seen_name_on_an_exact_tie()
+    {
+        const string extract =
+            """{"characters":[{"canonicalName":"Ann","variations":["Ann","Rex"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob","Rex"],"gender":"male"}]}""";
+        string text = ChapterWithTwoExtractBlocks("Ann", "Bob", secondLineCount: 400);
+        var wire = new FakeWire(
+            extract,
+            """{"merges":[[1,0]]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Ann"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview ann = Assert.Single(result.Characters);
+        Assert.Equal("Ann", ann.DisplayName);
+        Assert.Equal(["Rex", "Bob"], ann.Aliases);
+        Assert.Equal(800, ann.PassageCount);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Role_label_canonical_loses_to_a_proper_name()
+    {
+        const string extract =
+            """{"characters":[{"canonicalName":"Protagonist","variations":["Protagonist","Rex"],"gender":"male","viewpoint":true},{"canonicalName":"Erf","variations":["Erf","Rex"],"gender":"male"}]}""";
+        string text = ChapterWithTwoExtractBlocks("Protagonist", "Erf", secondLineCount: 400);
+        var wire = new FakeWire(
+            extract,
+            """{"merges":[[0,1]]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Erf"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview erf = Assert.Single(result.Characters);
+        Assert.Equal("Erf", erf.DisplayName);
+        Assert.Equal(["Rex"], erf.Aliases);
+        Assert.Equal(800, erf.PassageCount);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Trimmed_case_insensitive_canonical_claim_links_across_blocks()
+    {
+        const string extract =
+            """{"characters":[{"canonicalName":"Erf","variations":["Erf"],"gender":"male"},{"canonicalName":"Protagonist","variations":["  erf  ","the Protagonist"],"gender":"unknown"}]}""";
+        string text = ChapterWithTwoExtractBlocks("Erf", "the Protagonist");
+        var wire = new FakeWire(
+            extract,
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Erf"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview erf = Assert.Single(result.Characters);
+        Assert.Equal("Erf", erf.DisplayName);
+        Assert.Contains("the Protagonist", erf.Aliases);
+        Assert.Equal(403, erf.PassageCount);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Viewpoint_entry_stays_separate_while_unflagged_duplicates_fold()
+    {
+        const string extract =
+            """{"characters":[{"canonicalName":"Sykora","variations":["Sykora","Princess Sykora"],"gender":"female"},{"canonicalName":"Princess Sykora","variations":["Sykora","Kora"],"gender":"female"},{"canonicalName":"Protagonist","variations":["Sykora","the Protagonist"],"gender":"unknown","viewpoint":true}]}""";
+        const string viewpointLine = "\"Keep moving,\" I said.";
+        string text = ChapterWithTwoExtractBlocks("Sykora", "Protagonist") + "\n" + viewpointLine;
+        var wire = new FakeWire(
+            extract,
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(
+                user,
+                sentence => sentence == viewpointLine ? "Protagonist" : "Sykora"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        Assert.Equal(["Sykora", "Protagonist"], result.Characters.Select(character => character.DisplayName).ToArray());
+        Assert.Equal(403, result.Characters[0].PassageCount);
+        CharacterReview protagonist = result.Characters[1];
+        Assert.Equal([viewpointLine], SpanTexts(text, protagonist.Spans));
+        Assert.Contains("the Protagonist", protagonist.Aliases);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Viewpoint_survives_a_consensus_merge_and_keeps_its_first_person_span()
+    {
+        const string extract =
+            """{"characters":[{"canonicalName":"Aikerim","variations":["Aikerim"],"gender":"female"},{"canonicalName":"Aikerim","variations":["Aikerim"],"gender":"female"},{"canonicalName":"Protagonist","variations":["Aikerim","the Protagonist"],"gender":"unknown","viewpoint":true}]}""";
+        const string viewpointLine = "\"I know,\" I replied.";
+        string text = ChapterWithTwoExtractBlocks("Aikerim", "Aikerim") + "\n" + viewpointLine;
+        var wire = new FakeWire(
+            extract,
+            """{"merges":[[0,1]]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Aikerim"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview aikerim = Assert.Single(result.Characters);
+        Assert.Equal("Aikerim", aikerim.DisplayName);
+        Assert.Contains("the Protagonist", aikerim.Aliases);
+        Assert.Equal(404, aikerim.PassageCount);
+        Assert.Equal([viewpointLine], SpanTexts(text, aikerim.Spans.TakeLast(1)));
+        Assert.Equal(CastingPreference.Female, aikerim.Suggestion);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Shared_pronouns_neither_link_characters_nor_survive_as_aliases()
+    {
+        const string sullaLine = "\"Hello,\" said Sulla.";
+        const string erfLine = "\"Hi,\" said Erf.";
+        string text = sullaLine + " " + erfLine;
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Sulla","variations":["Sulla","he"," him ","the general"],"gender":"male"},{"canonicalName":"Erf","variations":["Erf","she","her"],"gender":"female"}]}""",
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(
+                user,
+                sentence => sentence == sullaLine ? "Sulla" : "Erf"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview sulla = result.Characters.Single(character => character.DisplayName == "Sulla");
+        CharacterReview erf = result.Characters.Single(character => character.DisplayName == "Erf");
+        Assert.Equal(["the general"], sulla.Aliases);
+        Assert.Empty(erf.Aliases);
+        Assert.Equal([sullaLine], SpanTexts(text, sulla.Spans));
+        Assert.Equal([erfLine], SpanTexts(text, erf.Spans));
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Unknown_gender_surfaces_as_absent_casting_evidence()
+    {
+        const string dialogue = "\"Hello,\" said the Tower.";
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Tower","variations":["Tower"],"gender":"unknown"}]}""",
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Tower"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", dialogue)],
+            Options(wire.AppDirectory));
+
+        CharacterReview tower = Assert.Single(result.Characters);
+        Assert.Equal("Tower", tower.DisplayName);
+        Assert.Equal([dialogue], SpanTexts(dialogue, tower.Spans));
+        Assert.Equal(EvidenceStatus.Absent, tower.Evidence);
+        Assert.Equal(CastingPreference.Unrestricted, tower.Suggestion);
+        Assert.Equal(PreferenceSource.None, tower.PreferenceSource);
+        Assert.Equal(new Dictionary<string, string> { ["Tower"] = "unknown" }, tower.GenderTagByOriginalId);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
     public async Task Tag_owns_every_quote_in_its_paragraph()
     {
         const string taggedQuote = "\"A simple spell,\" she said around the grape in her mouth.";
@@ -154,6 +492,28 @@ public sealed class OnlineAnalysisRunnerTests
         CharacterReview domina = Assert.Single(result.Characters);
         Assert.Equal("Domina", domina.DisplayName);
         Assert.Equal([firstQuote, reply], SpanTexts(text, domina.Spans));
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Continuity_tie_keeps_an_untagged_reply_with_the_tagged_speaker()
+    {
+        const string taggedQuote = "\"Alice left,\" said Bob.";
+        const string untaggedQuote = "\"Bob waited.\"";
+        string text = taggedQuote + " " + untaggedQuote;
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Bob"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview bob = Assert.Single(result.Characters);
+        Assert.Equal("Bob", bob.DisplayName);
+        Assert.Equal([taggedQuote, untaggedQuote], SpanTexts(text, bob.Spans));
         Assert.Empty(result.UnknownSpans);
     }
 
@@ -651,9 +1011,25 @@ public sealed class OnlineAnalysisRunnerTests
         """{"characters":[{"canonicalName":"Alice","variations":["Alice","Al"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
         """{"merges":[]}""");
 
+    private static string ChapterWithTwoExtractBlocks(
+        string firstSpeaker,
+        string secondSpeaker,
+        int secondLineCount = 3)
+    {
+        string firstBlock = string.Join(
+            "\n",
+            Enumerable.Range(0, 400).Select(index =>
+                $"\"Filler line {index} carries enough words to exhaust the extract budget,\" said {firstSpeaker}."));
+        string secondBlock = string.Join(
+            "\n",
+            Enumerable.Range(0, secondLineCount).Select(index => $"\"Second line {index},\" said {secondSpeaker}."));
+        return firstBlock + "\n***\n" + secondBlock;
+    }
+
     private sealed class FakeWire
     {
         private readonly string _extract;
+        private readonly Func<string, string>? _extractFactory;
         private readonly string _merge;
         private readonly string? _assign;
         private readonly Func<string, string>? _assignFactory;
@@ -673,7 +1049,8 @@ public sealed class OnlineAnalysisRunnerTests
             string? assign = null,
             int sendDelayMilliseconds = 0,
             int mergeFailures = 0,
-            Func<string, string>? assignFactory = null)
+            Func<string, string>? assignFactory = null,
+            Func<string, string>? extractFactory = null)
         {
             _extract = extract;
             _merge = merge;
@@ -682,6 +1059,7 @@ public sealed class OnlineAnalysisRunnerTests
             _sendDelayMilliseconds = sendDelayMilliseconds;
             _mergeFailuresRemaining = mergeFailures;
             AppDirectory = WorkPaths.NewCaseDirectory("online-runner");
+            _extractFactory = extractFactory;
         }
 
         internal string AppDirectory { get; }
@@ -750,7 +1128,15 @@ public sealed class OnlineAnalysisRunnerTests
             {
                 return AssignmentResponse(user);
             }
-            return _extract;
+            return ExtractResponse(user);
+        }
+
+        private string ExtractResponse(string user)
+        {
+            const string startTag = "<input_text>\n";
+            int start = user.IndexOf(startTag, StringComparison.Ordinal) + startTag.Length;
+            int end = user.IndexOf("\n</input_text>", start, StringComparison.Ordinal);
+            return _extractFactory?.Invoke(user[start..end]) ?? _extract;
         }
 
         private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
