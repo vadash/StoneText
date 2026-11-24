@@ -51,14 +51,19 @@ public sealed class ReviewWorkflowTests
         string caseDirectory = WorkPaths.NewCaseDirectory("review-round-trip");
         BookWorkflow workflow = AnalyzedMergeWorkflow(caseDirectory);
 
-        workflow.RenameCharacter("3", "Uncle Tom");
-        workflow.MergeCharacters("12", "15");
         workflow.SetCastingPreference("3", CastingPreference.Female);
+        CharacterReview beforeRename = Row(workflow, "3");
+        workflow.RenameCharacter("3", "Uncle Tom");
 
-        // The three edits land in one ranked review: the merged row outranks the renamed row
-        // on the summed count, keeps every original identity and the alias union, and the
-        // disagreeing evidence (she against the absent row) conflicts to unrestricted while
-        // the explicit override still decides the effective preference.
+        // Rename changes only the display name, including when an explicit override already rides
+        // on the row.
+        Assert.Equal(beforeRename with { DisplayName = "Uncle Tom" }, Row(workflow, "3"));
+
+        workflow.MergeCharacters("12", "15");
+
+        // The edits land in one ranked review: the merged row outranks the renamed row on the
+        // summed count, keeps every original identity and the alias union, and the disagreeing
+        // evidence (she against the absent row) conflicts to unrestricted.
         Assert.Equal(
             [("12", "Anna", 4), ("3", "Uncle Tom", 2)],
             workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
@@ -74,6 +79,12 @@ public sealed class ReviewWorkflowTests
         Assert.Equal(
             [("3", CastingPreference.Female)],
             renamed.Overrides.Select(entry => (entry.Key, entry.Value)).ToArray());
+
+        // A repeated merge keeps every original identity and the full alias union.
+        workflow.MergeCharacters("3", "12");
+        CharacterReview repeated = Row(workflow, "3");
+        Assert.Equal(["3", "12", "15"], repeated.OriginalIds);
+        Assert.Equal(["Tommy", "Annette", "Mary Ann"], repeated.Aliases);
     }
 
     [Fact]

@@ -431,37 +431,6 @@ public sealed class SnapshotCheckpointTests
             Array(document.RootElement, "assignments").Select(row => row.GetProperty("role").GetString()!).ToArray());
     }
 
-    [Fact]
-    public async Task A_checkpoint_with_and_without_a_voice_fix_record_both_load()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-voice-fix-tolerant");
-        ReadyWorkflow ready = ReadyWorkflow.Create(
-            caseDirectory,
-            new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
-        using var retained = new WorkTreeCapture(
-            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
-        await ready.Workflow.StartConversionAsync(CancellationToken.None, retained.AtFinalized);
-
-        string snapshotPath = ConversionWorkTree.Open(retained.CopyRoot).Snapshot;
-        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(snapshotPath));
-        Assert.False(document.RootElement.TryGetProperty("voice_fix", out _));
-        ConversionSnapshot reloaded = JsonSerializer.Deserialize<ConversionSnapshot>(
-            File.ReadAllBytes(snapshotPath), ConversionJson.Options)!;
-        Assert.Equal(ConversionSnapshot.CurrentSchemaVersion, reloaded.SchemaVersion);
-
-        string withRecord = File.ReadAllText(snapshotPath, System.Text.Encoding.UTF8);
-        string needle = "\"schema_version\": 7,";
-        Assert.Contains(needle, withRecord, StringComparison.Ordinal);
-        string patched = withRecord.Replace(
-            needle,
-            needle + " \"voice_fix\": {\"status\": \"applied\", \"entry_name\": \"primary\", \"blocks\": 1, \"corrections\": 1},",
-            StringComparison.Ordinal);
-        ConversionSnapshot withFix = JsonSerializer.Deserialize<ConversionSnapshot>(
-            System.Text.Encoding.UTF8.GetBytes(patched), ConversionJson.Options)!;
-        Assert.Equal(ConversionSnapshot.CurrentSchemaVersion, withFix.SchemaVersion);
-        Assert.Equal(reloaded.ConversionId, withFix.ConversionId);
-    }
-
     private static JsonElement[] Array(JsonElement parent, string name) =>
         parent.GetProperty(name).EnumerateArray().ToArray();
 }

@@ -13,176 +13,13 @@ using Xunit;
 namespace StoneText.App.Tests.Conversion;
 
 /// <summary>
-/// The frozen conversion runner seam over a real work tree, a scripted provider, and a scripted
-/// encoder: the run plans, synthesizes, exports, finalizes, and cleans up without a book workflow,
-/// and every report it sends carries the counters and facts the workflow writes into the live
-/// status. The edge rules live here too: a resumed run reuses committed work, an export failure
-/// outranks a synthesis failure, the encoder is created lazily, a cleanup failure is recorded and
-/// typed, a cancellation keeps committed audio without finalizing, and a book with no parts still
-/// finalizes and cleans up.
+/// The frozen conversion runner exceptions at its seam over a real work tree, a scripted provider,
+/// and a scripted encoder. These cases own export-failure precedence, encoder-construction failure,
+/// and zero-part finalization; workflow tests own successful runs, resume, cancellation, and cleanup.
 /// </summary>
 public sealed class FrozenConversionTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
-
-    [Fact]
-    public async Task A_fresh_run_reports_both_chunks_and_the_part_then_completes_and_cleans_up()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("frozen-runner-fresh");
-        var run = RunnerCase.Create(
-            caseDirectory,
-            SnapshotWithNarrator(
-                [ChapterPartPlannerTests.Chapter(0)],
-                [ChapterPartPlannerTests.Chunk(0, 0, 100), ChapterPartPlannerTests.Chunk(1, 0, 100)]),
-            NarratorProvider());
-        byte[]? recoveryAtFinalized = null;
-        var updates = new UpdateRecorder(update =>
-        {
-            if (update.Phase == ConversionPhase.Finalized)
-                recoveryAtFinalized = File.ReadAllBytes(run.Tree.Recovery);
-        });
-        using var cancellation = new CancellationTokenSource();
-
-        FrozenConversionOutcome outcome = await run
-            .Runner(updates.Add, cancellation)
-            .RunAsync()
-            .WaitAsync(Wait);
-        FrozenConversionUpdate[] reported = updates.All();
-
-        // The first report settles the plan before any chunk commits.
-        Assert.Equal(1, reported[0].TotalParts);
-        Assert.Equal(0, reported[0].CompletedParts);
-        Assert.False(reported[0].SynthesisSettled);
-
-        // The fresh run commits both chunks in order and never counts a fallback.
-        int[] chunkCounts = ChunkCounts(reported);
-        Assert.Equal([1, 2], chunkCounts);
-        Assert.Equal(2, reported
-            .Last(update => update.Phase == ConversionPhase.Synthesizing && update.CompletedChunks is not null)
-            .TotalChunks);
-        Assert.All(
-            reported.Where(update => update.FallbackChunks is not null),
-            update =>
-            {
-                Assert.Equal(0, update.FallbackChunks);
-                Assert.Empty(update.FallbackRoles!);
-            });
-
-        // The one part is claimed with its count, and synthesis settles before finalization.
-        FrozenConversionUpdate part = Assert.Single(reported, update => update.CommittedPart is not null);
-        Assert.Equal(1, part.CompletedParts);
-        Assert.Equal(1, part.TotalParts);
-        Assert.Equal("000100.opus", part.CommittedPart!.FileName);
-        Assert.Contains(reported, update => update.SynthesisSettled == true);
-        Assert.Equal(
-            [ConversionPhase.Finalizing, ConversionPhase.Finalized, ConversionPhase.Cleaning],
-            reported.TakeLast(3).Select(update => update.Phase));
-        FrozenConversionUpdate finalizing = Assert.Single(
-            reported, update => update.Phase == ConversionPhase.Finalizing);
-        Assert.Equal(2, finalizing.CompletedChunks);
-        Assert.Equal(1, finalizing.CompletedParts);
-
-        // The run ended complete: two chunks, one part, and no work tree left behind.
-        Assert.Equal(new FrozenConversionOutcome(2, 2, 1, 1), outcome);
-        Assert.False(Directory.Exists(run.Tree.Root));
-
-        // The record it left at finalization names both chunks, the part, and its metadata commit.
-        Assert.NotNull(recoveryAtFinalized);
-        RecoveryDocument recovery = ReadRecovery(recoveryAtFinalized!);
-        Assert.Equal(2, recovery.Chunks.Count);
-        RecoveryPart recorded = Assert.Single(recovery.Parts!);
-        Assert.Equal("000100.opus", recorded.FileName);
-        Assert.Equal(["chunk-000000", "chunk-000001"], recorded.Inputs.Select(input => input.ChunkId).ToArray());
-        Assert.Equal(ConversionRecoveryLedger.FinalizePhase, recovery.Phase);
-        Assert.True(recovery.Finalization!.FinalizeComplete);
-
-        // The finished book holds the one part and both metadata copies, and the metadata names it.
-        Assert.Equal(
-            ["000100.opus"],
-            Directory.GetFiles(BookFolder(run), "*.opus").Select(path => Path.GetFileName(path)!).ToArray());
-        (byte[] audioMetadata, byte[] parentMetadata) = MetadataCopies(run);
-        Assert.Equal(audioMetadata, parentMetadata);
-        ExportedBookMetadata metadata = JsonSerializer.Deserialize<ExportedBookMetadata>(
-            audioMetadata, ConversionJson.Options)!;
-        Assert.Equal("book", metadata.Source.BookStem);
-        ExportedPart exported = Assert.Single(metadata.Parts);
-        Assert.Equal("000100.opus", exported.FileName);
-        Assert.Equal(["chunk-000000", "chunk-000001"], exported.ChunkIds);
-    }
-
-    [Fact]
-    public async Task A_resumed_run_reuses_the_recorded_part_and_finalizes_without_synthesizing()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("frozen-runner-resume");
-        var run = RunnerCase.Create(
-            caseDirectory,
-            SnapshotWithNarrator(
-                [ChapterPartPlannerTests.Chapter(0)],
-                [ChapterPartPlannerTests.Chunk(0, 0, 100), ChapterPartPlannerTests.Chunk(1, 0, 100)]),
-            NarratorProvider());
-        using var capture = new WorkTreeCapture(
-            run.Tree.Root, Path.Combine(caseDirectory, "captured-finalized"));
-        var firstUpdates = new UpdateRecorder(update =>
-        {
-            if (update.Phase == ConversionPhase.Finalized)
-                capture.Capture();
-        });
-        using (var firstCancellation = new CancellationTokenSource())
-        {
-            await run.Runner(firstUpdates.Add, firstCancellation).RunAsync().WaitAsync(Wait);
-        }
-        Assert.True(capture.Captured, "The first run never reported finalized.");
-        capture.Restore(run.Tree.Root);
-
-        // The restore is the state the workflow hands a resume: the pair plus its validation.
-        ConversionRecoveryRecord record = ConversionRecovery.TryLoad(run.Tree)
-            ?? throw new InvalidOperationException("The finalized pair did not load back from its copy.");
-        RecoveryValidation validation = ConversionRecovery.ValidateAndRepair(record, run.Identity);
-        Assert.Equal(2, validation.Entries.Count);
-        var (baseline, _) = ResumeBaseline.Derive(validation, record.Recovery, record.Snapshot.Chunks);
-        RecoveryPart recordedPart = Assert.Single(record.Recovery.Parts!);
-        Assert.Equal("000100.opus", recordedPart.FileName);
-        string bookFolder = BookFolder(run);
-        Dictionary<string, (string Hash, DateTime Written)> partsBefore = ConversionTestSupport.PartState(bookFolder);
-        (byte[] audioBefore, byte[] parentBefore) = MetadataCopies(run);
-        int requestsBefore = run.Provider.Requests.Count;
-
-        var resumeEncoder = new ScriptedOpusEncoder();
-        var resumeUpdates = new UpdateRecorder();
-        using var resumeCancellation = new CancellationTokenSource();
-        FrozenConversionOutcome outcome = await run
-            .Runner(
-                resumeUpdates.Add,
-                resumeCancellation,
-                baseline: baseline,
-                createEncoder: () => resumeEncoder)
-            .RunAsync()
-            .WaitAsync(Wait);
-
-        FrozenConversionUpdate[] reported = resumeUpdates.All();
-        // Nothing is synthesized: no chunk report and no provider or encoder request appears.
-        Assert.DoesNotContain(reported, update => update.Phase == ConversionPhase.Synthesizing);
-        Assert.Empty(ChunkCounts(reported));
-        Assert.Equal(requestsBefore, run.Provider.Requests.Count);
-        Assert.Empty(resumeEncoder.Requests);
-        Assert.True(reported[0].SynthesisSettled);
-
-        // The recorded part is counted and reused, never claimed as this run's own work.
-        FrozenConversionUpdate part = Assert.Single(
-            reported, update => update.Phase == ConversionPhase.Exporting && update.CompletedParts == 1);
-        Assert.Null(part.CommittedPart);
-        Assert.Equal(
-            [ConversionPhase.Finalizing, ConversionPhase.Finalized, ConversionPhase.Cleaning],
-            reported.TakeLast(3).Select(update => update.Phase));
-
-        // Finalization and cleanup ran again, and the committed bytes were never rewritten.
-        Assert.Equal(new FrozenConversionOutcome(2, 2, 1, 1), outcome);
-        Assert.False(Directory.Exists(run.Tree.Root));
-        ConversionTestSupport.AssertPartsUnchanged(partsBefore, bookFolder);
-        (byte[] audioAfter, byte[] parentAfter) = MetadataCopies(run);
-        Assert.Equal(audioBefore, audioAfter);
-        Assert.Equal(parentBefore, parentAfter);
-    }
 
     [Fact]
     public async Task An_export_failure_wins_over_a_synthesis_failure_and_keeps_the_committed_chunk()
@@ -285,112 +122,6 @@ public sealed class FrozenConversionTests
     }
 
     [Fact]
-    public async Task A_cleanup_that_cannot_delete_throws_at_the_cleanup_stage_and_leaves_the_workflow_cleanup_pending()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("frozen-runner-cleanup");
-        var run = RunnerCase.Create(
-            caseDirectory,
-            SnapshotWithNarrator(
-                [ChapterPartPlannerTests.Chapter(0)],
-                [ChapterPartPlannerTests.Chunk(0, 0, 100), ChapterPartPlannerTests.Chunk(1, 0, 100)]),
-            NarratorProvider());
-        string lockedPath = run.Tree.NativeRecord("chunk-000000");
-        FileStream? locked = null;
-        // The record is written before its commit report, so holding it there fails only the
-        // delete: synthesis, export, and finalization never read this file.
-        var updates = new UpdateRecorder(update =>
-        {
-            if (locked is null && update.CompletedChunks is not null && File.Exists(lockedPath))
-                locked = new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None);
-        });
-        var reopened = default(BookWorkflow);
-        try
-        {
-            using var cancellation = new CancellationTokenSource();
-            ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
-                () => run.Runner(updates.Add, cancellation).RunAsync().WaitAsync(Wait));
-
-            // The cleanup stage owns the failure, and the retained record names the same problem.
-            Assert.Equal(ConversionStage.Cleanup, failure.Stage);
-            Assert.Contains("could not be deleted", failure.Reason, StringComparison.Ordinal);
-            Assert.True(Directory.Exists(run.Tree.Root));
-            Assert.Single(Directory.GetFiles(BookFolder(run), "*.opus"));
-            Assert.Equal(
-                [ConversionPhase.Finalizing, ConversionPhase.Finalized, ConversionPhase.Cleaning],
-                updates.All().TakeLast(3).Select(update => update.Phase));
-            ConversionRecoveryRecord record = ConversionRecovery.TryLoad(run.Tree)
-                ?? throw new InvalidOperationException("The retained recovery record did not load.");
-            Assert.Equal(ConversionStage.Cleanup, record.Recovery.Failure!.Stage);
-            Assert.Contains("could not be deleted", record.Recovery.Failure.Reason, StringComparison.Ordinal);
-
-            // The workflow settles that failure as cleanup-pending while the delete still fails,
-            // and keeps the conversion offered with the recorded problem.
-            reopened = ReadyWorkflow.Open(run.DataRoot, NarratorProvider());
-            UnfinishedConversion offer = Assert.IsType<UnfinishedConversion>(reopened.ReadSnapshot().Unfinished);
-            Assert.Equal(ConversionFinalizeState.Finalized, offer.FinalizeState);
-            Assert.Contains("could not be deleted", offer.CleanupProblem!, StringComparison.Ordinal);
-            ConversionFailedException retry = await Assert.ThrowsAsync<ConversionFailedException>(
-                () => reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait));
-            Assert.Equal(ConversionStage.Cleanup, retry.Stage);
-            ConversionStatus pending = reopened.ReadSnapshot().Conversion;
-            Assert.Equal(ConversionPhase.CleanupPending, pending.Phase);
-            Assert.Equal(ConversionStage.Cleanup, pending.Stage);
-            Assert.Equal(retry.Reason, pending.Failure!.Reason);
-        }
-        finally
-        {
-            locked?.Dispose();
-        }
-
-        // Releasing the lock lets the cleanup-only resume finish the delete and complete the book.
-        BookWorkflow cleaner = reopened
-            ?? throw new InvalidOperationException("The reopening workflow was never built.");
-        await cleaner.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
-        Assert.Equal(ConversionPhase.Completed, cleaner.ReadSnapshot().Conversion.Phase);
-        Assert.False(Directory.Exists(run.Tree.Root));
-    }
-
-    [Fact]
-    public async Task A_cancelled_run_keeps_its_committed_chunk_and_never_finalizes()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("frozen-runner-cancelled");
-        var run = RunnerCase.Create(
-            caseDirectory,
-            SnapshotWithNarrator(
-                [ChapterPartPlannerTests.Chapter(0)],
-                [ChapterPartPlannerTests.Chunk(0, 0, 100), ChapterPartPlannerTests.Chunk(1, 0, 100)]),
-            NarratorProvider(
-                (request, settings, cancellation) =>
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
-                        request, settings, CancellationToken.None);
-                },
-                ScriptedProviderDescriptions.EdgeWithConcurrency(1)));
-        using var cancellation = new CancellationTokenSource();
-        var updates = new UpdateRecorder(update =>
-        {
-            if (update.CompletedChunks == 1)
-                cancellation.Cancel();
-        });
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => run.Runner(updates.Add, cancellation).RunAsync().WaitAsync(Wait));
-
-        // The one committed chunk and its record stay; nothing finalizes or deletes them.
-        Assert.Equal([1], ChunkCounts(updates.All()));
-        Assert.Single(Directory.GetFiles(run.Tree.Native, "*.mp3"));
-        Assert.Single(ReadRecovery(run.Tree.Recovery).Chunks);
-        Assert.True(Directory.Exists(run.Tree.Root));
-        AssertNoMetadata(run);
-        Assert.DoesNotContain(
-            updates.All(),
-            update => update.Phase is ConversionPhase.Finalizing
-                or ConversionPhase.Finalized
-                or ConversionPhase.Cleaning);
-    }
-
-    [Fact]
     public async Task A_snapshot_that_plans_no_parts_still_finalizes_and_cleans_up()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("frozen-runner-zero-parts");
@@ -447,11 +178,6 @@ public sealed class FrozenConversionTests
             synthesize ?? ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2),
             description);
 
-    private static int[] ChunkCounts(IReadOnlyList<FrozenConversionUpdate> reported) =>
-        [.. reported
-            .Where(update => update.Phase == ConversionPhase.Synthesizing && update.CompletedChunks is not null)
-            .Select(update => update.CompletedChunks!.Value)];
-
     private static string BookFolder(RunnerCase run) =>
         Path.Combine(
             run.Workspace.BooksParent,
@@ -477,13 +203,10 @@ public sealed class FrozenConversionTests
     }
 
     private static RecoveryDocument ReadRecovery(string path) =>
-        ReadRecovery(File.ReadAllBytes(path));
-
-    private static RecoveryDocument ReadRecovery(byte[] bytes) =>
-        JsonSerializer.Deserialize<RecoveryDocument>(bytes, ConversionJson.Options)!;
+        JsonSerializer.Deserialize<RecoveryDocument>(File.ReadAllBytes(path), ConversionJson.Options)!;
 
     /// <summary>Collects the runner's reports; a part report and a synthesis report can arrive at once.</summary>
-    private sealed class UpdateRecorder(Action<FrozenConversionUpdate>? observe = null)
+    private sealed class UpdateRecorder
     {
         private readonly List<FrozenConversionUpdate> _updates = [];
 
@@ -491,7 +214,6 @@ public sealed class FrozenConversionTests
         {
             lock (_updates)
                 _updates.Add(update);
-            observe?.Invoke(update);
         }
 
         public FrozenConversionUpdate[] All()

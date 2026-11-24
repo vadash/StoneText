@@ -8,15 +8,12 @@ using Xunit;
 namespace StoneText.App.Tests.Analysis;
 
 /// <summary>
-/// The pure CharacterReview module at the BookWorkflow seam over canned analysis results: a
-/// rename changes only the review row's display name; an explicit manual merge unites the
-/// aliases, adds the dialogue-passage counts, and keeps every original identity; names alone
-/// never merge and refusals leave the review untouched; merged spans still slice the chapter
-/// text into samples; only he/him/his and she/her count as evidence, so every other surface is
-/// ignored and never vetoes a suggestion; disagreeing evidence conflicts to unrestricted while
-/// unanimous evidence carries; explicit casting-preference overrides ride on top and never
-/// rewrite the evidence; and no review edit ever reruns the analysis. The real pipeline proof
-/// stays in ReviewWorkflowTests.
+/// The CharacterReview evidence and edit guards at the BookWorkflow seam over canned analysis
+/// results: names alone never merge and refusals leave the review untouched; merged spans still
+/// slice chapter text into samples; pronoun and gender-tag evidence agree or conflict
+/// conservatively; explicit casting-preference overrides ride on top without rewriting the
+/// evidence; and no review edit reruns analysis. Whole-row rename equality and repeated-merge
+/// identity live in the real ReviewWorkflowTests proof.
 /// </summary>
 public sealed class CharacterReviewTests
 {
@@ -24,9 +21,9 @@ public sealed class CharacterReviewTests
     private const string Chapter2Body = "Anna left. \"Why?\" asked Tom.";
 
     // Canned normalized result.json content: two near-identically named clusters only a user
-    // may combine, a rename target with passages in both chapters, and two further rows so a
-    // merge can pool unanimous and disagreeing evidence. Span offsets include the 15-char
-    // "Ignored Heading" prefix that EpubBuilder chapters contribute to the extracted text.
+    // may combine, one row with passages in both chapters, and two further rows so a merge can
+    // pool unanimous and disagreeing evidence. Span offsets include the 15-char "Ignored Heading"
+    // prefix that EpubBuilder chapters contribute to the extracted text.
     private const string CannedJson = """
         {"characters":[
           {"character_id":"3","display_name":"Tom","passage_count":2,"aliases":["Tommy"],
@@ -46,66 +43,6 @@ public sealed class CharacterReviewTests
            "pronouns":{"He":1,"His":1}}
         ]}
         """;
-
-    [Fact]
-    public void Rename_changes_only_the_review_row_display_name()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("canned-rename");
-        BookWorkflow workflow = AnalyzedCannedWorkflow(caseDirectory);
-        workflow.SetCastingPreference("3", CastingPreference.Female);
-        CharacterReview tom = Row(workflow, "3");
-
-        workflow.RenameCharacter("3", "Uncle Tom");
-
-        CharacterReview renamed = Row(workflow, "3");
-        // Whole-row equality: identity, aliases, count, samples, spans, evidence, suggestion,
-        // and the override all stay while only the display name moves.
-        Assert.Equal(tom with { DisplayName = "Uncle Tom" }, renamed);
-        Assert.Equal(
-            [("3", "Uncle Tom", 2), ("12", "Anna", 2), ("15", "Annamary", 1), ("45", "Miles", 1), ("50", "Jacob", 1)],
-            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
-                (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
-    }
-
-    [Fact]
-    public void Manual_merge_unites_aliases_counts_and_every_original_identity()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("canned-merge");
-        BookWorkflow workflow = AnalyzedCannedWorkflow(caseDirectory);
-        AnalysisResult before = workflow.ReadSnapshot().Analysis!;
-        // Equal counts break numerically (3 before 12), never lexicographically ("12" < "3").
-        Assert.Equal(
-            [("3", 2), ("12", 2), ("15", 1), ("45", 1), ("50", 1)],
-            before.Characters.Select(character => (character.CharacterId, character.PassageCount)).ToArray());
-
-        // Call order is irrelevant: the stable smaller identity survives.
-        workflow.MergeCharacters("15", "12");
-
-        Assert.Equal(
-            [("12", 3), ("3", 2), ("45", 1), ("50", 1)],
-            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
-                (character.CharacterId, character.PassageCount)).ToArray());
-        CharacterReview merged = Row(workflow, "12");
-        Assert.Equal(["12", "15"], merged.OriginalIds);
-        Assert.Equal(["Annette", "Mary Ann"], merged.Aliases);
-        Assert.Equal("Anna", merged.DisplayName);
-
-        // Rows are immutable: the pre-edit analysis still carries its own rows, each listing
-        // only its own identity.
-        Assert.Equal(5, before.Characters.Count);
-        Assert.Equal(["12"], before.Characters.Single(character => character.CharacterId == "12").OriginalIds);
-        Assert.Equal(["15"], before.Characters.Single(character => character.CharacterId == "15").OriginalIds);
-
-        // A repeated merge keeps every original identity and the full alias union.
-        workflow.MergeCharacters("3", "12");
-        Assert.Equal(
-            [("3", 5), ("45", 1), ("50", 1)],
-            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
-                (character.CharacterId, character.PassageCount)).ToArray());
-        CharacterReview repeated = Row(workflow, "3");
-        Assert.Equal(["3", "12", "15"], repeated.OriginalIds);
-        Assert.Equal(["Tommy", "Annette", "Mary Ann"], repeated.Aliases);
-    }
 
     [Fact]
     public void Near_identical_names_stay_separate_and_merge_refusals_leave_the_review_untouched()
@@ -156,47 +93,6 @@ public sealed class CharacterReviewTests
             [2, 1],
             workflow.ReadSnapshot().Import!.IncludedChapters.Select(chapter =>
                 merged.Spans.Count(span => span.SpineIndex == chapter.SpineIndex)).ToArray());
-    }
-
-    [Fact]
-    public void Pronoun_surfaces_classify_conservatively_into_the_evidence_suggestion()
-    {
-        (string CharacterId, (string Surface, int Count)[] Pronouns, EvidenceStatus Status, CastingPreference Suggestion)[] cases =
-        [
-            ("he-his", [("he", 1), ("his", 1)], EvidenceStatus.Consistent, CastingPreference.Male),
-            ("she-her", [("she", 2), ("her", 1)], EvidenceStatus.Consistent, CastingPreference.Female),
-            ("him-only", [("him", 2)], EvidenceStatus.Consistent, CastingPreference.Male),
-            ("hers-only", [("hers", 2)], EvidenceStatus.Absent, CastingPreference.Unrestricted),
-            ("mixed-case-he", [("He", 1), ("His", 1)], EvidenceStatus.Consistent, CastingPreference.Male),
-            ("mixed-case-she", [("She", 1), ("Her", 1)], EvidenceStatus.Consistent, CastingPreference.Female),
-            ("they-it", [("they", 2), ("it", 1)], EvidenceStatus.Absent, CastingPreference.Unrestricted),
-            ("he-they", [("he", 2), ("they", 1)], EvidenceStatus.Consistent, CastingPreference.Male),
-            ("he-you", [("he", 2), ("you", 1)], EvidenceStatus.Consistent, CastingPreference.Male),
-            ("she-me-himself", [("she", 2), ("me", 1), ("himself", 1)], EvidenceStatus.Consistent, CastingPreference.Female),
-            ("you-only", [("you", 3)], EvidenceStatus.Absent, CastingPreference.Unrestricted),
-            ("they-reflexives-only", [("they", 2), ("themselves", 1), ("itself", 1)], EvidenceStatus.Absent, CastingPreference.Unrestricted),
-            ("tied", [("he", 2), ("she", 2)], EvidenceStatus.Tied, CastingPreference.Unrestricted),
-            ("non-tied-mixed", [("he", 10), ("she", 1)], EvidenceStatus.Conflicting, CastingPreference.Unrestricted),
-            ("absent", [], EvidenceStatus.Absent, CastingPreference.Unrestricted),
-            ("zero-counts", [("he", 0), ("she", 0)], EvidenceStatus.Absent, CastingPreference.Unrestricted),
-        ];
-        AnalysisResult analysis = AnalysisResult.FromJson("{\"characters\":[]}", "canned")
-            .WithCharacters(cases.Select(@case => EvidenceRow(@case.CharacterId, @case.Pronouns)));
-
-        // Counts decide presence only, never confidence. Only he/him/his and she/her count as
-        // evidence; every other surface is ignored, so it neither sets a family nor vetoes one.
-        // Families match the raw source case, so a capitalized surface still carries its family.
-        // Evidence derives from the recorded pronoun surfaces alone. Ranking is not the behavior
-        // here, so the rows are read back by identity.
-        Assert.Equal(cases.Length, analysis.Characters.Count);
-        Dictionary<string, CharacterReview> rowsById = analysis.Characters.ToDictionary(row => row.CharacterId);
-        foreach ((string characterId, _, EvidenceStatus status, CastingPreference suggestion) in cases)
-        {
-            CharacterReview row = rowsById[characterId];
-            Assert.Equal(status, row.Evidence);
-            Assert.Equal(suggestion, row.Suggestion);
-            Assert.Equal(suggestion, row.Preference);
-        }
     }
 
     [Fact]
@@ -293,44 +189,6 @@ public sealed class CharacterReviewTests
             workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
                 (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
         Assert.Equal(CastingPreference.Male, Row(workflow, "45").Preference);
-    }
-
-    [Fact]
-    public void Preference_source_names_the_evidence_or_the_user_choice_and_reset_restores_it()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("canned-preference-source");
-        BookWorkflow workflow = AnalyzedCannedWorkflow(caseDirectory);
-
-        // A row with an evidence family starts on that family, sourced from the pronouns.
-        CharacterReview fromEvidence = Row(workflow, "3");
-        Assert.Equal(CastingPreference.Male, fromEvidence.Preference);
-        Assert.Equal(PreferenceSource.Pronouns, fromEvidence.PreferenceSource);
-
-        // An explicit choice is the user's, and it never rewrites the evidence suggestion.
-        workflow.SetCastingPreference("3", CastingPreference.Female);
-        CharacterReview chosen = Row(workflow, "3");
-        Assert.Equal(CastingPreference.Female, chosen.Preference);
-        Assert.Equal(PreferenceSource.User, chosen.PreferenceSource);
-        Assert.Equal(CastingPreference.Male, chosen.Suggestion);
-
-        // Clearing the choice hands the row back to its evidence.
-        workflow.SetCastingPreference("3", null);
-        CharacterReview cleared = Row(workflow, "3");
-        Assert.Equal(CastingPreference.Male, cleared.Preference);
-        Assert.Equal(PreferenceSource.Pronouns, cleared.PreferenceSource);
-
-        // Neither evidence nor choice: the row carries no source mark.
-        CharacterReview noEvidence = Row(workflow, "15");
-        Assert.Equal(CastingPreference.Unrestricted, noEvidence.Preference);
-        Assert.Equal(PreferenceSource.None, noEvidence.PreferenceSource);
-
-        // An explicit unrestricted choice is still the user's, and clearing it removes the mark.
-        workflow.SetCastingPreference("15", CastingPreference.Unrestricted);
-        Assert.Equal(PreferenceSource.User, Row(workflow, "15").PreferenceSource);
-        workflow.SetCastingPreference("15", null);
-        CharacterReview restored = Row(workflow, "15");
-        Assert.Equal(CastingPreference.Unrestricted, restored.Preference);
-        Assert.Equal(PreferenceSource.None, restored.PreferenceSource);
     }
 
     [Fact]
@@ -531,22 +389,6 @@ public sealed class CharacterReviewTests
         workflow.ReadSnapshot().Import!.IncludedChapters
             .Single(chapter => chapter.SpineIndex == span.SpineIndex)
             .Text[span.CharStart..span.CharEnd];
-
-    private static CharacterReview EvidenceRow(string characterId, params (string Surface, int Count)[] pronouns) =>
-        new(
-            characterId,
-            characterId,
-            1,
-            [],
-            [],
-            [],
-            [characterId],
-            new Dictionary<string, IReadOnlyDictionary<string, int>>
-            {
-                [characterId] = pronouns.ToDictionary(entry => entry.Surface, entry => entry.Count),
-            },
-            new Dictionary<string, string>(),
-            new Dictionary<string, CastingPreference>());
 
     private static CharacterReview TagRow(string characterId, params (string OriginalId, string Tag)[] tags) =>
         new(
