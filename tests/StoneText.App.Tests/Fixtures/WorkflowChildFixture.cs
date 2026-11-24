@@ -300,7 +300,7 @@ internal static class WorkflowChildFixture
                         throw new InvalidOperationException("The worker exited before it resumed.");
                     foreach (ProcessThread thread in process.Threads)
                     {
-                        if (thread.ThreadState != ThreadState.Wait || thread.WaitReason != ThreadWaitReason.Suspended)
+                        if (thread.ThreadState != System.Diagnostics.ThreadState.Wait || thread.WaitReason != ThreadWaitReason.Suspended)
                             return;
                     }
                     Thread.Sleep(10);
