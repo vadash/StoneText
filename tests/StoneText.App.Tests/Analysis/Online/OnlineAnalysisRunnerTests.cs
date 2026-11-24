@@ -90,6 +90,99 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Tag_owns_every_quote_in_its_paragraph()
+    {
+        const string taggedQuote = "\"A simple spell,\" she said around the grape in her mouth.";
+        const string secondQuote = "\"My question?\"";
+        string text = taggedQuote + " " + secondQuote;
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Domina","variations":["Domina"],"gender":"female"},{"canonicalName":"Protagonist","variations":["Protagonist"],"gender":"male"}]}""",
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Domina"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview domina = Assert.Single(result.Characters);
+        Assert.Equal("Domina", domina.DisplayName);
+        Assert.Equal([taggedQuote, secondQuote], SpanTexts(text, domina.Spans));
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Newer_explicit_tag_wins_within_one_paragraph()
+    {
+        const string firstQuote = "\"Leave us,\" he said.";
+        const string secondQuote = "\"Stay,\" she replied.";
+        string text = firstQuote + " " + secondQuote;
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Domina","variations":["Domina"],"gender":"female"},{"canonicalName":"Protagonist","variations":["Protagonist"],"gender":"male"}]}""",
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(
+                user,
+                sentence => sentence == secondQuote ? "Domina" : "Protagonist"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        Assert.Equal(["Domina", "Protagonist"], result.Characters.Select(character => character.DisplayName).ToArray());
+        Assert.Equal([secondQuote], SpanTexts(text, result.Characters[0].Spans));
+        Assert.Equal([firstQuote], SpanTexts(text, result.Characters[1].Spans));
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Continuity_keeps_an_untagged_reply_with_the_current_speaker()
+    {
+        const string firstQuote = "\"Explain.\"";
+        const string reply = "\"What do you need first?\"";
+        string text = firstQuote + "\n" + reply;
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Domina","variations":["Domina"],"gender":"female"},{"canonicalName":"Protagonist","variations":["Protagonist"],"gender":"male"}]}""",
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(user, _ => "Domina"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview domina = Assert.Single(result.Characters);
+        Assert.Equal("Domina", domina.DisplayName);
+        Assert.Equal([firstQuote, reply], SpanTexts(text, domina.Spans));
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Merely_mentioned_character_gets_no_review_row()
+    {
+        const string dialogue = "\"Bob is waiting,\" said Alice.";
+        const string mention = "Bob stayed silent.";
+        string text = dialogue + " " + mention;
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(
+                user,
+                sentence => sentence == dialogue ? "Alice" : null));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
+
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal("Alice", alice.DisplayName);
+        Assert.Equal([dialogue], SpanTexts(text, alice.Spans));
+        SourceSpan unknown = Assert.Single(result.UnknownSpans);
+        Assert.Equal(mention, text.Substring(unknown.CharStart, unknown.CharEnd - unknown.CharStart));
+    }
+
+    [Fact]
     public async Task Narrator_sentences_land_in_unknown_spans()
     {
         FakeWire wire = new FakeWire(
@@ -98,15 +191,20 @@ public sealed class OnlineAnalysisRunnerTests
             assignFactory: FakeWire.FirstAssignmentOnly);
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
+        string text = "\"Hello,\" said Alice. The wind moved through the trees.";
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice. The wind moved through the trees.")],
+            [new Chapter(0, "Text/ch01.xhtml", text)],
             Options(wire.AppDirectory),
             null,
             CancellationToken.None);
 
-        Assert.Single(result.Characters);
-        Assert.Equal("Alice", result.Characters.Single().DisplayName);
-        Assert.Single(result.UnknownSpans);
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal("Alice", alice.DisplayName);
+        Assert.Equal(["\"Hello,\" said Alice."], SpanTexts(text, alice.Spans));
+        SourceSpan unknown = Assert.Single(result.UnknownSpans);
+        Assert.Equal(
+            "The wind moved through the trees.",
+            text.Substring(unknown.CharStart, unknown.CharEnd - unknown.CharStart));
     }
 
     [Fact]
@@ -460,47 +558,52 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
-    public async Task Extract_viewpoint_flag_reaches_the_assign_speaker_list_for_the_block_chapter()
+    public async Task Viewpoint_flagged_character_receives_its_first_person_span()
     {
+        const string aliceLine = "\"Hello,\" Alice said.";
+        const string viewpointLine = "\"I know,\" I replied.";
+        string text = aliceLine + " " + viewpointLine;
         var wire = new FakeWire(
             """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Protagonist","variations":["Protagonist"],"gender":"male","viewpoint":true}]}""",
-            """{"merges":[]}""");
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(
+                user,
+                sentence => sentence == viewpointLine ? "Protagonist" : "Alice"));
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
-        await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", "I looked at Alice. \"Hello,\" Alice said.")],
-            Options(wire.AppDirectory),
-            null,
-            CancellationToken.None);
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory));
 
-        string speakerCodes = SpeakerCodeSection(Assert.Single(wire.AssignPrompts));
-        Assert.Contains("Protagonist [male] (point of view: speaks as 'I')", speakerCodes, StringComparison.Ordinal);
-        Assert.DoesNotContain("Alice [female] (point of view", speakerCodes, StringComparison.Ordinal);
+        Assert.Equal(["Alice", "Protagonist"], result.Characters.Select(character => character.DisplayName).ToArray());
+        Assert.Equal([aliceLine], SpanTexts(text, result.Characters[0].Spans));
+        Assert.Equal([viewpointLine], SpanTexts(text, result.Characters[1].Spans));
+        Assert.Empty(result.UnknownSpans);
     }
 
     [Fact]
-    public async Task Viewpoint_flagged_entry_below_the_frequency_threshold_survives_to_assign()
+    public async Task Viewpoint_flagged_entry_below_the_frequency_threshold_survives_to_chapter_attribution()
     {
-        var wire = new FakeWire(
-            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Protagonist","variations":["Protagonist"],"gender":"male","viewpoint":true}]}""",
-            """{"merges":[]}""");
-        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        const string viewpointLine = "\"Keep moving,\" I said.";
         string chapterText = string.Join(
             "\n",
-            Enumerable.Range(0, 400).Select(index =>
-                $"\"Line {index},\" said Alice. Sentence {index} here with enough words to fill blocks and push the splitter past its budget."));
+            new[] { viewpointLine }.Concat(Enumerable.Range(0, 400).Select(index =>
+                $"\"Line {index},\" said Alice. Sentence {index} here with enough words to fill blocks and push the splitter past its budget.")));
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Protagonist","variations":["Protagonist"],"gender":"male","viewpoint":true}]}""",
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(
+                user,
+                sentence => sentence == viewpointLine ? "Protagonist" : "Alice"));
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
-        await runner.AnalyzeAsync(
+        AnalysisResult result = await runner.AnalyzeAsync(
             [new Chapter(0, "Text/ch01.xhtml", chapterText)],
-            Options(wire.AppDirectory),
-            null,
-            CancellationToken.None);
+            Options(wire.AppDirectory));
 
-        string speakerCodes = string.Join(
-            "\n",
-            wire.AssignPrompts.Select(SpeakerCodeSection));
-        Assert.Contains("Alice [female]", speakerCodes, StringComparison.Ordinal);
-        Assert.Contains("Protagonist [male]", speakerCodes, StringComparison.Ordinal);
+        CharacterReview protagonist = result.Characters.Single(character => character.DisplayName == "Protagonist");
+        Assert.Equal([viewpointLine], SpanTexts(chapterText, protagonist.Spans));
+        Assert.NotEmpty(result.Characters.Single(character => character.DisplayName == "Alice").Spans);
     }
 
     [Fact]
@@ -521,6 +624,9 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.Equal("Alice", alice.DisplayName);
         Assert.Equal(["Al"], alice.Aliases);
     }
+
+    private static string[] SpanTexts(string text, IEnumerable<SourceSpan> spans) =>
+        spans.Select(span => text.Substring(span.CharStart, span.CharEnd - span.CharStart)).ToArray();
 
     private static LogEvent Event(LogCapture logs, LogEventLevel level, string onlineEvent) =>
         Assert.Single(
@@ -714,18 +820,21 @@ public sealed class OnlineAnalysisRunnerTests
         }
 
         private static readonly Regex NumberedLine =
-            new(@"^\[([0-9a-z]+)\] ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            new(@"^\[([0-9a-z]+)\] (.*)$", RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
         private static readonly Regex SpeakerLine =
-            new(@"^- ([0-9A-Z]+) = ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            new(@"^- ([0-9A-Z]+) = (.+?)(?= \[[^\]]+\]| \(aliases:| \(point of view:|$)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
-        internal static string[] NumberedKeys(string user)
+        internal static string[] NumberedKeys(string user) =>
+            NumberedLines(user).Select(line => line.Key).ToArray();
+
+        internal static (string Key, string Text)[] NumberedLines(string user)
         {
             int start = user.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)
                 + "<numbered_paragraphs>\n".Length;
-            int end = user.IndexOf("\n</numbered_paragraphs>", StringComparison.Ordinal);
+            int end = user.IndexOf("\n</numbered_paragraphs>", start, StringComparison.Ordinal);
             return NumberedLine.Matches(user[start..end])
-                .Select(match => match.Groups[1].Value)
+                .Select(match => (match.Groups[1].Value, match.Groups[2].Value))
                 .ToArray();
         }
 
@@ -733,10 +842,27 @@ public sealed class OnlineAnalysisRunnerTests
         {
             int start = user.IndexOf("<speaker_codes>\n", StringComparison.Ordinal)
                 + "<speaker_codes>\n".Length;
-            int end = user.IndexOf("\n</speaker_codes>", StringComparison.Ordinal);
+            int end = user.IndexOf("\n</speaker_codes>", start, StringComparison.Ordinal);
             return SpeakerLine.Matches(user[start..end])
                 .Select(match => match.Groups[1].Value)
                 .ToArray();
+        }
+
+        internal static string AssignByName(string user, Func<string, string?> speakerForSentence)
+        {
+            var codeByName = SpeakerLine.Matches(SpeakerCodeSection(user))
+                .ToDictionary(match => match.Groups[2].Value, match => match.Groups[1].Value, StringComparer.Ordinal);
+            var entries = new List<(string Key, string Code)>();
+            foreach ((string key, string text) in NumberedLines(user))
+            {
+                string? speaker = speakerForSentence(text);
+                if (speaker is not null)
+                {
+                    entries.Add((key, codeByName[speaker]));
+                }
+            }
+
+            return AssignmentsJson(entries.ToArray());
         }
 
         internal static string AssignmentsJson(params (string Key, string Code)[] entries) =>
