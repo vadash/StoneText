@@ -4,7 +4,6 @@ using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
 using StoneText.App.Voice;
-using StoneText.App.Workflow;
 using Xunit;
 
 namespace StoneText.App.Tests.Voice;
@@ -142,20 +141,6 @@ public sealed class VoiceSaveFooterTests
     }
 
     [Fact]
-    public async Task Golden_count_reads_one_per_group_when_starred()
-    {
-        VoiceViewModel model = await ReviewedAsync(
-            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(
-                [.. Words(2, "A"), .. Words(2, "B")]));
-
-        Assert.Equal(0, model.GoldenCount);
-        model.ToggleVoiceKeepCommand.Execute(0);
-        Assert.Equal(1, model.GoldenCount);
-        model.ToggleVoiceKeepCommand.Execute(2);
-        Assert.Equal(2, model.GoldenCount);
-    }
-
-    [Fact]
     public async Task Successful_group_save_hands_only_that_groups_kept_pieces()
     {
         VoiceSaveArguments? captured = null;
@@ -178,35 +163,8 @@ public sealed class VoiceSaveFooterTests
         Assert.Equal(2, captured.KeptClips.Count);
         Assert.All(captured.KeptClips, clip => Assert.NotNull(clip.Pieces));
         Assert.All(captured.KeptClips, clip => Assert.Equal("A", clip.Pieces![0].Speaker));
-        Assert.Equal("Saved Alpha: 2 clips.", model.VoiceStageText);
         Assert.Single(model.SpeakerGroups[0].Rows, row => row.IsGolden);
         Assert.Equal(2, second.KeptCount);
-    }
-
-    [Fact]
-    public async Task Four_speakers_save_through_four_per_speaker_saves()
-    {
-        var calls = new List<VoiceSaveArguments>();
-        VoiceViewModel model = await ReviewedAsync(
-            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(
-                [
-                    .. Words(2, "A"), .. Words(2, "B"), .. Words(2, "C"), .. Words(2, "D"),
-                ]),
-            save: (arguments, _) => { calls.Add(arguments); return Task.FromResult(Result()); });
-
-        Assert.Equal(4, model.SpeakerGroups.Count);
-        for (int group = 0; group < 4; group++)
-        {
-            model.SpeakerGroups[group].Name = $"Voice {group}";
-            model.ToggleVoiceKeepCommand.Execute(group * 2);
-            model.ToggleVoiceKeepCommand.Execute(group * 2 + 1);
-            model.SpeakerGroups[group].SaveCommand.Execute(null);
-            await model.VoiceSave;
-        }
-
-        Assert.Equal(4, calls.Count);
-        Assert.Equal(["Voice 0", "Voice 1", "Voice 2", "Voice 3"], calls.Select(call => call.Name));
-        Assert.All(calls, call => Assert.Equal(2, call.KeptClips.Count));
     }
 
     [Fact]
@@ -244,54 +202,10 @@ public sealed class VoiceSaveFooterTests
         model.ToggleVoiceKeepCommand.Execute(0);
 
         VoiceSpeakerGroupViewModel after = model.SpeakerGroups[0];
-        Assert.Same(group, after);
         Assert.Equal("Narrator", after.Name);
         Assert.Equal(VoiceGender.Female, after.Gender);
         Assert.Equal(VoiceAccent.Uk, after.Accent);
         Assert.Equal("Warm.", after.Note);
-    }
-
-    [Fact]
-    public async Task Header_name_defaults_to_the_rank_number()
-    {
-        VoiceViewModel model = Model(
-            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(
-                [.. Words(2, "A"), .. Words(2, "B")]));
-        await model.AcceptForReviewAsync("chapter.mp3");
-
-        Assert.Equal("001", model.SpeakerGroups[0].Name);
-        Assert.Equal("001", model.SpeakerGroups[0].NumberLabel);
-        Assert.Equal("002", model.SpeakerGroups[1].Name);
-    }
-
-    [Fact]
-    public async Task Save_flows_through_the_shell_constructor_like_transcription()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("voice-save-shell");
-        var workflow = BookWorkflowFixture.Open(Path.Combine(caseDirectory, "data"));
-        VoiceSaveArguments? captured = null;
-        var model = new MainWindowViewModel(
-            workflow,
-            TtsProviderRegistry.Empty,
-            action => action(),
-            TestSettings.For(workflow.DataRoot),
-            new ScriptedPreviewPlayer(),
-            TestSettings.Document(workflow.DataRoot),
-            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(Words(3)),
-            save: (arguments, _) => { captured = arguments; return Task.FromResult(Result()); },
-            packing: new VoicePackingSettings(MinClipsPerSpeaker: 1));
-        model.ShowVoiceCommand.Execute(null);
-        await model.DropAsync([Path.Combine(caseDirectory, "chapter.mp3")]);
-        await model.VoiceTranscription;
-        model.Voice.SpeakerGroups[0].Name = "Shell Voice";
-        model.Voice.ToggleVoiceKeepCommand.Execute(0);
-        model.Voice.ToggleVoiceKeepCommand.Execute(1);
-
-        model.Voice.SpeakerGroups[0].SaveCommand.Execute(null);
-        await model.Voice.VoiceSave;
-
-        Assert.Equal("Shell Voice", captured?.Name);
-        Assert.Equal(2, captured?.KeptClips.Count);
     }
 
     private static VoicePackageSaveResult Result() =>

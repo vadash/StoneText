@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Text.Json;
 using StoneText.App.Audio;
 using StoneText.App.Speech;
@@ -57,7 +56,7 @@ public sealed class VoicePackageWriterRealAudioTests
         foreach (JsonElement entry in metadata.RootElement.GetProperty("clips").EnumerateArray())
         {
             string path = Path.Combine(result.PackageDirectory, entry.GetProperty("file").GetString()!);
-            (int sampleRate, short[] samples) = ReadPcm16Wav(path);
+            (int sampleRate, short[] samples) = Pcm16Wav.Decode(File.ReadAllBytes(path));
             Assert.Equal(24000, sampleRate);
             Assert.All(samples[..7200], sample => Assert.True(Math.Abs((int)sample) <= ClipEdgeSilence.Threshold));
             Assert.All(samples[^7200..], sample => Assert.True(Math.Abs((int)sample) <= ClipEdgeSilence.Threshold));
@@ -80,7 +79,7 @@ public sealed class VoicePackageWriterRealAudioTests
         samples.AddRange(new short[(int)(rate * 0.5)]);
         samples.AddRange(Tone(rate, seconds: 1.2));
         samples.AddRange(new short[rate]);
-        WriteWav(source, [.. samples]);
+        Pcm16Wav.Write(source, [.. samples]);
         var request = new VoicePackageRequest(
             source,
             [
@@ -115,54 +114,6 @@ public sealed class VoicePackageWriterRealAudioTests
         int count = (int)(rate * seconds);
         for (int index = 0; index < count; index++)
             yield return (short)(8000 * Math.Sin(2 * Math.PI * 220 * index / rate));
-    }
-
-    private static void WriteWav(string path, short[] samples)
-    {
-        int dataBytes = samples.Length * 2;
-        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write);
-        using var writer = new BinaryWriter(stream, System.Text.Encoding.ASCII, leaveOpen: true);
-        writer.Write("RIFF"u8);
-        writer.Write((uint)(36 + dataBytes));
-        writer.Write("WAVE"u8);
-        writer.Write("fmt "u8);
-        writer.Write(16u);
-        writer.Write((ushort)1);
-        writer.Write((ushort)1);
-        writer.Write((uint)24000);
-        writer.Write((uint)(24000 * 2));
-        writer.Write((ushort)2);
-        writer.Write((ushort)16);
-        writer.Write("data"u8);
-        writer.Write((uint)dataBytes);
-        foreach (short sample in samples)
-            writer.Write(sample);
-        writer.Flush();
-    }
-
-    private static (int SampleRateHz, short[] Samples) ReadPcm16Wav(string path)
-    {
-        byte[] bytes = File.ReadAllBytes(path);
-        int sampleRate = 0;
-        int offset = 12;
-        while (offset + 8 <= bytes.Length)
-        {
-            int size = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset + 4, 4));
-            if (bytes.AsSpan(offset, 4).SequenceEqual("fmt "u8))
-                sampleRate = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset + 12, 4));
-            else if (bytes.AsSpan(offset, 4).SequenceEqual("data"u8))
-            {
-                short[] samples = new short[size / 2];
-                for (int index = 0; index < samples.Length; index++)
-                {
-                    samples[index] = BinaryPrimitives.ReadInt16LittleEndian(
-                        bytes.AsSpan(offset + 8 + index * 2, 2));
-                }
-                return (sampleRate, samples);
-            }
-            offset += 8 + size + (size & 1);
-        }
-        throw new InvalidOperationException("the saved clip holds no data chunk");
     }
 
     private static void GenerateSpeechLikeWav(FfmpegTools tools, string destination, string workingDirectory)

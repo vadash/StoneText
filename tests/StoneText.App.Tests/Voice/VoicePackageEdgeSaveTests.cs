@@ -34,13 +34,13 @@ public sealed class VoicePackageEdgeSaveTests
     public void Save_trims_an_over_long_leading_silence_to_300ms_and_records_the_rewritten_duration()
     {
         string area = WorkPaths.NewCaseDirectory("voice-edge-trim");
-        byte[] encoded = Wav([.. new short[Rate], .. Speech(Rate), .. new short[Rate / 2]]);
+        byte[] encoded = Pcm16Wav.Encode([.. new short[Rate], .. Speech(Rate), .. new short[Rate / 2]]);
         (FfmpegTools tools, ScriptedRunner runner) = Fixture(area, encoded);
 
         VoicePackageSaveResult result = new BundledVoicePackageWriter(tools, runner.Run)
             .Save(Request(area, durationSeconds: 2.5), CancellationToken.None);
 
-        short[] samples = ReadSamples(File.ReadAllBytes(result.ClipFiles.Single()));
+        short[] samples = Pcm16Wav.Decode(File.ReadAllBytes(result.ClipFiles.Single())).Samples;
         Assert.Equal(Edge + Rate + Edge, samples.Length);
         Assert.All(samples[..Edge], sample => Assert.Equal((short)0, sample));
         Assert.True(Math.Abs(samples[Edge]) > ClipEdgeSilence.Threshold);
@@ -52,7 +52,7 @@ public sealed class VoicePackageEdgeSaveTests
     public void Save_keeps_an_all_quiet_clip_as_encoded_and_still_commits_the_package()
     {
         string area = WorkPaths.NewCaseDirectory("voice-edge-skip");
-        byte[] encoded = Wav(new short[Rate]);
+        byte[] encoded = Pcm16Wav.Encode(new short[Rate]);
         (FfmpegTools tools, ScriptedRunner runner) = Fixture(area, encoded);
 
         VoicePackageSaveResult result = new BundledVoicePackageWriter(tools, runner.Run)
@@ -96,51 +96,6 @@ public sealed class VoicePackageEdgeSaveTests
         return samples;
     }
 
-    private static byte[] Wav(short[] samples)
-    {
-        int dataBytes = samples.Length * 2;
-        using var stream = new MemoryStream(44 + dataBytes);
-        using var writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: true);
-        writer.Write("RIFF"u8);
-        writer.Write((uint)(36 + dataBytes));
-        writer.Write("WAVE"u8);
-        writer.Write("fmt "u8);
-        writer.Write(16u);
-        writer.Write((ushort)1);
-        writer.Write((ushort)1);
-        writer.Write((uint)Rate);
-        writer.Write((uint)(Rate * 2));
-        writer.Write((ushort)2);
-        writer.Write((ushort)16);
-        writer.Write("data"u8);
-        writer.Write((uint)dataBytes);
-        foreach (short sample in samples)
-            writer.Write(sample);
-        writer.Flush();
-        return stream.ToArray();
-    }
-
-    private static short[] ReadSamples(byte[] bytes)
-    {
-        int offset = 12;
-        while (offset + 8 <= bytes.Length)
-        {
-            int size = (int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset + 4, 4));
-            if (bytes.AsSpan(offset, 4).SequenceEqual("data"u8))
-            {
-                short[] samples = new short[size / 2];
-                for (int index = 0; index < samples.Length; index++)
-                {
-                    samples[index] = BinaryPrimitives.ReadInt16LittleEndian(
-                        bytes.AsSpan(offset + 8 + index * 2, 2));
-                }
-                return samples;
-            }
-            offset += 8 + size + (size & 1);
-        }
-        throw new InvalidOperationException("the saved clip holds no data chunk");
-    }
-
     private static double MetadataDuration(string path)
     {
         using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(path));
@@ -164,5 +119,61 @@ public sealed class VoicePackageEdgeSaveTests
             File.WriteAllBytes(destination, encoded);
             return new ToolRunResult(0, "", "");
         }
+    }
+}
+
+internal static class Pcm16Wav
+{
+    private const int SampleRate = 24000;
+
+    public static byte[] Encode(short[] samples)
+    {
+        int dataBytes = samples.Length * 2;
+        using var stream = new MemoryStream(44 + dataBytes);
+        using var writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: true);
+        writer.Write("RIFF"u8);
+        writer.Write((uint)(36 + dataBytes));
+        writer.Write("WAVE"u8);
+        writer.Write("fmt "u8);
+        writer.Write(16u);
+        writer.Write((ushort)1);
+        writer.Write((ushort)1);
+        writer.Write((uint)SampleRate);
+        writer.Write((uint)(SampleRate * 2));
+        writer.Write((ushort)2);
+        writer.Write((ushort)16);
+        writer.Write("data"u8);
+        writer.Write((uint)dataBytes);
+        foreach (short sample in samples)
+            writer.Write(sample);
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    public static void Write(string path, short[] samples) =>
+        File.WriteAllBytes(path, Encode(samples));
+
+    public static (int SampleRateHz, short[] Samples) Decode(byte[] bytes)
+    {
+        int sampleRate = 0;
+        int offset = 12;
+        while (offset + 8 <= bytes.Length)
+        {
+            int size = (int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset + 4, 4));
+            if (bytes.AsSpan(offset, 4).SequenceEqual("fmt "u8))
+                sampleRate = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset + 12, 4));
+            else if (bytes.AsSpan(offset, 4).SequenceEqual("data"u8))
+            {
+                short[] samples = new short[size / 2];
+                for (int index = 0; index < samples.Length; index++)
+                {
+                    samples[index] = BinaryPrimitives.ReadInt16LittleEndian(
+                        bytes.AsSpan(offset + 8 + index * 2, 2));
+                }
+                return (sampleRate, samples);
+            }
+            offset += 8 + size + (size & 1);
+        }
+        throw new InvalidOperationException("the saved clip holds no data chunk");
     }
 }
