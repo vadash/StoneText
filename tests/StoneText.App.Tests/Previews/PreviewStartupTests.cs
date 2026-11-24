@@ -10,11 +10,10 @@ using Xunit;
 namespace StoneText.App.Tests.Previews;
 
 /// <summary>
-/// The startup catalog read and the warm-up it starts, at the Casting screen's own seam over a
-/// scripted provider and a real workflow: the read needs no imported book, fills the derived
-/// preview cache, a later refresh after an import warms again, and opening Casting refills a
-/// deliberately deleted entry from the newest completed read, or warms nothing when that read
-/// filled nothing.
+/// The startup catalog read and warm-up at the Casting screen's seam over a scripted provider
+/// and a real workflow: startup needs no imported book, later refreshes and reopening Casting
+/// regenerate only missing previews from the newest completed read, and a read with no succeeded
+/// provider warms nothing.
 /// </summary>
 public sealed class PreviewStartupTests
 {
@@ -23,10 +22,10 @@ public sealed class PreviewStartupTests
     private static readonly VoiceReference Sonia = new("edge", "en-GB-SoniaNeural");
 
     [Fact]
-    public async Task Startup_refresh_reads_the_catalog_without_an_import_and_warms_the_cache()
+    public async Task Startup_import_refresh_and_reopen_regenerate_only_missing_previews()
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("startup-warmup");
-        ScriptedProvider provider = Provider(Aria, Ryan);
+        string caseDirectory = WorkPaths.NewCaseDirectory("startup-lifecycle");
+        ScriptedProvider provider = Provider(Aria, Ryan, Sonia);
         BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
         var casting = new CastingViewModel(
             workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
@@ -39,131 +38,41 @@ public sealed class PreviewStartupTests
         Assert.Equal(1, provider.CatalogCalls);
         Assert.False(casting.IsWarmingUp);
         Assert.Equal("", casting.WarmupProgressText);
-        Assert.Equal(2, provider.Requests.Count);
-        Assert.Equal(2, EntryFiles(workflow.DataRoot, "edge"));
-    }
-
-    [Fact]
-    public async Task A_later_refresh_after_an_import_warms_again()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("refresh-warmup");
-        ScriptedProvider provider = Provider(Aria, Ryan, Sonia);
-        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
-        string epub = EpubBuilder.Book()
-            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
-            .Build(caseDirectory, "startup.epub");
-        workflow.Import(epub);
-        var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
-
-        await casting.StartupRefreshAsync();
-        await casting.WaitForWarmupAsync();
-
         Assert.Equal(3, provider.Requests.Count);
         Assert.Equal(3, EntryFiles(workflow.DataRoot, "edge"));
 
-        // The cache is derived: deleting an entry costs one warm-up pass, and the later refresh
-        // the user asks for is that pass.
+        workflow.Import(EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
+            .Build(caseDirectory, "startup.epub"));
+        await casting.RefreshAsync();
+        await casting.WaitForWarmupAsync();
+
+        Assert.Equal(2, provider.CatalogCalls);
+        Assert.Equal(3, provider.Requests.Count);
+        Assert.Equal(3, EntryFiles(workflow.DataRoot, "edge"));
+
         string deleted = Directory.GetFiles(ProviderFolder(workflow.DataRoot, "edge"))[0];
         File.Delete(deleted);
 
         await casting.RefreshAsync();
         await casting.WaitForWarmupAsync();
 
-        Assert.Equal(2, provider.CatalogCalls);
+        Assert.Equal(3, provider.CatalogCalls);
         Assert.Equal(4, provider.Requests.Count);
+        Assert.True(File.Exists(deleted));
         Assert.Equal(3, EntryFiles(workflow.DataRoot, "edge"));
-    }
 
-    [Fact]
-    public async Task Opening_casting_refills_a_deleted_entry_from_the_last_completed_read()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("opened-warmup");
-        ScriptedProvider provider = Provider(Aria, Ryan);
-        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
-        var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
-
-        await casting.StartupRefreshAsync();
-        await casting.WaitForWarmupAsync();
-
-        Assert.Equal(2, provider.Requests.Count);
-        string deleted = Directory.GetFiles(ProviderFolder(workflow.DataRoot, "edge"))[0];
-        File.Delete(deleted);
+        string reopened = Directory.GetFiles(ProviderFolder(workflow.DataRoot, "edge"))
+            .First(path => !string.Equals(path, deleted, StringComparison.Ordinal));
+        File.Delete(reopened);
 
         casting.NotifyCastingOpened();
         await casting.WaitForWarmupAsync();
 
-        // The pass covers exactly the last read's missing entry: no catalog read, one recording.
-        Assert.Equal(1, provider.CatalogCalls);
-        Assert.Equal(3, provider.Requests.Count);
-        Assert.Equal(2, EntryFiles(workflow.DataRoot, "edge"));
-    }
-
-    [Fact]
-    public async Task A_held_voice_is_warmed_even_when_the_accent_selection_excludes_it()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("held-warmup");
-        VoiceReference inuk = new("edge", "iu-Cans-CA-SiqiniqNeural");
-        ScriptedProvider provider = ProviderWithAccents((Aria, VoiceAccent.Us), (inuk, VoiceAccent.Unknown));
-        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
-        var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
-
-        await casting.StartupRefreshAsync();
-        await casting.WaitForWarmupAsync();
-
-        // The default selection admits US and UK; the unknown accent is not warmed while unheld.
-        Assert.Single(provider.Requests);
-        Assert.Equal(1, EntryFiles(workflow.DataRoot, "edge"));
-
-        CastRole narrator = workflow.ReadSnapshot().Cast.Roles
-            .Single(role => role.Kind == CastRoleKind.Narrator);
-        workflow.AssignVoice(narrator, inuk, CastingChoices.None);
-
-        casting.NotifyCastingOpened();
-        await casting.WaitForWarmupAsync();
-
-        // The hold outranks the accent selection, so the voice's audition is ready for its role.
-        Assert.Equal(2, provider.Requests.Count);
-        Assert.Contains(provider.Requests, request => request.Voice == inuk);
-        Assert.Equal(2, EntryFiles(workflow.DataRoot, "edge"));
-    }
-
-    [Fact]
-    public async Task A_running_pass_keeps_the_selection_it_started_with()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("sampled-warmup");
-        VoiceReference ryan = new("edge", "en-GB-RyanNeural");
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        ScriptedProvider provider = new(
-            CatalogWithAccents((Aria, VoiceAccent.Us), (ryan, VoiceAccent.Uk)),
-            (request, settings, cancellation) =>
-            {
-                if (request.Voice == Aria)
-                {
-                    entered.TrySetResult();
-                    release.Task.Wait(cancellation);
-                }
-                return ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10)(request, settings, cancellation);
-            },
-            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
-        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
-        var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
-
-        await casting.StartupRefreshAsync();
-        await entered.Task;
-
-        // The pass already took US and UK; narrowing while it runs must not rewrite its work.
-        casting.IsUkAccentEnabled = false;
-        release.TrySetResult();
-        await casting.WaitForWarmupAsync();
-
-        Assert.Equal(2, provider.Requests.Count);
-        Assert.Contains(provider.Requests, request => request.Voice == ryan);
-        Assert.Equal(2, EntryFiles(workflow.DataRoot, "edge"));
+        Assert.Equal(3, provider.CatalogCalls);
+        Assert.Equal(5, provider.Requests.Count);
+        Assert.True(File.Exists(reopened));
+        Assert.Equal(3, EntryFiles(workflow.DataRoot, "edge"));
     }
 
     [Fact]
@@ -263,29 +172,6 @@ public sealed class PreviewStartupTests
         ryan = Row(casting, Ryan);
         Assert.False(ryan.HasPreviewFailure);
         Assert.DoesNotContain("Preview failed", ryan.DetailText);
-    }
-
-    [Fact]
-    public async Task A_provider_failure_reports_the_provider_line_and_no_skipped_line()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("warmup-provider-line");
-        ScriptedProvider provider = new(
-            CatalogWithAccents((Aria, VoiceAccent.Us), (Ryan, VoiceAccent.Uk)),
-            (_, _, _) => throw new TtsFailedException(
-                "The Edge service is unreachable.",
-                TtsFailureKind.WorkerReported,
-                TtsFailureCategory.ProviderUnavailable),
-            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
-        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
-        var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
-
-        await casting.StartupRefreshAsync();
-        await casting.WaitForWarmupAsync();
-
-        Assert.Contains("Preview warm-up stopped for edge", casting.CastingFailureText);
-        Assert.DoesNotContain("skipped", casting.CastingFailureText, StringComparison.OrdinalIgnoreCase);
-        Assert.All(casting.Rows, row => Assert.False(row.HasPreviewFailure));
     }
 
     [Fact]

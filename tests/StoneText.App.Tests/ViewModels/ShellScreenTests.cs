@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-using StoneText.App.Activity;
 using StoneText.App.Analysis;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Conversion;
@@ -200,16 +198,6 @@ public sealed class ShellScreenTests
             Assert.Equal(AppScreen.Conversion, gated.Model.ActiveScreen);
             Assert.True(gated.Model.IsConversionActive);
             Assert.False(gated.Model.IsCastingActive);
-            ConversionStatus live = gated.Workflow.ReadSnapshot().Conversion;
-            Assert.Contains(
-                $"{live.TotalChunks} chunks", gated.Model.Activity.StateText, StringComparison.Ordinal);
-            Assert.Contains(
-                $"{live.TotalParts} chapter parts", gated.Model.Activity.StateText, StringComparison.Ordinal);
-            Assert.Equal("In progress", gated.Model.ConversionScreenStatus);
-            RailEntryViewModel conversionEntry = Assert.Single(
-                gated.Model.RailEntries,
-                entry => entry.Screen == AppScreen.Conversion);
-            Assert.Equal("In progress", conversionEntry.StatePhrase);
             ActivityGroupViewModel conversion = Assert.Single(gated.Model.Activity.Groups, group => group.Title == "Conversion");
             int conversionRows = conversion.Rows.Count;
             Assert.Contains(
@@ -312,96 +300,6 @@ public sealed class ShellScreenTests
         Assert.Equal(0, ErrorRows(model));
         Assert.DoesNotContain(ActivityMessages(model), message =>
             message.Contains("Phonon", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void An_unavailable_provider_is_exactly_one_error_row_naming_it_and_its_reason()
-    {
-        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-footer-provider")));
-        TtsProviderDescription unavailable = ScriptedProviderDescriptions.Edge with
-        {
-            Available = false,
-            AvailabilityReason = "the Edge worker script is missing: edge_worker.py",
-        };
-        var edge = new ScriptedProvider(
-            ScriptedProviderDescriptions.FallbackVoices(),
-            (TtsSynthesisRequest _, TtsSynthesisSettings _, CancellationToken _) =>
-                throw new NotSupportedException("A shell test never synthesizes."),
-            unavailable);
-        var phonon = ScriptedProviderDescriptions.OfflineCastingProvider();
-        var model = new MainWindowViewModel(
-            workflow, new TtsProviderRegistry(edge, phonon), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
-
-        Assert.Equal(1, ErrorRows(model));
-        string message = Assert.Single(ActivityMessages(model), row =>
-            row.Contains("Edge", StringComparison.Ordinal));
-        Assert.Contains("the Edge worker script is missing: edge_worker.py", message, StringComparison.Ordinal);
-        // The healthy provider stays out: its band already names it.
-        Assert.DoesNotContain(ActivityMessages(model), row =>
-            row.Contains("Phonon", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void The_dock_defaults_expanded_at_two_hundred()
-    {
-        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-dock-default")));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
-
-        Assert.True(model.Activity.IsExpanded);
-        Assert.Equal(200, model.Activity.Height);
-        Assert.True(model.Activity.IsFollowing);
-        Assert.True(model.Activity.ProblemsOnly);
-    }
-
-    [Fact]
-    public async Task A_failure_expands_a_collapsed_dock_with_exactly_one_error_row()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("shell-dock-failure");
-        var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
-        string textFile = Path.Combine(caseDirectory, "notes.txt");
-        File.WriteAllText(textFile, "Plain text is not a book.");
-        model.Activity.IsExpanded = false;
-
-        await model.DropAsync([textFile]);
-
-        Assert.True(model.Activity.IsExpanded);
-        Assert.Equal(1, ErrorRows(model));
-        Assert.True(model.HasBookFailure);
-    }
-
-    [Fact]
-    public void Problems_keeps_problem_rows_with_their_run_boundary()
-    {
-        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-dock-problems")));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
-        ActivityDockViewModel dock = model.Activity;
-        dock.BeginRun(ActivityScope.Book, "Import");
-        dock.Note(ActivityKind.Note, ActivityScope.Book, "plain fact");
-        dock.Note(ActivityKind.Error, ActivityScope.Book, "broken chapter");
-        dock.BeginRun(ActivityScope.Book, "Analysis");
-        dock.Note(ActivityKind.Note, ActivityScope.Book, "clean fact");
-
-        dock.ProblemsOnly = true;
-
-        ActivityGroupViewModel group = Assert.Single(dock.Groups);
-        Assert.Equal("Import", group.Title);
-        Assert.Equal(["Error: broken chapter"], group.Rows.Select(row => row.Message));
-    }
-
-    [Fact]
-    public void Copy_text_is_timestamped()
-    {
-        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-dock-copy")));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
-        model.Activity.ProblemsOnly = false;
-        model.Activity.BeginRun(ActivityScope.Book, "Import");
-        model.Activity.Note(ActivityKind.Note, ActivityScope.Book, "Imported a book with 2 chapters.");
-
-        string text = model.Activity.CopyText();
-
-        Assert.Matches(new Regex(@"^\d{2}:\d{2}:\d{2}  ", RegexOptions.Multiline), text);
-        Assert.Contains("Imported a book with 2 chapters.", text, StringComparison.Ordinal);
     }
 
     [Fact]

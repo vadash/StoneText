@@ -185,40 +185,12 @@ public sealed partial class PreviewWarmupTests
     }
 
     [Fact]
-    public async Task The_work_gate_holds_until_the_last_user_preview_ends()
-    {
-        PreviewWorkPriority priority = new();
-        Assert.False(priority.IsUserActive);
-        Assert.True(priority.WaitForUserAsync(CancellationToken.None).IsCompleted);
-
-        IDisposable first = priority.BeginUser();
-        IDisposable second = priority.BeginUser();
-        Assert.True(priority.IsUserActive);
-        Task wait = priority.WaitForUserAsync(CancellationToken.None);
-        Assert.False(wait.IsCompleted);
-
-        // Disposing twice releases once, and the first preview's end does not end the second's turn.
-        first.Dispose();
-        first.Dispose();
-        Assert.False(wait.IsCompleted);
-        Assert.True(priority.IsUserActive);
-
-        second.Dispose();
-        await wait;
-        Assert.False(priority.IsUserActive);
-        Assert.True(priority.WaitForUserAsync(CancellationToken.None).IsCompleted);
-
-        // A stopped pass leaves the gate at once instead of waiting for a user preview to end.
-        using IDisposable held = priority.BeginUser();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => priority.WaitForUserAsync(new CancellationToken(canceled: true)));
-    }
-
-    [Fact]
     public async Task A_user_preview_goes_ahead_and_warmup_never_synthesizes_beside_one()
     {
         string dataRoot = DataRoot("warmup-user");
         PreviewWorkPriority priority = new();
+        Assert.False(priority.IsUserActive);
+        Assert.True(priority.WaitForUserAsync(CancellationToken.None).IsCompleted);
         int sawUserActive = 0;
         ScriptedProvider edge = new(
             EmptyCatalog(),
@@ -233,12 +205,25 @@ public sealed partial class PreviewWarmupTests
         PreviewWarmup warmup = Warmup(Store(dataRoot, providers), providers, priority);
         TtsCatalogResult catalog = Catalog(Aria, Ryan);
 
-        using (priority.BeginUser())
-        {
-            Assert.True(priority.IsUserActive);
-            warmup.Start(catalog, ["edge"], Revisions("edge"), DefaultAccents, []);
-            Assert.True(warmup.IsRunning);
-        }
+        IDisposable first = priority.BeginUser();
+        IDisposable second = priority.BeginUser();
+        Assert.True(priority.IsUserActive);
+        Task wait = priority.WaitForUserAsync(CancellationToken.None);
+        Assert.False(wait.IsCompleted);
+
+        warmup.Start(catalog, ["edge"], Revisions("edge"), DefaultAccents, []);
+        Assert.True(warmup.IsRunning);
+
+        // Disposing twice releases once, and the first preview's end does not end the second's turn.
+        first.Dispose();
+        first.Dispose();
+        Assert.False(wait.IsCompleted);
+        Assert.True(priority.IsUserActive);
+
+        second.Dispose();
+        await wait;
+        Assert.False(priority.IsUserActive);
+        Assert.True(priority.WaitForUserAsync(CancellationToken.None).IsCompleted);
 
         await warmup.WaitForIdleAsync();
 
@@ -247,6 +232,10 @@ public sealed partial class PreviewWarmupTests
         Assert.Equal(2, warmup.Completed);
         Assert.True(File.Exists(EntryPath(dataRoot, edge, Aria)));
         Assert.True(File.Exists(EntryPath(dataRoot, edge, Ryan)));
+
+        using IDisposable held = priority.BeginUser();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => priority.WaitForUserAsync(new CancellationToken(canceled: true)));
     }
 
     [Fact]

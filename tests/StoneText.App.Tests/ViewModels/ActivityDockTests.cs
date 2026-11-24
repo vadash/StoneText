@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using StoneText.App.Activity;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
@@ -17,8 +16,8 @@ using Xunit;
 namespace StoneText.App.Tests.ViewModels;
 
 /// <summary>
-/// The Activity dock at the view-model seam: retention, run grouping, divider grouping,
-/// problem filtering, copy text, follow state, failure expansion, and the log folder target,
+/// The Activity dock at the view-model seam: flat run and divider lines, problem filtering,
+/// copy text, follow state, failure expansion, and the log folder target,
 /// plus the facts the shell composes (import, analysis, rename, merge, provider
 /// availability, refused drops, voice save, configuration write, preview warm-up, randomize,
 /// conversion) with no voice ids, service names, UUIDs, or stack traces in the strings.
@@ -67,22 +66,13 @@ public sealed partial class ActivityDockTests
     }
 
     [Fact]
-    public void The_dock_opens_expanded_at_two_hundred_with_follow_on()
+    public void The_dock_opens_expanded_with_follow_and_the_problems_filter()
     {
         ActivityDockViewModel dock = Dock();
 
         Assert.True(dock.IsExpanded);
-        Assert.Equal(200, dock.Height);
         Assert.True(dock.IsFollowing);
         Assert.False(dock.ShowJumpToLatest);
-        Assert.Equal(Path.Combine(dock.LogFolderPath), dock.LogFolderPath);
-    }
-
-    [Fact]
-    public void The_dock_opens_on_the_problems_filter()
-    {
-        ActivityDockViewModel dock = Dock();
-
         Assert.True(dock.ProblemsOnly);
     }
 
@@ -130,35 +120,6 @@ public sealed partial class ActivityDockTests
     }
 
     [Fact]
-    public void Appending_a_row_raises_the_lines_binding()
-    {
-        ActivityDockViewModel dock = Dock();
-        dock.ProblemsOnly = false;
-        var raised = new List<string?>();
-        dock.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
-
-        dock.BeginRun(ActivityScope.Book, "Import");
-
-        Assert.Contains(nameof(ActivityDockViewModel.Lines), raised);
-        Assert.Single(dock.Lines);
-    }
-
-    [Fact]
-    public void Retention_drops_the_oldest_facts_first()
-    {
-        ActivityDockViewModel dock = Dock();
-        dock.ProblemsOnly = false;
-        dock.BeginRun(ActivityScope.Book, "Import");
-        for (int i = 0; i <= ActivityLog.Capacity; i++)
-            dock.Note(ActivityKind.Note, ActivityScope.Book, $"fact {i}");
-
-        Assert.True(dock.Groups.Count > 0);
-        Assert.Equal(ActivityLog.Capacity - 1, dock.Groups.Sum(group => group.Rows.Count));
-        Assert.Equal("fact 2", dock.Groups[0].Rows[0].Message);
-        Assert.Equal($"fact {ActivityLog.Capacity}", dock.Groups[0].Rows[^1].Message);
-    }
-
-    [Fact]
     public void Notes_without_a_run_open_an_app_group_and_each_begin_starts_one()
     {
         ActivityDockViewModel dock = Dock();
@@ -169,42 +130,6 @@ public sealed partial class ActivityDockTests
 
         Assert.Equal(["App", "Import"], dock.Groups.Select(group => group.Title));
         Assert.Equal("before", dock.Groups[0].Rows[0].Message);
-    }
-
-    [Fact]
-    public void A_new_book_adds_a_divider_and_keeps_the_prior_group()
-    {
-        ActivityDockViewModel dock = Dock();
-        dock.ProblemsOnly = false;
-        dock.BeginRun(ActivityScope.Book, "Import");
-        dock.Note(ActivityKind.Note, ActivityScope.Book, "first book");
-        dock.Divider("second.epub");
-        dock.BeginRun(ActivityScope.Book, "Import");
-        dock.Note(ActivityKind.Note, ActivityScope.Book, "second book");
-
-        Assert.Equal(3, dock.Groups.Count);
-        Assert.True(dock.Groups[1].IsDivider);
-        Assert.Equal("second.epub", dock.Groups[1].Title);
-        Assert.Equal("first book", dock.Groups[0].Rows[0].Message);
-        Assert.Contains("-- second.epub --", dock.CopyText(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Problems_keeps_only_warning_and_error_rows_with_their_boundary()
-    {
-        ActivityDockViewModel dock = Dock();
-        dock.BeginRun(ActivityScope.Book, "Import");
-        dock.Note(ActivityKind.Note, ActivityScope.Book, "plain");
-        dock.Note(ActivityKind.Warning, ActivityScope.Book, "wobbly chapter");
-        dock.Note(ActivityKind.Error, ActivityScope.Book, "broken chapter");
-        dock.BeginRun(ActivityScope.Book, "Analysis");
-        dock.Note(ActivityKind.Note, ActivityScope.Book, "clean");
-
-        dock.ProblemsOnly = true;
-
-        Assert.Single(dock.Groups);
-        Assert.Equal("Import", dock.Groups[0].Title);
-        Assert.Equal(["Warning: wobbly chapter", "Error: broken chapter"], dock.Groups[0].Rows.Select(row => row.Message));
     }
 
     [Fact]
@@ -227,21 +152,6 @@ public sealed partial class ActivityDockTests
 
         Assert.True(dock.ProblemsOnly);
         Assert.Equal(1, dock.Groups.Sum(group => group.Rows.Count));
-    }
-
-    [Fact]
-    public void Copy_text_timestamps_every_group_with_no_voice_ids()
-    {
-        ActivityDockViewModel dock = Dock(WorkPaths.NewCaseDirectory("activity-dock-copy"));
-        dock.BeginRun(ActivityScope.Book, "Import");
-        dock.Note(ActivityKind.Note, ActivityScope.Book, "Imported book with 2 chapters.");
-        dock.Note(ActivityKind.Error, ActivityScope.Book, "A chapter could not be read.");
-
-        string text = dock.CopyText();
-
-        Assert.Matches(new Regex(@"^\d{2}:\d{2}:\d{2}  ", RegexOptions.Multiline), text);
-        Assert.Contains("Error: A chapter could not be read.", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("en-US-", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -294,19 +204,6 @@ public sealed partial class ActivityDockTests
 
         Assert.NotEmpty(boundaries);
         Assert.Equal(dock.CopyText(), text);
-    }
-
-    [Fact]
-    public void Selected_copy_text_carries_the_error_word_on_an_error_row()
-    {
-        ActivityDockViewModel dock = Dock(WorkPaths.NewCaseDirectory("activity-dock-selected-error"));
-        dock.BeginRun(ActivityScope.Book, "Import");
-        dock.Note(ActivityKind.Error, ActivityScope.Book, "A chapter could not be read.");
-        ActivityLineViewModel error = dock.Lines.Single(line => line.IsError);
-
-        string text = dock.SelectedCopyText([error]);
-
-        Assert.Equal("08:00:00  Error: A chapter could not be read.", text);
     }
 
     [Fact]

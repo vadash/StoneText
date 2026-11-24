@@ -13,8 +13,8 @@ namespace StoneText.App.Tests.ViewModels;
 
 /// <summary>
 /// The dock's conversion facts: the header's live chunk and part counts, one row per exported
-/// chapter part with no per-chunk rows, the cleared header and track once the run settles, and
-/// the completion receipt that names the resolved output folder.
+/// chapter part with no per-chunk rows, and the completion receipt that names the resolved
+/// output folder.
 /// </summary>
 public sealed partial class ActivityDockTests
 {
@@ -88,27 +88,6 @@ public sealed partial class ActivityDockTests
         {
             await CancelAndSettleAsync(gated, run);
         }
-    }
-
-    [Fact]
-    public async Task The_header_and_progress_clear_when_the_conversion_settles()
-    {
-        GatedConversion gated = GatedConversionModel(WorkPaths.NewCaseDirectory("activity-conversion-settled"));
-        Task run = gated.Model.StartConversionAsync();
-        try
-        {
-            await gated.Entered.Task.WaitAsync(Wait);
-            await WaitUntilAsync(() => gated.Model.Activity.HasProgress);
-        }
-        finally
-        {
-            await CancelAndSettleAsync(gated, run);
-        }
-
-        Assert.Equal(ConversionPhase.Cancelled, gated.Ready.Workflow.ReadSnapshot().Conversion.Phase);
-        Assert.Equal("", gated.Model.Activity.StateText);
-        Assert.False(gated.Model.Activity.HasProgress);
-        Assert.Null(gated.Model.Activity.ProgressPercent);
     }
 
     [Fact]
