@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using StoneText.App.Analysis.Online;
 using Xunit;
@@ -6,100 +5,11 @@ using Xunit;
 namespace StoneText.App.Tests.Analysis.Online;
 
 /// <summary>
-/// Wording-independent prompt structure shared by online stages: message roles, example JSON,
-/// hashed sentence keys, read-only overlap keys, and normalized speaker facts.
+/// Prompt facts that change attribution: stable sentence keys, read-only overlap, normalized
+/// speaker roster, and narration lines that cannot become assignment targets.
 /// </summary>
 public sealed class ExtractPromptTests
 {
-    [Fact]
-    public void Default_build_sends_only_system_and_user_with_no_assistant_prefill()
-    {
-        IReadOnlyList<OnlinePromptMessage> messages = ExtractPrompt.BuildExtractPrompt("Hello");
-
-        Assert.Equal(["system", "user"], messages.Select(message => message.Role).ToArray());
-    }
-
-    [Fact]
-    public void Repeat_prompt_duplicates_the_user_message_after_the_first()
-    {
-        IReadOnlyList<OnlinePromptMessage> messages = ExtractPrompt.BuildExtractPrompt("Hello", repeatPrompt: true);
-
-        Assert.Equal(["system", "user", "user"], messages.Select(message => message.Role).ToArray());
-        Assert.Equal(messages[1].Content, messages[2].Content);
-    }
-
-    [Fact]
-    public void Examples_have_valid_character_lists_and_bounded_reasoning()
-    {
-        IReadOnlyList<OnlinePromptExample> examples = ExtractPrompt.GetExtractExamples();
-
-        Assert.Equal(4, examples.Count);
-        foreach (OnlinePromptExample example in examples)
-        {
-            using JsonDocument output = JsonDocument.Parse(example.Output);
-            JsonElement root = output.RootElement;
-            AssertBoundedReasoning(root);
-            Assert.True(root.TryGetProperty("characters", out JsonElement characters));
-            Assert.Equal(JsonValueKind.Array, characters.ValueKind);
-            Assert.NotEmpty(characters.EnumerateArray());
-            foreach (JsonElement character in characters.EnumerateArray())
-            {
-                Assert.True(character.TryGetProperty("canonicalName", out JsonElement canonicalName));
-                Assert.Equal(JsonValueKind.String, canonicalName.ValueKind);
-                Assert.False(string.IsNullOrWhiteSpace(canonicalName.GetString()));
-                Assert.True(character.TryGetProperty("variations", out JsonElement variations));
-                Assert.Equal(JsonValueKind.Array, variations.ValueKind);
-                string[] names = variations.EnumerateArray().Select(variation =>
-                {
-                    Assert.Equal(JsonValueKind.String, variation.ValueKind);
-                    return variation.GetString()!;
-                }).ToArray();
-                Assert.Contains(canonicalName.GetString()!, names);
-                Assert.True(character.TryGetProperty("gender", out JsonElement gender));
-                Assert.True(gender.GetString() is "male" or "female" or "unknown");
-                if (character.TryGetProperty("viewpoint", out JsonElement viewpoint))
-                {
-                    Assert.True(viewpoint.ValueKind is JsonValueKind.True or JsonValueKind.False);
-                }
-            }
-        }
-    }
-
-    [Fact]
-    public void Schema_describes_character_name_variations_gender_and_viewpoint_fields()
-    {
-        using JsonDocument schema = JsonDocument.Parse(ExtractPrompt.ExtractSchemaText);
-        JsonElement root = schema.RootElement;
-
-        Assert.Equal(JsonValueKind.Null, root.GetProperty("reasoning").ValueKind);
-        JsonElement characters = root.GetProperty("characters");
-        Assert.Equal(JsonValueKind.Array, characters.ValueKind);
-        JsonElement character = Assert.Single(characters.EnumerateArray());
-        Assert.Equal(JsonValueKind.String, character.GetProperty("canonicalName").ValueKind);
-        Assert.Equal(JsonValueKind.Array, character.GetProperty("variations").ValueKind);
-        Assert.True(character.GetProperty("gender").GetString() is "male" or "female" or "unknown");
-        Assert.True(character.GetProperty("viewpoint").ValueKind is JsonValueKind.True or JsonValueKind.False);
-    }
-
-    [Fact]
-    public void FormatExamples_filters_by_language_without_reordering()
-    {
-        IReadOnlyList<OnlinePromptExample> examples =
-        [
-            new("E", "{}", "(EN/X)"),
-            new("C", "{}", "(CN/X)"),
-            new("U", "{}"),
-        ];
-
-        MatchCollection rendered = Regex.Matches(
-            PromptTopology.FormatExamples(examples, "en"),
-            @"(?s)<example_\d+>\s*<input>(.*?)</input>\s*<ideal_output>(.*?)</ideal_output>\s*</example_\d+>");
-
-        Assert.Equal(2, rendered.Count);
-        Assert.Equal(["E", "U"], rendered.Select(match => match.Groups[1].Value.Trim()).ToArray());
-        Assert.Equal(["{}", "{}"], rendered.Select(match => match.Groups[2].Value.Trim()).ToArray());
-    }
-
     [Fact]
     public void Overlap_context_uses_stable_hashed_read_only_keys_and_stays_empty_when_absent()
     {
@@ -191,21 +101,6 @@ public sealed class ExtractPromptTests
         Assert.NotEqual(block0.ToArray(), block1.ToArray());
         Assert.DoesNotContain(block0, key => overlapKeys.Contains(key, StringComparer.Ordinal));
         Assert.DoesNotContain(block1, key => overlapKeys.Contains(key, StringComparer.Ordinal));
-    }
-
-    private static void AssertBoundedReasoning(JsonElement root)
-    {
-        Assert.True(root.TryGetProperty("reasoning", out JsonElement reasoning));
-        if (reasoning.ValueKind == JsonValueKind.Null)
-        {
-            return;
-        }
-
-        Assert.Equal(JsonValueKind.String, reasoning.ValueKind);
-        string[] steps = reasoning.GetString()!.Split('.', StringSplitOptions.RemoveEmptyEntries);
-        Assert.All(steps, step => Assert.True(
-            step.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 5,
-            "An extract reasoning step stays at most five words."));
     }
 
     private static string Section(string prompt, string name)

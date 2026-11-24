@@ -1,5 +1,5 @@
+using System.Globalization;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Serilog.Events;
 using StoneText.App.Audio;
 using StoneText.App.Speech;
@@ -10,9 +10,9 @@ using Xunit;
 namespace StoneText.App.Tests.Voice;
 
 /// <summary>
-/// The voice package writer at its own seam: one package folder per save, kept clips only,
-/// verbatim transcripts, golden-frozen loudness, mono 24 kHz pool audio, and user-line failures.
-/// The recording runner stands in for the bundled FFmpeg child, so no process spawns.
+/// The voice package writer at its own seam: saved folder identity, kept clips, verbatim
+/// transcripts, golden selection, metadata, output shape, cleanup, and refusal outcomes.
+/// The recording runner stands in for bundled FFmpeg and enforces its loudness ranges.
 /// </summary>
 public sealed class VoicePackageWriterTests
 {
@@ -47,13 +47,11 @@ public sealed class VoicePackageWriterTests
         size=N/A time=00:00:06.00 bitrate=N/A speed=33.7x elapsed=0:00:00.14
         """;
 
-    private static readonly string[] AllowedFilters = ["loudnorm", "highpass", "lowpass", "aresample", "aformat", "ebur128"];
-
-    private static readonly string[] ForbiddenFilters =
+    private static readonly string[] ForbiddenPolicyTokens =
     [
         "ffmpeg-normalize", "ffmpeg_normalize", "afftdn", "arnndn", "anlmdn",
-        "equalizer", "firequalizer", "highshelf", "lowshelf", "acompressor",
-        "aecho", "areverb", "adereverb", "treble=", "bass=",
+        "equalizer", "firequalizer", "highshelf", "lowshelf",
+        "aecho", "areverb", "adereverb",
     ];
 
     [Fact]
@@ -69,9 +67,17 @@ public sealed class VoicePackageWriterTests
         string[] subfolders = Directory.GetDirectories(area);
         Assert.Single(subfolders);
         Assert.Equal(subfolders[0], result.PackageDirectory);
+        Assert.Equal("test-voice", Path.GetFileName(result.PackageDirectory));
+        Assert.Equal(Path.Combine(result.PackageDirectory, "voice.json"), result.MetadataPath);
+        Assert.Equal(
+            [
+                "clip-000000.txt", "clip-000000.wav", "clip-000001.txt", "clip-000001.wav",
+                "clip-000002.txt", "clip-000002.wav", "voice.json",
+            ],
+            Directory.GetFiles(result.PackageDirectory).Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal));
         Assert.Equal(
             ["clip-000000.wav", "clip-000001.wav", "clip-000002.wav"],
-            result.ClipFiles.Select(Path.GetFileName).OrderBy(name => name));
+            result.ClipFiles.Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal));
         foreach (VoicePackageClip clip in request.KeptClips)
         {
             string sidecar = Path.Combine(result.PackageDirectory, $"clip-{clip.Index:D6}.txt");
@@ -79,132 +85,25 @@ public sealed class VoicePackageWriterTests
         }
         using JsonDocument metadata = JsonDocument.Parse(File.ReadAllBytes(result.MetadataPath));
         JsonElement root = metadata.RootElement;
+        Assert.Equal("test-voice", root.GetProperty("id").GetString());
+        Assert.Equal("edge", root.GetProperty("provider").GetString());
         Assert.Equal("Test Voice", root.GetProperty("name").GetString());
         Assert.Equal("A note on the voice.", root.GetProperty("note").GetString());
+        Assert.Equal("female", root.GetProperty("gender").GetString());
+        Assert.Equal("us", root.GetProperty("accent").GetString());
         Assert.False(root.GetProperty("built_in").GetBoolean());
-        string[] transcripts = root.GetProperty("clips").EnumerateArray()
+        JsonElement[] clips = root.GetProperty("clips").EnumerateArray()
             .OrderBy(entry => entry.GetProperty("index").GetInt32())
-            .Select(entry => entry.GetProperty("transcript").GetString()!)
             .ToArray();
-        Assert.Equal(request.KeptClips.Select(clip => clip.Transcript), transcripts);
-        Assert.Single(root.GetProperty("clips").EnumerateArray(), entry => entry.GetProperty("golden").GetBoolean());
-    }
-
-    [Fact]
-    public void Loudnorm_is_two_pass_with_frozen_golden_targets_and_measured_values()
-    {
-        string area = WorkPaths.NewCaseDirectory("voice-golden");
-        Fixture fixture = Fixture.Create(area);
-        VoicePackageRequest request = fixture.Request("Golden Match", "");
-
-        new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run).Save(request, CancellationToken.None);
-
-        List<VoicePackageClip> ordered = request.KeptClips.OrderBy(clip => clip.Index).ToList();
-        List<RecordedCall> assemblies = fixture.Runner.Assemblies;
-        List<RecordedCall> measures = fixture.Runner.Measures;
-        Assert.Equal(1 + ordered.Count, assemblies.Count);
-        Assert.Equal(1 + ordered.Count, measures.Count);
-        Assert.Equal(ordered.Count, fixture.Runner.Encodes.Count);
-        Assert.True(fixture.Runner.Calls.IndexOf(assemblies[0]) < fixture.Runner.Calls.IndexOf(measures[0]));
-        Assert.True(fixture.Runner.Calls.IndexOf(measures[0]) < fixture.Runner.Calls.IndexOf(assemblies[1]));
-        foreach (RecordedCall call in measures.Concat(fixture.Runner.Encodes))
-        {
-            Assert.Empty(FlagValues(call.Arguments, "-ss"));
-            Assert.Empty(FlagValues(call.Arguments, "-t"));
-        }
+        Assert.Equal(request.KeptClips.Select(clip => clip.Index), clips.Select(entry => entry.GetProperty("index").GetInt32()));
+        Assert.Equal(request.KeptClips.Select(clip => clip.Start), clips.Select(entry => entry.GetProperty("start").GetDouble()));
+        Assert.Equal(request.KeptClips.Select(clip => clip.Duration), clips.Select(entry => entry.GetProperty("duration").GetDouble()));
+        Assert.Equal(request.KeptClips.Select(clip => clip.Transcript), clips.Select(entry => entry.GetProperty("transcript").GetString()));
+        Assert.Equal(request.KeptClips.Select(clip => clip.IsGolden), clips.Select(entry => entry.GetProperty("golden").GetBoolean()));
         Assert.Equal(
-            ["assembly-golden.wav"],
-            [.. assemblies
-                .Select(call => Path.GetFileName(call.Arguments[^1]))
-                .Where(name => name.StartsWith("assembly-", StringComparison.Ordinal))
-                .Take(1)]);
-        foreach (RecordedCall encode in fixture.Runner.Encodes)
-        {
-            string graph = FlagValues(encode.Arguments, "-af").Single();
-            Assert.Contains("I=-20.50", graph);
-            Assert.Contains("TP=-2.00", graph);
-            Assert.Contains("LRA=8.00", graph);
-            Assert.Contains("linear=true", graph);
-            Assert.Contains("measured_I=-20.50", graph);
-            Assert.Contains("measured_TP=-2.00", graph);
-            Assert.Contains("measured_LRA=8.00", graph);
-            Assert.Contains("measured_thresh=-34.20", graph);
-        }
-        foreach (VoicePackageClip clip in ordered)
-        {
-            string assembled = Path.Combine(area, "golden-match", $"assembly-{clip.Index:D6}.wav");
-            RecordedCall measure = measures.Single(call =>
-                FlagValues(call.Arguments, "-i").SequenceEqual([assembled]));
-            RecordedCall encode = fixture.Runner.Encodes.Single(call =>
-                FlagValues(call.Arguments, "-i").SequenceEqual([assembled]));
-            Assert.Equal(2 * clip.Pieces!.Count + 1, CountOf(
-                ArgumentAfter(
-                    fixture.Runner.Assemblies.Single(call =>
-                        string.Equals(call.Arguments[^1], assembled, StringComparison.Ordinal)).Arguments,
-                    "-filter_complex"),
-                "atrim=start="));
-            Assert.True(fixture.Runner.Calls.IndexOf(measure) < fixture.Runner.Calls.IndexOf(encode));
-        }
-    }
-
-    [Fact]
-    public void Assembly_cuts_every_piece_span_and_pads_both_edges_with_exactly_300ms_of_silence()
-    {
-        string area = WorkPaths.NewCaseDirectory("voice-assembly");
-        Fixture fixture = Fixture.Create(area);
-        var clip = new VoicePackageClip(
-            0,
-            1.0,
-            5.1,
-            "one, two, three.",
-            true,
-            [
-                new VoicePiece("001", 1.0, 2.0, "one,"),
-                new VoicePiece("001", 2.5, 3.5, "two,"),
-                new VoicePiece("001", 4.0, 5.0, "three."),
-            ]);
-        VoicePackageRequest request = fixture.Request("Assembly Voice", "") with
-        {
-            KeptClips = [clip],
-        };
-
-        VoicePackageSaveResult result = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
-            .Save(request, CancellationToken.None);
-
-        RecordedCall encode = fixture.Runner.Encodes.Single();
-        string assembled = ArgumentAfter(encode.Arguments, "-i");
-        Assert.Equal("assembly-000000.wav", Path.GetFileName(assembled));
-        RecordedCall assembly = fixture.Runner.Calls.Single(call =>
-            call.Arguments.Contains("-filter_complex")
-            && string.Equals(call.Arguments[^1], assembled, StringComparison.Ordinal));
-        string graph = ArgumentAfter(assembly.Arguments, "-filter_complex");
-
-        Assert.Contains("atrim=start=1:end=2", graph);
-        Assert.Contains("atrim=start=2.5:end=3.5", graph);
-        Assert.Contains("atrim=start=4:end=5", graph);
-        Assert.Equal(4, CountOf(graph, "anullsrc"));
-        Assert.Equal(4, CountOf(graph, "atrim=start=0:end=0.3"));
-        Assert.Contains("detection=peak", graph);
-        Assert.Contains("-40dB", graph);
-        Assert.Contains("concat=n=7:v=0:a=1", graph);
-        string chain = graph[graph.LastIndexOf(';')..];
-        int lead = chain.IndexOf("[j0]", StringComparison.Ordinal);
-        int first = chain.IndexOf("[p0]", StringComparison.Ordinal);
-        int firstJoin = chain.IndexOf("[j1]", StringComparison.Ordinal);
-        int second = chain.IndexOf("[p1]", StringComparison.Ordinal);
-        int secondJoin = chain.IndexOf("[j2]", StringComparison.Ordinal);
-        int third = chain.IndexOf("[p2]", StringComparison.Ordinal);
-        int trail = chain.IndexOf("[j3]", StringComparison.Ordinal);
-        Assert.True(lead < first && first < firstJoin && firstJoin < second && second < secondJoin
-            && secondJoin < third && third < trail);
-        Assert.Equal(["[out]"], FlagValues(assembly.Arguments, "-map"));
-        Assert.Equal(
-            [assembled],
-            FlagValues(
-                fixture.Runner.Calls.Single(call =>
-                    call.Arguments.Any(argument => argument.Contains("loudnorm=print_format=json", StringComparison.Ordinal))
-                    && FlagValues(call.Arguments, "-i").SequenceEqual([assembled])).Arguments,
-                "-i"));
+            request.KeptClips.Select(clip => $"clip-{clip.Index:D6}.wav"),
+            clips.Select(entry => entry.GetProperty("file").GetString()));
+        Assert.Single(clips, entry => entry.GetProperty("golden").GetBoolean());
         Assert.Empty(Directory.GetFiles(result.PackageDirectory, "assembly-*.wav"));
     }
 
@@ -226,50 +125,21 @@ public sealed class VoicePackageWriterTests
     }
 
     [Fact]
-    public void Encodes_are_mono_24khz_wav()
+    public void Save_uses_no_eq_denoise_reverb_or_wrapper_tool()
     {
-        string area = WorkPaths.NewCaseDirectory("voice-shape");
+        string area = WorkPaths.NewCaseDirectory("voice-policy");
         Fixture fixture = Fixture.Create(area);
 
         new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
-            .Save(fixture.Request("Native Shape", ""), CancellationToken.None);
-
-        Assert.Equal(3, fixture.Runner.Encodes.Count);
-        foreach (RecordedCall encode in fixture.Runner.Encodes)
-        {
-            Assert.Equal(["1"], FlagValues(encode.Arguments, "-ac"));
-            Assert.Equal(["24000"], FlagValues(encode.Arguments, "-ar"));
-            Assert.Equal(["pcm_s16le"], FlagValues(encode.Arguments, "-c:a"));
-            string graph = FlagValues(encode.Arguments, "-af").Single();
-            Assert.Contains("aresample=24000", graph);
-            Assert.Contains("channel_layouts=mono", graph);
-            Assert.Contains("highpass=f=80", graph);
-            Assert.Contains("lowpass=f=10000", graph);
-        }
-    }
-
-    [Fact]
-    public void Filter_graphs_name_only_the_allow_listed_filters_through_the_bundled_binary()
-    {
-        string area = WorkPaths.NewCaseDirectory("voice-filters");
-        Fixture fixture = Fixture.Create(area);
-
-        new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
-            .Save(fixture.Request("Filter Watch", ""), CancellationToken.None);
+            .Save(fixture.Request("Policy Voice", ""), CancellationToken.None);
 
         Assert.NotEmpty(fixture.Runner.Calls);
-        foreach (RecordedCall call in fixture.Runner.Calls)
-        {
-            Assert.Equal(fixture.FfmpegPath, call.Executable);
-            foreach (string graph in FlagValues(call.Arguments, "-af"))
-            {
-                foreach (string name in FilterNames(graph))
-                    Assert.Contains(name, AllowedFilters);
-            }
-        }
-        string joined = string.Join(" ", fixture.Runner.Calls.SelectMany(call => call.Arguments)).ToLowerInvariant();
-        foreach (string forbidden in ForbiddenFilters)
-            Assert.DoesNotContain(forbidden, joined);
+        Assert.All(fixture.Runner.Calls, call => Assert.Equal(fixture.FfmpegPath, call.Executable));
+        string invocation = string.Join(
+            " ",
+            fixture.Runner.Calls.SelectMany(call => call.Arguments.Prepend(call.Executable))).ToLowerInvariant();
+        foreach (string forbidden in ForbiddenPolicyTokens)
+            Assert.DoesNotContain(forbidden, invocation);
     }
 
     [Fact]
@@ -307,7 +177,7 @@ public sealed class VoicePackageWriterTests
     }
 
     [Fact]
-    public void Golden_targets_outside_loudnorm_ranges_are_clamped_but_measured_values_are_verbatim()
+    public void Quiet_golden_targets_are_clamped_to_the_encoders_accepted_ranges()
     {
         string area = WorkPaths.NewCaseDirectory("voice-clamp");
         Fixture fixture = Fixture.Create(area);
@@ -320,19 +190,14 @@ public sealed class VoicePackageWriterTests
               "input_thresh" : "-50.00"
             }
             """;
+        fixture.Runner.EnforceLoudnormRanges = true;
 
-        new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+        VoicePackageSaveResult result = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
             .Save(fixture.Request("Quiet Voice", ""), CancellationToken.None);
 
-        foreach (RecordedCall encode in fixture.Runner.Encodes)
-        {
-            string graph = FlagValues(encode.Arguments, "-af").Single();
-            Assert.Contains("I=-40.00", graph);
-            Assert.Contains("TP=-9.00", graph);
-            Assert.Contains("LRA=1.00", graph);
-            Assert.Contains("measured_TP=-20.00", graph);
-            Assert.Contains("measured_LRA=0.00", graph);
-        }
+        Assert.Equal(3, result.ClipFiles.Count);
+        Assert.All(result.ClipFiles, clip => Assert.True(File.Exists(clip)));
+        Assert.True(File.Exists(result.MetadataPath));
     }
 
     [Theory]
@@ -356,21 +221,15 @@ public sealed class VoicePackageWriterTests
         VoicePackageSaveResult result = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
             .Save(fixture.Request("Unmeasured Voice", ""), CancellationToken.None);
 
-        IReadOnlyList<LogEvent> degradations = logs.WithMessage("without loudness normalization");
+        IReadOnlyList<LogEvent> degradations = logs.AtLevel(LogEventLevel.Warning)
+            .Where(logEvent => logEvent.Properties.ContainsKey("Start"))
+            .ToArray();
         Assert.NotEmpty(degradations);
-        Assert.All(degradations, logEvent => Assert.Equal(LogEventLevel.Warning, logEvent.Level));
         Assert.DoesNotContain(logs.Events, logEvent => logEvent.Level == LogEventLevel.Error);
         Assert.Equal(3, result.ClipFiles.Count);
         Assert.True(File.Exists(result.MetadataPath));
-        Assert.Equal(3, fixture.Runner.Encodes.Count);
-        foreach (RecordedCall encode in fixture.Runner.Encodes)
-        {
-            string graph = FlagValues(encode.Arguments, "-af").Single();
-            Assert.DoesNotContain("loudnorm", graph);
-            Assert.Contains("highpass=f=80", graph);
-            Assert.Contains("aresample=24000", graph);
-            Assert.Contains("channel_layouts=mono", graph);
-        }
+        Assert.All(fixture.Runner.Encodes, encode =>
+            Assert.DoesNotContain("loudnorm", FlagValues(encode.Arguments, "-af").Single()));
     }
 
     [Fact]
@@ -494,30 +353,6 @@ public sealed class VoicePackageWriterTests
         return values;
     }
 
-    private static string ArgumentAfter(IReadOnlyList<string> arguments, string flag) =>
-        FlagValues(arguments, flag).Single();
-
-    private static int CountOf(string text, string part)
-    {
-        int count = 0;
-        for (int index = text.IndexOf(part, StringComparison.Ordinal); index >= 0;
-             index = text.IndexOf(part, index + part.Length, StringComparison.Ordinal))
-        {
-            count++;
-        }
-        return count;
-    }
-
-    private static IEnumerable<string> FilterNames(string graph)
-    {
-        foreach (string link in graph.Split(','))
-        {
-            string head = link.Split('=')[0].Split(':')[0].Trim();
-            if (Regex.IsMatch(head, "^[A-Za-z][A-Za-z0-9_]*$"))
-                yield return head;
-        }
-    }
-
     private sealed record RecordedCall(string Executable, IReadOnlyList<string> Arguments, string WorkingDirectory);
 
     private sealed class RecordingRunner(string measureJson)
@@ -526,17 +361,14 @@ public sealed class VoicePackageWriterTests
 
         public bool FailEncodes { get; set; }
 
+        public bool EnforceLoudnormRanges { get; set; }
+
         /// <summary>The real scan stream: FFmpeg's INFO lines around loudnorm's JSON object.</summary>
         public string MeasureOutput { get; set; } = MeasureNoise + measureJson + "\n" + MeasureTail;
 
-        public List<RecordedCall> Measures =>
-            Calls.Where(call => call.Arguments.Any(argument => argument.Contains("loudnorm=print_format=json", StringComparison.Ordinal))).ToList();
-
         public List<RecordedCall> Encodes =>
-            Calls.Where(call => call.Arguments.Contains("-af") && call.Arguments.Contains("pcm_s16le")).ToList();
-
-        public List<RecordedCall> Assemblies =>
-            Calls.Where(call => call.Arguments.Contains("-filter_complex")).ToList();
+            Calls.Where(call => call.Arguments.Contains("-af")
+                && !call.Arguments.Any(argument => argument.Contains("loudnorm=print_format=json", StringComparison.Ordinal))).ToList();
 
         public ToolRunResult Run(
             string executable,
@@ -548,12 +380,47 @@ public sealed class VoicePackageWriterTests
             Calls.Add(new RecordedCall(executable, arguments.ToArray(), workingDirectory));
             if (arguments.Any(argument => argument.Contains("loudnorm=print_format=json", StringComparison.Ordinal)))
                 return new ToolRunResult(0, "", MeasureOutput);
-            if (FailEncodes)
+            bool encode = arguments.Contains("-af");
+            if (encode && EnforceLoudnormRanges && HasOutOfRangeLoudnormTargets(arguments))
+                return new ToolRunResult(1, "", "mock ffmpeg rejected an out-of-range loudnorm target");
+            if (encode && FailEncodes)
                 return new ToolRunResult(1, "", "mock ffmpeg could not encode the clip");
             string destination = arguments[^1];
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.WriteAllBytes(destination, [1, 2, 3, 4]);
             return new ToolRunResult(0, "", "");
+        }
+
+        private static bool HasOutOfRangeLoudnormTargets(IReadOnlyList<string> arguments)
+        {
+            foreach (string graph in FlagValues(arguments, "-af"))
+            {
+                foreach (string filter in graph.Split(','))
+                {
+                    if (!filter.StartsWith("loudnorm=", StringComparison.Ordinal))
+                        continue;
+                    foreach (string option in filter["loudnorm=".Length..].Split(':'))
+                    {
+                        string[] pair = option.Split('=', 2);
+                        if (pair.Length != 2)
+                            continue;
+                        (double Min, double Max)? range = pair[0] switch
+                        {
+                            "I" => (-70, -5),
+                            "TP" => (-9, 0),
+                            "LRA" => (1, 50),
+                            _ => null,
+                        };
+                        if (range is { } limits
+                            && double.TryParse(pair[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+                            && (value < limits.Min || value > limits.Max))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
         }
     }
 

@@ -36,8 +36,10 @@ public sealed class AssignStageTests
             result.OrderBy(entry => entry.Key).Select(entry => (entry.Key, entry.Value)).ToArray());
     }
 
-    [Fact]
-    public async Task Draft_failure_resolves_no_codes()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Missing_or_malformed_transport_resolves_no_codes(bool nullTransport)
     {
         IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
             Characters,
@@ -45,22 +47,9 @@ public sealed class AssignStageTests
             ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
             0,
             null,
-            (messages) => Task.FromResult<string?>(null),
-            1);
-
-        Assert.Empty(result);
-    }
-
-    [Fact]
-    public async Task Draft_parse_failure_resolves_no_codes()
-    {
-        IReadOnlyDictionary<int, string> result = await AssignStage.AssignBlockAsync(
-            Characters,
-            NameToCode,
-            ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
-            0,
-            null,
-            (messages) => Task.FromResult<string?>("{\"reasoning\":\"no assignments here\"}"),
+            nullTransport
+                ? null
+                : _ => Task.FromResult<string?>("{\"reasoning\":\"no assignments here\"}"),
             1);
 
         Assert.Empty(result);

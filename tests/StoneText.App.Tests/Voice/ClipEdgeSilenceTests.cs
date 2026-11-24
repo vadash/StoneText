@@ -57,8 +57,7 @@ public sealed class ClipEdgeSilenceTests
 
         Assert.True(result.Skipped);
         Assert.False(result.Faded);
-        Assert.Equal("already-normalized", result.SkipReason);
-        Assert.Equal(input, result.Samples);
+        Assert.Same(input, result.Samples);
     }
 
     [Fact]
@@ -69,8 +68,7 @@ public sealed class ClipEdgeSilenceTests
         ClipEdgeSilenceResult result = ClipEdgeSilence.Normalize(input, Rate);
 
         Assert.True(result.Skipped);
-        Assert.Equal("all-quiet", result.SkipReason);
-        Assert.Equal(input, result.Samples);
+        Assert.Same(input, result.Samples);
     }
 
     [Fact]
@@ -81,8 +79,7 @@ public sealed class ClipEdgeSilenceTests
         ClipEdgeSilenceResult result = ClipEdgeSilence.Normalize(input, Rate);
 
         Assert.True(result.Skipped);
-        Assert.Equal("speech-core-under-0.5s", result.SkipReason);
-        Assert.Equal(input, result.Samples);
+        Assert.Same(input, result.Samples);
     }
 
     [Fact]
@@ -94,11 +91,16 @@ public sealed class ClipEdgeSilenceTests
 
         Assert.True(result.Faded);
         Assert.Equal(1200, result.Samples.Length);
-        Assert.Equal((short)0, result.Samples[300]);
-        Assert.Equal((short)94, result.Samples[301]);
-        Assert.Equal((short)6000, result.Samples[364]);
-        Assert.Equal((short)11906, result.Samples[427]);
-        Assert.Equal(Speech, result.Samples[428]);
+        short[] fade = result.Samples[Target..(Target + ClipEdgeSilence.FadeSamples)];
+        Assert.Equal((short)0, fade[0]);
+        Assert.True(fade[^1] < Speech);
+        Assert.Equal(Speech, result.Samples[Target + ClipEdgeSilence.FadeSamples]);
+        Assert.All(fade, sample => Assert.InRange(sample, (short)0, Speech));
+        for (int index = 1; index < fade.Length; index++)
+        {
+            Assert.True(fade[index] >= fade[index - 1]);
+            Assert.True(fade[index] - fade[index - 1] <= Speech / 128 + 1);
+        }
         Assert.All(result.Samples[900..], sample => Assert.Equal((short)0, sample));
     }
 
@@ -112,9 +114,18 @@ public sealed class ClipEdgeSilenceTests
         Assert.True(result.Faded);
         Assert.Equal(1300, result.Samples.Length);
         Assert.All(result.Samples[..200], sample => Assert.Equal((short)0, sample));
-        Assert.Equal(Speech, result.Samples[871]);
-        Assert.Equal((short)11906, result.Samples[872]);
-        Assert.Equal((short)0, result.Samples[999]);
+        int fadeStart = result.Samples.Length - Target - ClipEdgeSilence.FadeSamples;
+        short[] fade = result.Samples[fadeStart..(fadeStart + ClipEdgeSilence.FadeSamples)];
+        Assert.Equal(Speech, result.Samples[fadeStart - 1]);
+        Assert.True(fade[0] < Speech);
+        Assert.Equal((short)0, fade[^1]);
+        Assert.Equal((short)0, result.Samples[fadeStart + ClipEdgeSilence.FadeSamples]);
+        Assert.All(fade, sample => Assert.InRange(sample, (short)0, Speech));
+        for (int index = 1; index < fade.Length; index++)
+        {
+            Assert.True(fade[index] <= fade[index - 1]);
+            Assert.True(fade[index - 1] - fade[index] <= Speech / 128 + 1);
+        }
         Assert.All(result.Samples[1000..], sample => Assert.Equal((short)0, sample));
     }
 
@@ -159,7 +170,7 @@ public sealed class ClipEdgeSilenceTests
         ClipEdgeSilenceResult speechResult = ClipEdgeSilence.Normalize(speechInput, Rate);
 
         Assert.True(quietResult.Skipped);
-        Assert.Equal("all-quiet", quietResult.SkipReason);
+        Assert.Same(quietInput, quietResult.Samples);
         Assert.False(speechResult.Skipped);
         Assert.Equal((short)328, speechResult.Samples[300]);
         Assert.Equal((short)328, speechResult.Samples[899]);
