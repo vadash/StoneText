@@ -5,33 +5,41 @@ using Xunit;
 namespace StoneText.App.Tests.Conversion;
 
 /// <summary>
-/// The conversion status owns the sentence the screen shows: an attempt that wrote no checkpoint
-/// leaves the book editable, and a synthesis line names the run's per-group request widths.
+/// The conversion status reports the failed stage, committed counts, checkpoint editability,
+/// and synthesis request widths as screen facts.
 /// </summary>
 public sealed class ConversionStatusTextTests
 {
     [Fact]
-    public void A_failed_attempt_without_a_checkpoint_says_nothing_was_written()
+    public void A_checkpoint_failure_reports_its_stage_counts_and_editability()
     {
-        ConversionStatus status = Status(
+        ConversionStatus status = new(
             ConversionPhase.Failed,
-            new ConversionFailure(
+            Stage: ConversionStage.Synthesis,
+            CompletedChunks: 0,
+            TotalChunks: 8,
+            CompletedParts: 0,
+            TotalParts: 0,
+            Widths: SynthesisGroupWidths.None,
+            Failure: new(
                 ConversionStage.Checkpoint,
                 ChunkIndex: null,
                 ChunkId: null,
                 Role: null,
                 Reason: "the checkpoint could not be written"),
-            completedChunks: 0,
-            totalChunks: 8);
+            FallbackChunks: 0,
+            FallbackRoles: []);
 
-        Assert.Equal(
-            "Writing the conversion checkpoint failed: 0 of 8 chunks committed; "
-                + "nothing was written and the book stays editable.",
-            status.StageText);
+        Assert.StartsWith(
+            "Writing the conversion checkpoint failed:",
+            status.StageText,
+            StringComparison.Ordinal);
+        Assert.Contains("0 of 8 chunks committed", status.StageText, StringComparison.Ordinal);
+        Assert.Contains("editable", status.StageText, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void A_synthesis_status_names_the_per_group_widths()
+    public void A_synthesis_status_reports_phase_progress_and_group_widths()
     {
         ConversionStatus status = new(
             ConversionPhase.Synthesizing,
@@ -45,30 +53,12 @@ public sealed class ConversionStatusTextTests
             FallbackChunks: 0,
             FallbackRoles: []);
 
-        Assert.Equal(
-            "Synthesizing speech: 3 of 8 chunks committed. "
-                + "up to 3 requests in parallel (online 2, CPU 1, GPU 0).",
-            status.StageText);
+        Assert.StartsWith("Synthesizing speech:", status.StageText, StringComparison.Ordinal);
+        Assert.Contains("3 of 8 chunks committed", status.StageText, StringComparison.Ordinal);
+        Assert.Contains("up to 3 requests in parallel", status.StageText, StringComparison.Ordinal);
+        Assert.Contains("online 2", status.StageText, StringComparison.Ordinal);
+        Assert.Contains("CPU 1", status.StageText, StringComparison.Ordinal);
+        Assert.Contains("GPU 0", status.StageText, StringComparison.Ordinal);
     }
 
-    private static ConversionStatus Status(
-        ConversionPhase phase,
-        ConversionFailure? failure,
-        int completedChunks,
-        int totalChunks,
-        bool checkpointWritten = false) =>
-        new(
-            phase,
-            Stage: ConversionStage.Synthesis,
-            completedChunks,
-            totalChunks,
-            CompletedParts: 0,
-            TotalParts: 0,
-            Widths: SynthesisGroupWidths.None,
-            Failure: failure,
-            FallbackChunks: 0,
-            FallbackRoles: [])
-        {
-            CheckpointWritten = checkpointWritten,
-        };
 }

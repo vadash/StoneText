@@ -6,9 +6,9 @@ using Xunit;
 namespace StoneText.App.Tests.Persistence;
 
 /// <summary>
-/// The configuration file exchange at the file seam: export writes a schema-8 document with an
-/// empty <c>data_root</c> and carries the voice and remembered-voice records, import delegates to
-/// the relaxed merge and keeps its counts, and every read or JSON failure names the picked path.
+/// The configuration file exchange at the file seam: export writes a portable document that
+/// strict loading and relaxed import preserve, atomic replacement leaves no temporary file,
+/// and every read or JSON failure names the picked path.
 /// </summary>
 public sealed class ConfigExchangeTests
 {
@@ -29,47 +29,50 @@ public sealed class ConfigExchangeTests
         RememberedVoices: [new RememberedVoice("narrator", "edge", "en-US-AvaNeural")]);
 
     [Fact]
-    public void Export_writes_schema_eight_with_an_empty_data_root_and_the_voice_records()
+    public void Export_writes_a_portable_configuration_that_loads_equivalently()
     {
         string directory = WorkPaths.NewCaseDirectory("config-exchange-export");
-        string path = Path.Combine(directory, "stonetext-config.json");
+        AppConfig config = Config(directory);
 
-        ConfigExchange.Export(Config(directory), path);
+        ConfigExchange.Export(config, ConfigStore.PathFor(directory));
 
-        string text = File.ReadAllText(path);
-        Assert.Contains("\"schema_version\": 8", text, StringComparison.Ordinal);
-        Assert.Contains("\"data_root\": \"\"", text, StringComparison.Ordinal);
-        Assert.Contains("\"voice_id\": \"en-US-AvaNeural\"", text, StringComparison.Ordinal);
-        Assert.Contains("\"banned\": true", text, StringComparison.Ordinal);
-        Assert.Contains("\"note\": \"narration\"", text, StringComparison.Ordinal);
-        Assert.Contains("\"remembered_voices\": [", text, StringComparison.Ordinal);
-        Assert.Contains("\"role\": \"narrator\"", text, StringComparison.Ordinal);
+        AssertEquivalent(config, ConfigStore.Load(directory));
     }
 
     [Fact]
-    public void ExportJson_is_the_content_of_the_exported_file()
+    public void Exported_configuration_imports_equivalently_and_keeps_the_current_data_root()
     {
-        string directory = WorkPaths.NewCaseDirectory("config-exchange-export-json");
-        string path = Path.Combine(directory, "stonetext-config.json");
+        string directory = WorkPaths.NewCaseDirectory("config-exchange-export-import");
+        string path = Path.Combine(directory, "exported.json");
+        AppConfig config = Config(directory);
+        AppConfig current = Config(directory) with
+        {
+            DataRoot = Path.Combine(directory, "current-data"),
+            EdgeConcurrency = 1,
+            Voices = [],
+            RememberedVoices = [],
+        };
 
-        ConfigExchange.Export(Config(directory), path);
+        ConfigExchange.Export(config, path);
+        ConfigImport imported = ConfigExchange.Import(path, current);
 
-        Assert.Equal(ConfigExchange.ExportJson(Config(directory)) + "\n", File.ReadAllText(path));
+        Assert.Equal(27, imported.Applied);
+        Assert.Equal(0, imported.Kept);
+        Assert.Equal(2, imported.Ignored);
+        AssertEquivalent(config with { DataRoot = current.DataRoot }, imported.Config);
     }
 
     [Fact]
-    public void Export_overwrites_the_previous_file_atomically()
+    public void Export_atomically_replaces_the_previous_configuration()
     {
         string directory = WorkPaths.NewCaseDirectory("config-exchange-export-overwrite");
-        string path = Path.Combine(directory, "stonetext-config.json");
+        string path = ConfigStore.PathFor(directory);
         File.WriteAllText(path, "previous bytes");
         AppConfig config = Config(directory) with { EdgeConcurrency = 6 };
 
         ConfigExchange.Export(config, path);
 
-        string exported = File.ReadAllText(path);
-        Assert.DoesNotContain("previous bytes", exported, StringComparison.Ordinal);
-        Assert.Contains("\"concurrency\": 6", exported, StringComparison.Ordinal);
+        AssertEquivalent(config, ConfigStore.Load(directory));
         Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
     }
 
@@ -96,7 +99,8 @@ public sealed class ConfigExchangeTests
             }
             """);
 
-        ConfigImport imported = ConfigExchange.Import(path, Config(directory));
+        AppConfig current = Config(directory);
+        ConfigImport imported = ConfigExchange.Import(path, current);
 
         Assert.Equal(13, imported.Applied);
         Assert.Equal(14, imported.Kept);
@@ -105,7 +109,7 @@ public sealed class ConfigExchangeTests
         Assert.Equal(LogLevelSetting.Warning, imported.Config.LogLevel);
         Assert.Equal(0, imported.Config.SentenceGapMs);
         Assert.Equal(1000, imported.Config.ParagraphGapMs);
-        Assert.Equal(Config(directory).DataRoot, imported.Config.DataRoot);
+        Assert.Equal(current.DataRoot, imported.Config.DataRoot);
         Assert.Equal(new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: null), Assert.Single(imported.Config.Voices));
         Assert.Equal(
             new RememberedVoice("unknown-speaker", "edge", "en-US-GuyNeural"),
@@ -136,5 +140,14 @@ public sealed class ConfigExchangeTests
 
         Assert.Contains(path, error.Message, StringComparison.Ordinal);
         Assert.Contains("not valid JSON", error.Message, StringComparison.Ordinal);
+    }
+
+    private static void AssertEquivalent(AppConfig expected, AppConfig actual)
+    {
+        Assert.Equal(
+            expected with { Voices = actual.Voices, RememberedVoices = actual.RememberedVoices },
+            actual);
+        Assert.Equal(expected.Voices, actual.Voices);
+        Assert.Equal(expected.RememberedVoices, actual.RememberedVoices);
     }
 }
