@@ -32,6 +32,10 @@ public sealed class EdgeNativeAudioContractTests
 
         TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
 
+        Assert.Equal("edge", result.Voice.Provider);
+        Assert.Equal("en-US-AriaNeural", result.Voice.VoiceId);
+        Assert.Equal(request.DestinationPath, result.OutputPath);
+
         Assert.Equal("mp3", result.Format.Container);
         Assert.Equal(24000, result.Format.SampleRateHz);
         Assert.Equal(1, result.Format.Channels);

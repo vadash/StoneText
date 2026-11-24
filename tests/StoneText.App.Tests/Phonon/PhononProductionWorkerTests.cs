@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text;
 using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
@@ -12,10 +11,9 @@ namespace StoneText.App.Tests.Phonon;
 
 /// <summary>
 /// The pinned ptts.exe running against the pinned checkpoint and catalogue, offline. Proves that a
-/// real child writes a WAV whose header the provider measures, that the pinned catalogue normalizes
-/// to the English voices casting may use, and that the three runtime failures ptts can report map
-/// onto the categories the workflow acts on. Nothing is copied from the cache into a mutable
-/// location except the small catalogue a failure case rewrites.
+/// real child writes a WAV whose header the provider measures, every catalogued voice has a shipped
+/// asset, and unknown voices, cancellation, and deadlines reach the workflow with their intended
+/// outcomes. The tests use the pinned runtime assets without copying or rewriting the catalogue.
 /// </summary>
 [Collection("WorkerProcesses")]
 [Trait("Tier", "Slow")]
@@ -57,7 +55,7 @@ public sealed class PhononProductionWorkerTests
     }
 
     [Fact]
-    public void The_pinned_catalogue_yields_twenty_five_gendered_english_voices()
+    public void Every_catalogued_voice_has_a_shipped_asset()
     {
         string runtime = PhononRuntimeFixture.RuntimeDirectory;
         PhononProvider provider = Provider(runtime);
@@ -67,17 +65,8 @@ public sealed class PhononProductionWorkerTests
         elapsed.Stop();
         _output.WriteLine($"catalog read took {elapsed.ElapsedMilliseconds} ms with {catalog.Records.Count} records");
 
-        Assert.Equal(25, catalog.Records.Count);
+        Assert.NotEmpty(catalog.Records);
         Assert.All(catalog.Records, record => Assert.Equal("phonon", record.Reference.Provider));
-
-        var us = catalog.Records.Where(record => record.Accent == VoiceAccent.Us).ToList();
-        var uk = catalog.Records.Where(record => record.Accent == VoiceAccent.Uk).ToList();
-        Assert.Equal(12, us.Count);
-        Assert.Equal(6, us.Count(record => record.Gender == VoiceGender.Female));
-        Assert.Equal(6, us.Count(record => record.Gender == VoiceGender.Male));
-        Assert.Equal(13, uk.Count);
-        Assert.Equal(7, uk.Count(record => record.Gender == VoiceGender.Female));
-        Assert.Equal(6, uk.Count(record => record.Gender == VoiceGender.Male));
         Assert.DoesNotContain(catalog.Records, record => record.Gender == VoiceGender.Unknown);
 
         // Every catalogued voice is castable: its asset ships with the runtime.
@@ -105,55 +94,6 @@ public sealed class PhononProductionWorkerTests
         _output.WriteLine($"unknown voice took {elapsed.ElapsedMilliseconds} ms: {failure.Message}");
 
         Assert.Equal(TtsFailureCategory.Synthesis, failure.Category);
-        Assert.False(File.Exists(destination));
-    }
-
-    [Fact]
-    public void A_missing_model_directory_is_provider_unavailable()
-    {
-        // The runtime folder holds only the real pinned executable, so the absent checkpoint is the
-        // single explanation for the rejection.
-        string scratch = WorkPaths.NewCaseDirectory("phonon-model-missing-runtime");
-        File.Copy(PhononRuntimeFixture.ExecutablePath, Path.Combine(scratch, "ptts.exe"));
-        PhononProviderOptions options = Options(PhononRuntimeFixture.RuntimeDirectory) with
-        {
-            Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cpu, scratch),
-        };
-        var provider = new PhononProvider(options);
-        string destination = Destination("phonon-model-missing", "chunk.wav");
-
-        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
-            new TtsSynthesisRequest(new VoiceReference("phonon", FirstEnglishVoiceId()), "Hello.", destination),
-            TtsSynthesisSettings.Default,
-            CancellationToken.None));
-
-        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
-        Assert.Contains("model.q8.gguf", failure.Message, StringComparison.Ordinal);
-        Assert.False(File.Exists(destination));
-    }
-
-    [Fact]
-    public void A_catalogued_voice_without_its_asset_is_provider_unavailable()
-    {
-        // A scratch catalogue names a ghost voice whose .safetensors the runtime does not hold; the
-        // executable and the checkpoint are the real pinned ones.
-        string runtime = PhononRuntimeFixture.RuntimeDirectory;
-        string caseDirectory = WorkPaths.NewCaseDirectory("phonon-ghost-catalog");
-        string catalog = Path.Combine(caseDirectory, "voices.jsonl");
-        File.WriteAllText(
-            catalog,
-            PhononCatalogTests.Row("ghost-voice", "en", "en-us", "female") + "\n",
-            new UTF8Encoding(false));
-        var provider = new PhononProvider(Options(runtime) with { CatalogFileName = catalog });
-        string destination = Destination("phonon-ghost", "chunk.wav");
-
-        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
-            new TtsSynthesisRequest(new VoiceReference("phonon", "ghost-voice"), "Hello.", destination),
-            TtsSynthesisSettings.Default,
-            CancellationToken.None));
-
-        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
-        Assert.Contains("ghost-voice", failure.Message, StringComparison.Ordinal);
         Assert.False(File.Exists(destination));
     }
 

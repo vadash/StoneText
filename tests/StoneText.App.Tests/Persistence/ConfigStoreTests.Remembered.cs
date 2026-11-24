@@ -5,7 +5,7 @@ using Xunit;
 
 namespace StoneText.App.Tests.Persistence;
 
-/// <summary>The remembered-voice rejection and import-keep rules of the config contract.</summary>
+/// <summary>The remembered-voice record, array, and uniqueness rejection rules of the config contract.</summary>
 public sealed partial class ConfigStoreTests
 {
     [Theory]
@@ -24,26 +24,5 @@ public sealed partial class ConfigStoreTests
 
         Assert.Contains(field, error.Message, StringComparison.Ordinal);
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Import_keeps_the_current_remembered_voices_when_the_array_is_invalid()
-    {
-        string directory = WorkPaths.NewCaseDirectory("config-store-import-bad-remembered");
-        AppConfig current = ValidConfig(directory) with
-        {
-            RememberedVoices = [new RememberedVoice("narrator", "edge", "en-US-AvaNeural")],
-        };
-        const string json =
-            """
-            {
-              "remembered_voices": [ { "role": "character", "provider": "edge", "voice_id": "x" } ]
-            }
-            """;
-
-        ConfigImport imported = ConfigStore.Import(json, current);
-        Assert.Equal(0, imported.Applied);
-        Assert.Equal(27, imported.Kept);
-        Assert.Equal(current.RememberedVoices, imported.Config.RememberedVoices);
     }
 }

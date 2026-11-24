@@ -24,7 +24,7 @@ Without `-Slow` the filter narrows the default tier (`(<Filter>)&(Tier!=Slow)`);
 | Tier | Filter | Holds | Cost |
 | --- | --- | --- | --- |
 | Fast (default) | `Tier!=Slow` | the workflow seam, the scripted-transport matrix, pure units, real files and real work trees, and fixture workers and providers that run through the pinned embeddable interpreter | seconds to a couple of minutes |
-| Slow | `Tier=Slow` | the proofs that need a production artifact or minutes: the real worker bootstrap and stdio handshake, job ownership and kill with orphan reaping, the production Edge worker, real FFmpeg encode and decode, and the real import process | 8 files, minutes-scale |
+| Slow | `Tier=Slow` | the proofs that need a production artifact or minutes: the real worker bootstrap and stdio handshake, job ownership and kill with orphan reaping, the production Edge worker, real FFmpeg encode and decode, and the real import process | minutes-scale |
 
 Declare slow with `[Trait("Tier", "Slow")]` on the class or method; it is the only trait in the suite. It marks the production artifact or the minutes, not the mere fact of a child process: a fixture worker or provider driven through the pinned embeddable interpreter is `Tier!=Slow`.
 

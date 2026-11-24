@@ -8,8 +8,8 @@ namespace StoneText.App.Tests.Stt;
 /// <summary>
 /// The STT adapter's translation of the shared protocol machine's neutral stops, proven
 /// in-process against the scripted transport: every worker error category maps one-to-one onto
-/// an STT failure, malformed audio is a named category, and the transport stops stay
-/// transport-side with no STT category. No test here spawns a process.
+/// an STT failure with the worker's message preserved, and transport stops stay transport-side
+/// with no STT category. No test here spawns a process.
 /// </summary>
 public sealed class SttFailureMappingTests
 {
@@ -34,21 +34,8 @@ public sealed class SttFailureMappingTests
 
         Assert.Equal(SttFailureKind.WorkerReported, failure.Kind);
         Assert.Equal(expected, failure.Category);
+        Assert.Contains("canned " + category, failure.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Traceback", failure.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Malformed_audio_is_a_named_category_not_a_crash()
-    {
-        var transport = new ScriptedWorkerTransport();
-        ScriptError(transport, "audio_unreadable", "canned malformed audio");
-
-        SttFailedException failure = Assert.Throws<SttFailedException>(
-            () => new SttWorkerClient(transport).Run(Options(), CancellationToken.None));
-
-        Assert.Equal(SttFailureKind.WorkerReported, failure.Kind);
-        Assert.Equal(SttFailureCategory.AudioUnreadable, failure.Category);
-        Assert.Contains("canned malformed audio", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]

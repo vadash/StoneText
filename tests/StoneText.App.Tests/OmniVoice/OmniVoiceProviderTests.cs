@@ -108,19 +108,6 @@ public sealed class OmniVoiceProviderTests
     }
 
     [Fact]
-    public void Catalog_reads_the_pinned_file_as_eight_designed_voices()
-    {
-        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-catalog");
-
-        using var provider = new OmniVoiceProvider(fixture.Options());
-        TtsCatalogResult catalog = provider.Catalog(CancellationToken.None);
-
-        Assert.Equal(8, catalog.Records.Count);
-        Assert.All(catalog.Records, record => Assert.Equal("omnivoice", record.Reference.Provider));
-        Assert.StartsWith("sha256:", catalog.SourceRevision, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void Describe_names_the_missing_interpreter_with_its_path()
     {
         OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-missing-python");

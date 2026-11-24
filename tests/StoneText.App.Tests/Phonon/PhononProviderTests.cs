@@ -73,27 +73,49 @@ public sealed class PhononProviderTests
     }
 
     [Fact]
-    public void Describe_names_the_first_missing_runtime_asset()
+    public void Describe_and_synthesize_name_a_missing_executable_as_provider_unavailable()
     {
         string runtime = Runtime();
         File.Delete(Path.Combine(runtime, "ptts.exe"));
+        var provider = new PhononProvider(Options(runtime));
 
-        TtsProviderDescription description = new PhononProvider(Options(runtime)).Describe();
+        TtsProviderDescription description = provider.Describe();
 
         Assert.False(description.Available);
         Assert.Contains("ptts.exe", description.AvailabilityReason, StringComparison.Ordinal);
+
+        string destination = Destination();
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(UsVoice, "Hello.", destination),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
+        Assert.Contains("ptts.exe", failure.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(destination));
     }
 
     [Fact]
-    public void Describe_names_missing_weights_when_the_executable_is_present()
+    public void Describe_and_synthesize_name_missing_weights_as_provider_unavailable()
     {
         string runtime = Runtime();
         File.Delete(Path.Combine(runtime, "model", "model.q8.gguf"));
+        var provider = new PhononProvider(Options(runtime));
 
-        TtsProviderDescription description = new PhononProvider(Options(runtime)).Describe();
+        TtsProviderDescription description = provider.Describe();
 
         Assert.False(description.Available);
         Assert.Contains("model.q8.gguf", description.AvailabilityReason, StringComparison.Ordinal);
+
+        string destination = Destination();
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(UsVoice, "Hello.", destination),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
+        Assert.Contains("model.q8.gguf", failure.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(destination));
     }
 
     [Fact]
@@ -236,51 +258,22 @@ public sealed class PhononProviderTests
     }
 
     [Fact]
-    public void A_missing_executable_is_provider_unavailable()
-    {
-        string runtime = Runtime();
-        File.Delete(Path.Combine(runtime, "ptts.exe"));
-
-        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => new PhononProvider(Options(runtime))
-            .Synthesize(
-                new TtsSynthesisRequest(UsVoice, "Hello.", Destination()),
-                TtsSynthesisSettings.Default,
-                CancellationToken.None));
-
-        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
-        Assert.Contains("ptts.exe", failure.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void A_missing_weights_file_is_provider_unavailable()
-    {
-        string runtime = Runtime();
-        File.Delete(Path.Combine(runtime, "model", "model.q8.gguf"));
-
-        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => new PhononProvider(Options(runtime))
-            .Synthesize(
-                new TtsSynthesisRequest(UsVoice, "Hello.", Destination()),
-                TtsSynthesisSettings.Default,
-                CancellationToken.None));
-
-        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
-    }
-
-    [Fact]
     public void A_voice_asset_the_catalogue_names_but_the_runtime_lacks_is_provider_unavailable()
     {
         // The executable and the weights are real files here, so only the absent voice asset can
         // explain the rejection.
         string runtime = Runtime();
+        string destination = Destination();
 
         TtsFailedException failure = Assert.Throws<TtsFailedException>(() => new PhononProvider(Options(runtime))
             .Synthesize(
-                new TtsSynthesisRequest(new VoiceReference("phonon", "ghost"), "Hello.", Destination()),
+                new TtsSynthesisRequest(new VoiceReference("phonon", "ghost"), "Hello.", destination),
                 TtsSynthesisSettings.Default,
                 CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
         Assert.Contains("ghost", failure.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(destination));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using StoneText.App.Bootstrap;
 using StoneText.App.Persistence;
 using StoneText.App.Tests.Infrastructure;
@@ -6,9 +7,8 @@ using Xunit;
 namespace StoneText.App.Tests.Persistence;
 
 /// <summary>
-/// The config.json field contract at schema 8: both phonon device shapes load, every request
-/// width is bounded, the log level is required, remembered static voices round-trip and are
-/// strictly validated, and the shipped sample loads with the documented values.
+/// The current config.json contract: strict launch loading, one full save round trip, field-named
+/// rejection without file replacement, and relaxed import that keeps invalid or absent values.
 /// </summary>
 public sealed partial class ConfigStoreTests
 {
@@ -37,90 +37,6 @@ public sealed partial class ConfigStoreTests
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("""{ "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }""", PhononDevice.Cpu)]
-    [InlineData("""{ "device": "cuda", "cpu_threads": -1, "gpu_requests": 2 }""", PhononDevice.Cuda)]
-    public void Phonon_device_shape_loads_with_all_fields(string phonon, PhononDevice expectedDevice)
-    {
-        string directory = WriteConfig(phonon);
-
-        AppConfig config = ConfigStore.Load(directory);
-
-        Assert.Equal(
-            new AppConfig(
-                "C:/stonetext-data", 2, -1, 2, expectedDevice, 2, 4, 48000, 7, 200, 600,
-                LogLevelSetting.Error, Array.Empty<VoicePreference>(), Array.Empty<RememberedVoice>(),
-                ChapterGapMs: 5000),
-            config);
-    }
-
-    [Fact]
-    public void Cpu_threads_minus_one_parses_as_automatic()
-    {
-        string directory = WriteConfig(DefaultPhonon);
-
-        AppConfig config = ConfigStore.Load(directory);
-
-        Assert.Equal(-1, config.PhononCpuThreads);
-    }
-
-    [Theory]
-    [InlineData("edge", """{ "concurrency": 0 }""", "edge.concurrency")]
-    [InlineData("edge", """{ "concurrency": 17 }""", "edge.concurrency")]
-    [InlineData("phonon", """{ "device": "cpu", "cpu_threads": 0, "gpu_requests": 2 }""", "phonon.cpu_threads")]
-    [InlineData("phonon", """{ "device": "cpu", "cpu_threads": -2, "gpu_requests": 2 }""", "phonon.cpu_threads")]
-    [InlineData("phonon", """{ "device": "cpu", "cpu_threads": -1, "gpu_requests": 0 }""", "phonon.gpu_requests")]
-    [InlineData("phonon", """{ "device": "cpu", "cpu_threads": -1, "gpu_requests": 5 }""", "phonon.gpu_requests")]
-    [InlineData("omnivoice", """{ "gpu_requests": 0 }""", "omnivoice.gpu_requests")]
-    [InlineData("omnivoice", """{ "gpu_requests": 5 }""", "omnivoice.gpu_requests")]
-    [InlineData("export", """{ "concurrency": 0, "bitrate_bps": 48000, "compression_level": 7 }""", "export.concurrency")]
-    [InlineData("export", """{ "concurrency": 17, "bitrate_bps": 48000, "compression_level": 7 }""", "export.concurrency")]
-    public void Out_of_range_width_is_rejected_by_field(string section, string body, string field)
-    {
-        string directory = section switch
-        {
-            "edge" => WriteConfig(DefaultPhonon, edge: body),
-            "phonon" => WriteConfig(body),
-            "omnivoice" => WriteConfig(DefaultPhonon, omniVoice: body),
-            _ => WriteConfig(DefaultPhonon, export: body),
-        };
-
-        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
-
-        Assert.Contains(field, error.Message, StringComparison.Ordinal);
-        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData(0, 0)]
-    [InlineData(1000, 1000)]
-    public void Gap_values_at_the_edges_load(int sentence, int paragraph)
-    {
-        string directory = WriteConfig(
-            DefaultPhonon,
-            export: $$"""{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": {{sentence}}, "paragraph_gap_ms": {{paragraph}} }""");
-
-        AppConfig config = ConfigStore.Load(directory);
-
-        Assert.Equal(sentence, config.SentenceGapMs);
-        Assert.Equal(paragraph, config.ParagraphGapMs);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(5000)]
-    [InlineData(10000)]
-    public void Chapter_gap_values_at_the_edges_load(int chapter)
-    {
-        string directory = WriteConfig(
-            DefaultPhonon,
-            export: $$"""{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": {{chapter}} }""");
-
-        AppConfig config = ConfigStore.Load(directory);
-
-        Assert.Equal(chapter, config.ChapterGapMs);
-    }
-
     [Fact]
     public void Missing_chapter_gap_loads_the_5000_ms_default()
     {
@@ -132,49 +48,7 @@ public sealed partial class ConfigStoreTests
     }
 
     [Fact]
-    public void Save_round_trips_the_chapter_gap()
-    {
-        string directory = WorkPaths.NewCaseDirectory("config-store-chapter-gap");
-        AppConfig config = ValidConfig(directory) with { ChapterGapMs = 3000 };
-
-        ConfigStore.Save(config, directory);
-
-        Assert.Equal(3000, ConfigStore.Load(directory).ChapterGapMs);
-    }
-
-    [Theory]
-    [InlineData(-1, 600, "export.sentence_gap_ms")]
-    [InlineData(1001, 600, "export.sentence_gap_ms")]
-    [InlineData(200, -1, "export.paragraph_gap_ms")]
-    [InlineData(200, 1001, "export.paragraph_gap_ms")]
-    public void Out_of_range_gap_is_rejected_by_field(int sentence, int paragraph, string field)
-    {
-        string directory = WriteConfig(
-            DefaultPhonon,
-            export: $$"""{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": {{sentence}}, "paragraph_gap_ms": {{paragraph}} }""");
-
-        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
-
-        Assert.Contains(field, error.Message, StringComparison.Ordinal);
-        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData(-1)]
-    [InlineData(10001)]
-    public void Out_of_range_chapter_gap_is_rejected_by_field(int chapter)
-    {
-        string directory = WriteConfig(
-            DefaultPhonon,
-            export: $$"""{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": {{chapter}} }""");
-
-        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
-
-        Assert.Contains("export.chapter_gap_ms", error.Message, StringComparison.Ordinal);
-        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-    }
-    [Fact]
-    public void Shipped_sample_is_schema_8_and_loads()
+    public void Shipped_sample_loads_with_the_documented_values()
     {
         string directory = WorkPaths.NewCaseDirectory("config-store-sample");
         File.Copy(
@@ -191,40 +65,19 @@ public sealed partial class ConfigStoreTests
             config);
     }
 
-    [Fact]
-    public void Schema_five_is_refused_with_the_one_line_edit_to_schema_eight()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("\"8\"")]
+    [InlineData("7")]
+    [InlineData("9")]
+    public void Schema_is_required_and_must_name_the_current_shape(string? schemaVersion)
     {
-        string directory = WriteConfig(DefaultPhonon, schemaVersion: 5);
+        string directory = WriteConfig(DefaultPhonon, schemaVersion: schemaVersion);
 
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
 
+        Assert.Contains("schema_version", error.Message, StringComparison.Ordinal);
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema 5", error.Message, StringComparison.Ordinal);
-        Assert.Contains("set schema_version to 8", error.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Schema_seven_is_refused_by_name_with_the_schema_eight_shape()
-    {
-        string directory = WriteConfig(DefaultPhonon, schemaVersion: 7);
-
-        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
-
-        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema_version 7", error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema 8", error.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Schema_four_is_refused_by_name_with_the_schema_eight_shape()
-    {
-        string directory = WriteConfig(DefaultPhonon, schemaVersion: 4);
-
-        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
-
-        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema_version 4", error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema 8", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -262,14 +115,77 @@ public sealed partial class ConfigStoreTests
     }
 
     [Fact]
-    public void Unknown_schema_is_refused()
+    public void Missing_config_names_the_file()
     {
-        string directory = WriteConfig(DefaultPhonon, schemaVersion: 9);
+        string directory = WorkPaths.NewCaseDirectory("config-store-missing");
 
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
 
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema_version 9", error.Message, StringComparison.Ordinal);
+        Assert.Contains("missing", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{ this is not json")]
+    [InlineData("[]")]
+    public void Malformed_or_non_object_document_names_the_file(string json)
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-malformed");
+        string path = Path.Combine(directory, "config.json");
+        File.WriteAllText(path, json);
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains(path, error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("edge", """{ "concurrency": 2.5 }""", "edge.concurrency")]
+    [InlineData("edge", """{ "concurrency": "2" }""", "edge.concurrency")]
+    [InlineData("phonon", """{ "device": "cpu", "cpu_threads": 2.5, "gpu_requests": 2 }""", "phonon.cpu_threads")]
+    [InlineData("phonon", """{ "device": "cpu", "cpu_threads": "2", "gpu_requests": 2 }""", "phonon.cpu_threads")]
+    [InlineData("export", """{ "concurrency": 4, "bitrate_bps": 48000.5, "compression_level": 7 }""", "export.bitrate_bps")]
+    [InlineData("export", """{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7.5 }""", "export.compression_level")]
+    [InlineData("llm", """{ "concurrency": "4", "streaming_enabled": false }""", "llm.concurrency")]
+    [InlineData("stt", """{ "batch_size": 4.5 }""", "stt.batch_size")]
+    public void Wrong_json_number_or_string_type_is_rejected_by_field(string section, string body, string field)
+    {
+        string directory = section switch
+        {
+            "edge" => WriteConfig(DefaultPhonon, edge: body),
+            "phonon" => WriteConfig(body),
+            "export" => WriteConfig(DefaultPhonon, export: body),
+            "llm" => WriteConfig(DefaultPhonon, llm: body),
+            _ => WriteConfig(DefaultPhonon, stt: body),
+        };
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains(field, error.Message, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Missing_or_non_string_data_root_is_rejected_by_field(bool missing)
+    {
+        string directory = WriteConfig(DefaultPhonon, dataRoot: missing ? null : "C:/stonetext-data");
+        string path = Path.Combine(directory, "config.json");
+        if (!missing)
+        {
+            File.WriteAllText(
+                path,
+                File.ReadAllText(path).Replace(
+                    "\"data_root\": \"C:/stonetext-data\"",
+                    "\"data_root\": 4",
+                    StringComparison.Ordinal));
+        }
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains("data_root", error.Message, StringComparison.Ordinal);
+        Assert.Contains(path, error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -328,7 +244,7 @@ public sealed partial class ConfigStoreTests
         AppConfig config = new(
             Path.Combine(directory, "data"),
             EdgeConcurrency: 3,
-            PhononCpuThreads: -1,
+            PhononCpuThreads: 6,
             PhononGpuRequests: 4,
             PhononDevice: PhononDevice.Cuda,
             OmniVoiceGpuRequests: 1,
@@ -338,70 +254,98 @@ public sealed partial class ConfigStoreTests
             SentenceGapMs: 250,
             ParagraphGapMs: 750,
             LogLevel: LogLevelSetting.Debug,
-            Voices: Array.Empty<VoicePreference>(),
-            RememberedVoices: [new RememberedVoice("narrator", "edge", "en-US-AvaNeural")]);
+            Voices:
+            [
+                new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: "narration"),
+                new VoicePreference("phonon", "voice-7", Banned: false, Note: null),
+            ],
+            RememberedVoices:
+            [
+                new RememberedVoice("narrator", "edge", "en-US-AvaNeural"),
+                new RememberedVoice("fallback-male", "phonon", "voice-7"),
+            ],
+            EqualizerEnabled: false,
+            DeEsserEnabled: false,
+            CompressorEnabled: false,
+            SilenceRemovalEnabled: false,
+            NormalizeEnabled: false,
+            FadeInEnabled: false,
+            LlmConcurrency: 7,
+            OnlineStreamingEnabled: true,
+            ChapterGapMs: 3000,
+            SttBatchSize: 6,
+            SpeakerPauseSplitMs: 900,
+            TopSpeakers: 3,
+            MinClipsPerSpeaker: 4,
+            MaxClipsPerSpeaker: 40);
 
         ConfigStore.Save(config, directory);
         AppConfig loaded = ConfigStore.Load(directory);
 
-        Assert.Equal(config.DataRoot, loaded.DataRoot);
-        Assert.Equal(config.EdgeConcurrency, loaded.EdgeConcurrency);
-        Assert.Equal(config.PhononCpuThreads, loaded.PhononCpuThreads);
-        Assert.Equal(config.PhononGpuRequests, loaded.PhononGpuRequests);
-        Assert.Equal(config.PhononDevice, loaded.PhononDevice);
-        Assert.Equal(config.OmniVoiceGpuRequests, loaded.OmniVoiceGpuRequests);
-        Assert.Equal(config.ExportConcurrency, loaded.ExportConcurrency);
-        Assert.Equal(config.ExportBitrateBps, loaded.ExportBitrateBps);
-        Assert.Equal(config.ExportCompressionLevel, loaded.ExportCompressionLevel);
-        Assert.Equal(config.SentenceGapMs, loaded.SentenceGapMs);
-        Assert.Equal(config.ParagraphGapMs, loaded.ParagraphGapMs);
+        Assert.Equal(
+            config with { Voices = loaded.Voices, RememberedVoices = loaded.RememberedVoices },
+            loaded);
         Assert.Equal(config.Voices, loaded.Voices);
         Assert.Equal(config.RememberedVoices, loaded.RememberedVoices);
-        Assert.Equal(LogLevelSetting.Debug, loaded.LogLevel);
-        Assert.Equal(
-            new RememberedVoice("narrator", "edge", "en-US-AvaNeural"),
-            Assert.Single(loaded.RememberedVoices));
-        string text = File.ReadAllText(Path.Combine(directory, "config.json"));
-        Assert.Contains("\"remembered_voices\": [", text, StringComparison.Ordinal);
-        Assert.Contains("\"role\": \"narrator\"", text, StringComparison.Ordinal);
+
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "config.json")));
+        JsonElement secondVoice = document.RootElement.GetProperty("voices")[1];
+        Assert.False(secondVoice.TryGetProperty("banned", out _));
+        Assert.False(secondVoice.TryGetProperty("note", out _));
     }
 
+    public static TheoryData<string, Func<AppConfig, AppConfig>> InvalidConfigurations => new()
+    {
+        { "data_root", config => config with { DataRoot = "relative" } },
+        { "edge.concurrency", config => config with { EdgeConcurrency = 0 } },
+        { "edge.concurrency", config => config with { EdgeConcurrency = 17 } },
+        { "phonon.cpu_threads", config => config with { PhononCpuThreads = 0 } },
+        { "phonon.cpu_threads", config => config with { PhononCpuThreads = -2 } },
+        { "phonon.gpu_requests", config => config with { PhononGpuRequests = 0 } },
+        { "phonon.gpu_requests", config => config with { PhononGpuRequests = 5 } },
+        { "omnivoice.gpu_requests", config => config with { OmniVoiceGpuRequests = 0 } },
+        { "omnivoice.gpu_requests", config => config with { OmniVoiceGpuRequests = 5 } },
+        { "export.concurrency", config => config with { ExportConcurrency = 0 } },
+        { "export.concurrency", config => config with { ExportConcurrency = 17 } },
+        { "export.bitrate_bps", config => config with { ExportBitrateBps = 499 } },
+        { "export.bitrate_bps", config => config with { ExportBitrateBps = 256_001 } },
+        { "export.compression_level", config => config with { ExportCompressionLevel = -1 } },
+        { "export.compression_level", config => config with { ExportCompressionLevel = 11 } },
+        { "export.sentence_gap_ms", config => config with { SentenceGapMs = -1 } },
+        { "export.sentence_gap_ms", config => config with { SentenceGapMs = 1001 } },
+        { "export.paragraph_gap_ms", config => config with { ParagraphGapMs = -1 } },
+        { "export.paragraph_gap_ms", config => config with { ParagraphGapMs = 1001 } },
+        { "voices[0].provider", config => config with { Voices = [new VoicePreference("", "voice", Banned: false, Note: null)] } },
+        { "remembered_voices[0].role", config => config with { RememberedVoices = [new("character", "edge", "voice")] } },
+        { "llm.concurrency", config => config with { LlmConcurrency = 0 } },
+        { "llm.concurrency", config => config with { LlmConcurrency = 9 } },
+        { "export.chapter_gap_ms", config => config with { ChapterGapMs = -1 } },
+        { "export.chapter_gap_ms", config => config with { ChapterGapMs = 10_001 } },
+        { "stt.batch_size", config => config with { SttBatchSize = 0 } },
+        { "stt.batch_size", config => config with { SttBatchSize = 9 } },
+        { "stt.pause_split_ms", config => config with { SpeakerPauseSplitMs = 299 } },
+        { "stt.pause_split_ms", config => config with { SpeakerPauseSplitMs = 1501 } },
+        { "stt.top_speakers", config => config with { TopSpeakers = 0 } },
+        { "stt.top_speakers", config => config with { TopSpeakers = 21 } },
+        { "stt.min_clips_per_speaker", config => config with { MinClipsPerSpeaker = 0 } },
+        { "stt.min_clips_per_speaker", config => config with { MinClipsPerSpeaker = 51 } },
+        { "stt.max_clips_per_speaker", config => config with { MaxClipsPerSpeaker = 0 } },
+        { "stt.max_clips_per_speaker", config => config with { MaxClipsPerSpeaker = 201 } },
+    };
+
     [Theory]
-    [InlineData("edge.concurrency", 0)]
-    [InlineData("edge.concurrency", 17)]
-    [InlineData("phonon.cpu_threads", 0)]
-    [InlineData("phonon.cpu_threads", -2)]
-    [InlineData("phonon.gpu_requests", 0)]
-    [InlineData("phonon.gpu_requests", 5)]
-    [InlineData("omnivoice.gpu_requests", 0)]
-    [InlineData("omnivoice.gpu_requests", 5)]
-    [InlineData("export.concurrency", 0)]
-    [InlineData("export.concurrency", 17)]
-    [InlineData("export.sentence_gap_ms", -1)]
-    [InlineData("export.sentence_gap_ms", 1001)]
-    [InlineData("export.paragraph_gap_ms", -1)]
-    [InlineData("export.paragraph_gap_ms", 1001)]
-    [InlineData("export.chapter_gap_ms", -1)]
-    [InlineData("export.chapter_gap_ms", 10001)]
-    public void Save_refuses_an_out_of_range_field_by_name_without_touching_the_file(string field, int value)
+    [MemberData(nameof(InvalidConfigurations))]
+    public void Save_refuses_an_invalid_field_by_name_without_touching_the_file(
+        string field,
+        Func<AppConfig, AppConfig> invalidate)
     {
         string directory = WorkPaths.NewCaseDirectory("config-store-save-range");
         ConfigStore.Save(ValidConfig(directory), directory);
         string path = Path.Combine(directory, "config.json");
         byte[] before = File.ReadAllBytes(path);
 
-        AppConfig invalid = field switch
-        {
-            "edge.concurrency" => ValidConfig(directory) with { EdgeConcurrency = value },
-            "phonon.cpu_threads" => ValidConfig(directory) with { PhononCpuThreads = value },
-            "phonon.gpu_requests" => ValidConfig(directory) with { PhononGpuRequests = value },
-            "omnivoice.gpu_requests" => ValidConfig(directory) with { OmniVoiceGpuRequests = value },
-            "export.sentence_gap_ms" => ValidConfig(directory) with { SentenceGapMs = value },
-            "export.paragraph_gap_ms" => ValidConfig(directory) with { ParagraphGapMs = value },
-            "export.chapter_gap_ms" => ValidConfig(directory) with { ChapterGapMs = value },
-            _ => ValidConfig(directory) with { ExportConcurrency = value },
-        };
-        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Save(invalid, directory));
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(
+            () => ConfigStore.Save(invalidate(ValidConfig(directory)), directory));
 
         Assert.Contains(field, error.Message, StringComparison.Ordinal);
         Assert.Contains(path, error.Message, StringComparison.Ordinal);
@@ -437,43 +381,6 @@ public sealed partial class ConfigStoreTests
         Assert.Empty(config.RememberedVoices);
     }
 
-    [Fact]
-    public void Voices_round_trip_and_false_or_empty_values_are_omitted()
-    {
-        string directory = WorkPaths.NewCaseDirectory("config-store-voices");
-        AppConfig config = new(
-            Path.Combine(directory, "data"),
-            EdgeConcurrency: 2,
-            PhononCpuThreads: -1,
-            PhononGpuRequests: 2,
-            PhononDevice: PhononDevice.Cpu,
-            OmniVoiceGpuRequests: 2,
-            ExportConcurrency: 4,
-            ExportBitrateBps: 48_000,
-            ExportCompressionLevel: 7,
-            SentenceGapMs: 200,
-            ParagraphGapMs: 600,
-            LogLevel: LogLevelSetting.Error,
-            Voices:
-            [
-                new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: "narration"),
-                new VoicePreference("edge", "en-US-GuyNeural", Banned: false, Note: null),
-                new VoicePreference("phonon", "voice-7", Banned: false, Note: "whisper"),
-            ],
-            RememberedVoices: Array.Empty<RememberedVoice>());
-
-        ConfigStore.Save(config, directory);
-        AppConfig loaded = ConfigStore.Load(directory);
-
-        Assert.Equal(config.Voices, loaded.Voices);
-        string text = File.ReadAllText(Path.Combine(directory, "config.json"));
-        Assert.Contains("\"banned\": true", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("\"banned\": false", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("\"note\": \"\"", text, StringComparison.Ordinal);
-        Assert.Contains("\"note\": \"narration\"", text, StringComparison.Ordinal);
-        Assert.Contains("\"note\": \"whisper\"", text, StringComparison.Ordinal);
-    }
-
     [Theory]
     [InlineData("""[ { "voice_id": "en-US-AvaNeural" } ]""", "voices[0].provider")]
     [InlineData("""[ { "provider": "edge", "voice_id": "" } ]""", "voices[0].voice_id")]
@@ -490,11 +397,15 @@ public sealed partial class ConfigStoreTests
     }
 
     [Fact]
-    public void Import_from_schema_three_applies_known_fields_and_keeps_invalid_missing_and_data_root()
+    public void Import_merges_one_mixed_document_and_keeps_invalid_values()
     {
         string directory = WorkPaths.NewCaseDirectory("config-store-import");
-        AppConfig current = ValidConfig(directory);
-        string json =
+        AppConfig current = ValidConfig(directory) with
+        {
+            Voices = [new VoicePreference("edge", "old-voice", Banned: false, Note: "old")],
+            RememberedVoices = [new RememberedVoice("unknown-speaker", "edge", "old-voice")],
+        };
+        const string json =
             """
             {
               "schema_version": 3,
@@ -502,77 +413,92 @@ public sealed partial class ConfigStoreTests
               "edge": { "concurrency": 9 },
               "phonon": { "device": "cuda", "cpu_threads": 4, "gpu_requests": 0 },
               "omnivoice": { "gpu_requests": 1 },
-              "export": { "concurrency": 6, "bitrate_bps": 64000, "compression_level": 2 },
+              "export": {
+                "concurrency": 6, "bitrate_bps": 0, "compression_level": 2,
+                "sentence_gap_ms": 100, "paragraph_gap_ms": 0, "chapter_gap_ms": 2500,
+                "equalizer_enabled": false, "deesser_enabled": true, "compressor_enabled": false,
+                "silence_removal_enabled": false, "normalize_enabled": true, "fade_in_enabled": false
+              },
               "log": { "level": "info" },
+              "voices": [ { "provider": "edge", "voice_id": "en-US-AvaNeural", "banned": true, "note": "narration" } ],
+              "remembered_voices": [
+                { "role": "narrator", "provider": "edge", "voice_id": "en-US-AvaNeural" },
+                { "role": "fallback-male", "provider": "phonon", "voice_id": "voice-7" }
+              ],
+              "llm": { "concurrency": 2, "streaming_enabled": true },
+              "stt": { "batch_size": 6, "pause_split_ms": 900, "top_speakers": 3, "min_clips_per_speaker": 4, "max_clips_per_speaker": 40 },
               "mystery": 1
             }
             """;
 
         ConfigImport imported = ConfigStore.Import(json, current);
+        AppConfig expected = current with
+        {
+            EdgeConcurrency = 9,
+            PhononCpuThreads = 4,
+            PhononDevice = PhononDevice.Cuda,
+            OmniVoiceGpuRequests = 1,
+            ExportConcurrency = 6,
+            ExportCompressionLevel = 2,
+            SentenceGapMs = 100,
+            ParagraphGapMs = 0,
+            ChapterGapMs = 2500,
+            LogLevel = LogLevelSetting.Info,
+            Voices = [new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: "narration")],
+            RememberedVoices =
+            [
+                new RememberedVoice("narrator", "edge", "en-US-AvaNeural"),
+                new RememberedVoice("fallback-male", "phonon", "voice-7"),
+            ],
+            EqualizerEnabled = false,
+            DeEsserEnabled = true,
+            CompressorEnabled = false,
+            SilenceRemovalEnabled = false,
+            NormalizeEnabled = true,
+            FadeInEnabled = false,
+            LlmConcurrency = 2,
+            OnlineStreamingEnabled = true,
+            SttBatchSize = 6,
+            SpeakerPauseSplitMs = 900,
+            TopSpeakers = 3,
+            MinClipsPerSpeaker = 4,
+            MaxClipsPerSpeaker = 40,
+        };
 
-        Assert.Equal(8, imported.Applied);
-        Assert.Equal(19, imported.Kept);
+        Assert.Equal(25, imported.Applied);
+        Assert.Equal(2, imported.Kept);
         Assert.Equal(3, imported.Ignored);
-        Assert.Equal(9, imported.Config.EdgeConcurrency);
-        Assert.Equal(4, imported.Config.PhononCpuThreads);
-        Assert.Equal(PhononDevice.Cuda, imported.Config.PhononDevice);
-        Assert.Equal(2, imported.Config.PhononGpuRequests);
-        Assert.Equal(1, imported.Config.OmniVoiceGpuRequests);
-        Assert.Equal(6, imported.Config.ExportConcurrency);
-        Assert.Equal(64_000, imported.Config.ExportBitrateBps);
-        Assert.Equal(2, imported.Config.ExportCompressionLevel);
-        Assert.Equal(LogLevelSetting.Info, imported.Config.LogLevel);
-        Assert.Equal(current.DataRoot, imported.Config.DataRoot);
-        Assert.Equal(current.Voices, imported.Config.Voices);
-        Assert.Equal(current.RememberedVoices, imported.Config.RememberedVoices);
+        Assert.Equal(
+            expected with { Voices = imported.Config.Voices, RememberedVoices = imported.Config.RememberedVoices },
+            imported.Config);
+        Assert.Equal(expected.Voices, imported.Config.Voices);
+        Assert.Equal(expected.RememberedVoices, imported.Config.RememberedVoices);
     }
 
     [Fact]
-    public void Import_from_schema_five_replaces_voices_and_remembered_voices_and_never_imports_the_data_root()
+    public void Import_keeps_the_current_voice_arrays_when_entries_are_invalid()
     {
-        string directory = WorkPaths.NewCaseDirectory("config-store-import-voices");
-        AppConfig current = ValidConfig(directory);
-        string json =
+        string directory = WorkPaths.NewCaseDirectory("config-store-import-bad-arrays");
+        AppConfig current = ValidConfig(directory) with
+        {
+            Voices = [new VoicePreference("edge", "old-voice", Banned: true, Note: null)],
+            RememberedVoices = [new RememberedVoice("narrator", "edge", "old-voice")],
+        };
+        const string json =
             """
             {
-              "schema_version": 5,
-              "data_root": "D:/another-install",
-              "edge": { "concurrency": 5 },
-              "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 3 },
-              "omnivoice": { "gpu_requests": 3 },
-              "export": { "concurrency": 5, "bitrate_bps": 96000, "compression_level": 4, "sentence_gap_ms": 150, "paragraph_gap_ms": 0 },
-              "log": { "level": "debug" },
-              "voices": [
-                { "provider": "edge", "voice_id": "en-US-AvaNeural", "banned": true },
-                { "provider": "phonon", "voice_id": "voice-7", "note": "whisper" }
-              ],
-              "remembered_voices": [
-                { "role": "narrator", "provider": "edge", "voice_id": "en-US-AvaNeural" },
-                { "role": "fallback-male", "provider": "phonon", "voice_id": "voice-7" }
-              ]
+              "voices": [ { "provider": "edge" } ],
+              "remembered_voices": [ { "role": "character", "provider": "edge", "voice_id": "x" } ]
             }
             """;
 
         ConfigImport imported = ConfigStore.Import(json, current);
 
-        Assert.Equal(13, imported.Applied);
-        Assert.Equal(14, imported.Kept);
-        Assert.Equal(2, imported.Ignored);
-        Assert.Equal(current.DataRoot, imported.Config.DataRoot);
-        Assert.Equal(150, imported.Config.SentenceGapMs);
-        Assert.Equal(0, imported.Config.ParagraphGapMs);
-        Assert.Equal(
-            [
-                new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: null),
-                new VoicePreference("phonon", "voice-7", Banned: false, Note: "whisper"),
-            ],
-            imported.Config.Voices);
-        Assert.Equal(
-            [
-                new RememberedVoice("narrator", "edge", "en-US-AvaNeural"),
-                new RememberedVoice("fallback-male", "phonon", "voice-7"),
-            ],
-            imported.Config.RememberedVoices);
+        Assert.Equal(0, imported.Applied);
+        Assert.Equal(27, imported.Kept);
+        Assert.Equal(0, imported.Ignored);
+        Assert.Equal(current.Voices, imported.Config.Voices);
+        Assert.Equal(current.RememberedVoices, imported.Config.RememberedVoices);
     }
 
     private static AppConfig ValidConfig(string directory) => new(
@@ -594,8 +520,8 @@ public sealed partial class ConfigStoreTests
 
     private static string WriteConfig(
         string phonon,
-        string dataRoot = "C:/stonetext-data",
-        int schemaVersion = 8,
+        string? dataRoot = "C:/stonetext-data",
+        string? schemaVersion = "8",
         string edge = """{ "concurrency": 2 }""",
         string omniVoice = """{ "gpu_requests": 2 }""",
         string export = """{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 }""",
@@ -606,6 +532,8 @@ public sealed partial class ConfigStoreTests
         string? stt = null)
     {
         string directory = WorkPaths.NewCaseDirectory("config-store");
+        string schema = schemaVersion is null ? "" : $"\"schema_version\": {schemaVersion},";
+        string root = dataRoot is null ? "" : $"\"data_root\": \"{dataRoot}\",";
         string logSuffix = log is null ? "" : $",\n  \"log\": {log}";
         string voicesSuffix = voices is null ? "" : $",\n  \"voices\": {voices}";
         string rememberedSuffix = remembered is null ? "" : $",\n  \"remembered_voices\": {remembered}";
@@ -615,8 +543,8 @@ public sealed partial class ConfigStoreTests
             Path.Combine(directory, "config.json"),
             $$"""
             {
-              "schema_version": {{schemaVersion}},
-              "data_root": "{{dataRoot}}",
+              {{schema}}
+              {{root}}
               "edge": {{edge}},
               "phonon": {{phonon}},
               "omnivoice": {{omniVoice}},

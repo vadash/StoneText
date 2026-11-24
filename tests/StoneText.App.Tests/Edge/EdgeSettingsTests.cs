@@ -1,6 +1,5 @@
 using StoneText.App.Edge;
 using StoneText.App.Speech;
-using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
 namespace StoneText.App.Tests.Edge;
@@ -97,34 +96,13 @@ public sealed class EdgeSettingsTests
         Assert.Equal(1.5, result.DurationSeconds);
     }
 
-    [Theory]
-    [InlineData(5)]
-    [InlineData(16)]
-    public void Describe_reports_the_configured_width_without_a_cap(int configured)
+    [Fact]
+    public void Describe_reports_the_configured_width_without_a_cap()
     {
+        const int configured = 16;
         var provider = new EdgeProvider(
             EdgeCatalogTests.Options($"describe-{configured}") with { ConfiguredConcurrency = configured });
 
         Assert.Equal(configured, provider.Describe().UsableConcurrency);
-    }
-
-    [Fact]
-    public void Default_settings_synthesize_over_real_ipc_and_declare_the_native_format()
-    {
-        EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
-        var provider = new EdgeProvider(options);
-        var request = Request(options);
-
-        TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
-
-        Assert.Equal("edge", result.Voice.Provider);
-        Assert.Equal("en-US-AriaNeural", result.Voice.VoiceId);
-        Assert.Equal(request.DestinationPath, result.OutputPath);
-        Assert.Equal("mp3", result.Format.Container);
-        Assert.Equal(24000, result.Format.SampleRateHz);
-        Assert.Equal(1, result.Format.Channels);
-        Assert.Equal(96000, result.Format.TargetBitrateBps);
-        Assert.Equal(1.5, result.DurationSeconds);
-        Assert.True(File.Exists(request.DestinationPath));
     }
 }

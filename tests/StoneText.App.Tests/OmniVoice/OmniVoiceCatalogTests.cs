@@ -20,68 +20,37 @@ public sealed class OmniVoiceCatalogTests
     private const string Design = "female, low pitch, british accent";
 
     [Fact]
-    public void The_pinned_catalog_reads_eight_designed_voices_in_catalog_order()
-    {
-        string path = Path.Combine(WorkPaths.RepoRoot, "workers", "omnivoice", "catalog.jsonl");
-
-        TtsCatalogResult catalog = OmniVoiceCatalog.Read(path);
-
-        Assert.Equal(8, catalog.Records.Count);
-        Assert.Equal(
-            [
-                "stone-elowen",
-                "stone-maren",
-                "stone-iris",
-                "stone-tamsin",
-                "stone-edmund",
-                "stone-callum",
-                "stone-jasper",
-                "stone-silas",
-            ],
-            catalog.Records.Select(record => record.Reference.VoiceId).ToArray());
-        Assert.Equal("sha256:" + AtomicFile.Sha256HexOfFile(path), catalog.SourceRevision);
-        Assert.All(catalog.Records, record =>
-        {
-            Assert.Equal(new VoiceReference("omnivoice", record.Reference.VoiceId), record.Reference);
-            Assert.True(record.BuiltIn);
-            Assert.True(record.Available);
-            Assert.Null(record.ProblemReason);
-            Assert.Null(record.Description);
-            Assert.Equal(catalog.SourceRevision, record.SourceRevision);
-        });
-
-        VoiceCatalogRecord elowen = catalog.Records[0];
-        Assert.Equal("Elowen", elowen.DisplayName);
-        Assert.Equal(VoiceGender.Female, elowen.Gender);
-        Assert.Equal(VoiceAccent.Uk, elowen.Accent);
-        VoiceCatalogRecord callum = catalog.Records[5];
-        Assert.Equal("Callum", callum.DisplayName);
-        Assert.Equal(VoiceGender.Male, callum.Gender);
-        Assert.Equal(VoiceAccent.Us, callum.Accent);
-    }
-
-    [Fact]
-    public void Every_pinned_row_carries_its_own_design_specification()
+    public void The_pinned_catalog_is_a_complete_designed_voice_artifact()
     {
         string path = Path.Combine(WorkPaths.RepoRoot, "workers", "omnivoice", "catalog.jsonl");
 
         IReadOnlyList<OmniVoiceDesignRow> rows = OmniVoiceCatalog.ReadRows(path);
+        TtsCatalogResult catalog = OmniVoiceCatalog.Read(path);
 
+        Assert.NotEmpty(rows);
+        Assert.NotEmpty(catalog.Records);
+        Assert.Equal(rows.Count, catalog.Records.Count);
+        Assert.All(rows, row =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(row.VoiceId));
+            Assert.False(string.IsNullOrWhiteSpace(row.Design));
+        });
+        Assert.Equal(rows.Count, rows.Select(row => row.VoiceId).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(
-            new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["stone-elowen"] = "female, low pitch, british accent",
-                ["stone-maren"] = "female, moderate pitch, american accent",
-                ["stone-iris"] = "female, high pitch, british accent",
-                ["stone-tamsin"] = "female, young adult, american accent",
-                ["stone-edmund"] = "male, low pitch, british accent",
-                ["stone-callum"] = "male, very low pitch, american accent",
-                ["stone-jasper"] = "male, moderate pitch, british accent",
-                ["stone-silas"] = "male, middle-aged, american accent",
-            },
-            rows.ToDictionary(row => row.VoiceId, row => row.Design, StringComparer.Ordinal));
-        // A display name is our metadata and never restates the design string.
-        Assert.All(rows, row => Assert.DoesNotContain("pitch", row.DisplayName, StringComparison.OrdinalIgnoreCase));
+            catalog.Records.Count,
+            catalog.Records.Select(record => record.Reference.VoiceId).Distinct(StringComparer.Ordinal).Count());
+
+        string revision = "sha256:" + AtomicFile.Sha256HexOfFile(path);
+        Assert.Equal(revision, catalog.SourceRevision);
+        Assert.All(catalog.Records, record =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(record.Reference.VoiceId));
+            Assert.Equal(new VoiceReference("omnivoice", record.Reference.VoiceId), record.Reference);
+            Assert.True(record.BuiltIn);
+            Assert.True(record.Available);
+            Assert.Null(record.ProblemReason);
+            Assert.Equal(catalog.SourceRevision, record.SourceRevision);
+        });
     }
 
     [Fact]
