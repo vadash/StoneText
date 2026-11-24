@@ -1,3 +1,4 @@
+using StoneText.App.Audio;
 using System.Security.AccessControl;
 using StoneText.App.ProcessControl;
 using StoneText.App.Tests.Fixtures;
@@ -21,6 +22,17 @@ public sealed class BootstrapProcessCollection
 [Trait("Tier", "Slow")]
 public sealed class BootstrapProcessTests : IDisposable
 {
+
+    static BootstrapProcessTests()
+    {
+        // The real apphost resolves FFmpeg beside itself, not from the test lane's environment.
+        FfmpegTools tools = FfmpegFixture.Tools;
+        string target = Path.Combine(AppContext.BaseDirectory, FfmpegTools.RelativeDirectory);
+        Directory.CreateDirectory(target);
+        File.Copy(tools.FfmpegPath, Path.Combine(target, FfmpegTools.FfmpegName), overwrite: true);
+        File.Copy(tools.FfprobePath, Path.Combine(target, FfmpegTools.FfprobeName), overwrite: true);
+    }
+
     private readonly string _caseDirectory = WorkPaths.NewCaseDirectory("bootstrap");
 
     public BootstrapProcessTests()

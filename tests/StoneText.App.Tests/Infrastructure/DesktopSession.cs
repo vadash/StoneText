@@ -82,6 +82,7 @@ internal sealed class DesktopSession : IDisposable
             NativeMethods.CloseHandle(stdin);
 
         var process = Process.GetProcessById(info.dwProcessId);
+        _ = process.Handle;
         NativeMethods.CloseHandle(info.hProcess);
         return new AppProcess(process, WrapPipe(outRead), WrapPipe(errRead));
     }

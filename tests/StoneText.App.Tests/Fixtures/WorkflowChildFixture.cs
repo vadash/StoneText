@@ -223,7 +223,7 @@ internal static class WorkflowChildFixture
                 {
                     DataRoot = dataRoot,
                     NewConversionId = () => Guid.NewGuid().ToString("D"),
-                    Analyze = (_, _, _) => throw new InvalidOperationException("the import child never analyzes"),
+                    Analyze = (_, _, _, _) => throw new InvalidOperationException("the import child never analyzes"),
                     Providers = new TtsProviderRegistry(),
                     OutputPolicy = OutputPolicy.Create(48000, 7, 200, 600),
                     RequestedConcurrency = 2,
