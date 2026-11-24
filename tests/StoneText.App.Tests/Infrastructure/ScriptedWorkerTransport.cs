@@ -7,8 +7,7 @@ namespace StoneText.App.Tests.Infrastructure;
 /// <summary>
 /// An in-process worker transport: no process is ever spawned. The test scripts stdout and
 /// stderr lines, exit behavior, and spawn or assignment failures up front, then inspects every
-/// line the client wrote to stdin. Timing comes from small scripted delays only, never from
-/// sleeps in the test body.
+/// line the client wrote to stdin. Behavior follows client input and drained pipe lines only.
 /// </summary>
 internal sealed class ScriptedWorkerTransport : IWorkerTransport
 {
@@ -21,7 +20,7 @@ internal sealed class ScriptedWorkerTransport : IWorkerTransport
     public int ProcessId { get; set; } = 4242;
 
     /// <summary>Runs inside StartSuspended before the client sees the child: the place to enqueue
-    /// stdout lines, script stdin reactions, and schedule exits.</summary>
+    /// stdout lines, script stdin reactions, and exit on drained output.</summary>
     public Action<ScriptedWorkerChild>? OnStart;
 
     public ScriptedWorkerChild? Child { get; private set; }
@@ -99,15 +98,6 @@ internal sealed class ScriptedWorkerChild(int processId) : IWorkerChild
         Stderr.CloseSource();
     }
 
-    /// <summary>Exits with the given code after the delay, on its own thread.</summary>
-    public void ExitAfter(int milliseconds, int code) =>
-        new Thread(() =>
-        {
-            Thread.Sleep(milliseconds);
-            Exit(code);
-        })
-        { IsBackground = true }.Start();
-
     public bool WaitForExit(int milliseconds) =>
         milliseconds == 0 ? _exited.IsSet : _exited.Wait(milliseconds);
 
@@ -146,7 +136,7 @@ internal sealed class ScriptedSuspension : IWorkerSuspension
 /// </summary>
 internal sealed class ScriptedPipe : Stream
 {
-    private readonly BlockingCollection<string> _lines = new();
+    private readonly BlockingCollection<(string Line, Action? OnDrained)> _lines = new();
     private byte[] _pending = [];
     private int _pendingOffset;
 
@@ -154,16 +144,8 @@ internal sealed class ScriptedPipe : Stream
     /// work to the client's drain thread deterministically.</summary>
     public bool Drained { get; private set; }
 
-    public void Enqueue(string line) => _lines.Add(line);
-
-    /// <summary>Enqueues the line after the delay, on its own thread (late cancel answers).</summary>
-    public void EnqueueAfter(string line, int milliseconds) =>
-        new Thread(() =>
-        {
-            Thread.Sleep(milliseconds);
-            Enqueue(line);
-        })
-        { IsBackground = true }.Start();
+    /// <summary>Enqueues one line; onDrained runs once after a reader consumes it.</summary>
+    public void Enqueue(string line, Action? onDrained = null) => _lines.Add((line, onDrained));
 
     public void CloseSource()
     {
@@ -185,11 +167,12 @@ internal sealed class ScriptedPipe : Stream
     {
         if (_pendingOffset >= _pending.Length)
         {
-            if (!_lines.TryTake(out string? line, Timeout.Infinite))
+            if (!_lines.TryTake(out (string Line, Action? OnDrained) entry, Timeout.Infinite))
                 return 0;
             Drained = true;
-            _pending = Encoding.UTF8.GetBytes(line + "\n");
+            _pending = Encoding.UTF8.GetBytes(entry.Line + "\n");
             _pendingOffset = 0;
+            entry.OnDrained?.Invoke();
         }
         int taken = Math.Min(count, _pending.Length - _pendingOffset);
         Buffer.BlockCopy(_pending, _pendingOffset, buffer, offset, taken);

@@ -14,10 +14,10 @@ namespace StoneText.App.Tests.Stt;
 [Collection("WorkerProcesses")]
 public sealed class SttMergeTests
 {
-    [Fact]
-    public void Merge_gives_each_word_the_turn_it_overlaps_most()
+    public static TheoryData<string, string[], string[], double, double> MergeCases => new()
     {
-        IReadOnlyList<MergedWord> merged = RunMergeProbe("""
+        {
+            """
             {
               "words": [
                 { "text": "Alpha,", "start": 0.0, "end": 0.5 },
@@ -30,22 +30,14 @@ public sealed class SttMergeTests
                 { "start": 1.8, "end": 3.2, "speaker": "SPEAKER_01" }
               ]
             }
-            """);
-
-        Assert.Equal(
+            """,
             ["Alpha,", "beta.", "Gamma,", "delta."],
-            merged.Select(word => word.Text));
-        Assert.Equal(
             ["SPEAKER_00", "SPEAKER_00", "SPEAKER_01", "SPEAKER_01"],
-            merged.Select(word => word.Speaker));
-        Assert.Equal(0.0, merged[0].Start);
-        Assert.Equal(2.9, merged[^1].End);
-    }
-
-    [Fact]
-    public void Merge_gives_a_word_between_turns_the_nearest_turn()
-    {
-        IReadOnlyList<MergedWord> merged = RunMergeProbe("""
+            0.0,
+            2.9
+        },
+        {
+            """
             {
               "words": [
                 { "text": "Between", "start": 1.5, "end": 1.55 }
@@ -55,9 +47,25 @@ public sealed class SttMergeTests
                 { "start": 1.6, "end": 2.0, "speaker": "SPEAKER_01" }
               ]
             }
-            """);
+            """,
+            ["Between"],
+            ["SPEAKER_01"],
+            1.5,
+            1.55
+        },
+    };
 
-        Assert.Equal("SPEAKER_01", Assert.Single(merged).Speaker);
+    [Theory]
+    [MemberData(nameof(MergeCases))]
+    public void Merge_preserves_words_and_times_and_assigns_the_overlapping_or_nearest_turn(
+        string fixtureJson, string[] texts, string[] speakers, double firstStart, double lastEnd)
+    {
+        IReadOnlyList<MergedWord> merged = RunMergeProbe(fixtureJson);
+
+        Assert.Equal(texts, merged.Select(word => word.Text));
+        Assert.Equal(speakers, merged.Select(word => word.Speaker));
+        Assert.Equal(firstStart, merged[0].Start);
+        Assert.Equal(lastEnd, merged[^1].End);
     }
 
     private sealed record MergedWord(string Text, double Start, double End, string Speaker);

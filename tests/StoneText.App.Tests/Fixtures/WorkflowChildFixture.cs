@@ -163,6 +163,8 @@ internal static class WorkflowChildFixture
 
     private const string ProgramFile = """
         using System;
+        using System.Diagnostics;
+        using System.Globalization;
         using System.IO;
         using System.Threading;
         using StoneText.App.Analysis;
@@ -231,8 +233,8 @@ internal static class WorkflowChildFixture
                     CreateExportEncoder = () => throw new InvalidOperationException("the import child never exports"),
                 });
 
-            // Runs one worker through the real client inside a fresh kill-on-close job, reports the
-            // worker pid, then sleeps so the test can kill this owner process mid-run.
+            // Runs one worker through the real client inside a fresh kill-on-close job, waits for
+            // it to resume, publishes the worker pid, then blocks so the test can kill this owner.
             private static void OwnWorker(string python, string script, string resultFile, string pidFile, string stderrFile)
             {
                 using JobObject job = JobObject.CreateKillOnClose();
@@ -240,7 +242,9 @@ internal static class WorkflowChildFixture
                 string caseDirectory = Path.GetDirectoryName(resultFile)!;
                 string tempDirectory = Path.Combine(caseDirectory, "tmp");
                 Directory.CreateDirectory(tempDirectory);
-                _ = System.Threading.Tasks.Task.Run(() =>
+                var started = new System.Threading.Tasks.TaskCompletionSource<int>(
+                    System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
+                System.Threading.Tasks.Task run = System.Threading.Tasks.Task.Run(() =>
                 {
                     try
                     {
@@ -261,6 +265,7 @@ internal static class WorkflowChildFixture
                             ModelsRoot = caseDirectory,
                             HandshakeTimeout = TimeSpan.FromSeconds(60),
                             TotalTimeout = TimeSpan.FromMinutes(10),
+                            ProcessStarted = pid => started.TrySetResult(pid),
                         }, CancellationToken.None);
                     }
                     catch (Exception error)
@@ -268,9 +273,39 @@ internal static class WorkflowChildFixture
                         File.AppendAllText(stderrFile, error.ToString());
                     }
                 });
-                Thread.Sleep(1500);
-                File.WriteAllText(pidFile, client.CurrentWorkerProcessId.ToString());
+                if (!started.Task.Wait(TimeSpan.FromMinutes(1)))
+                {
+                    if (run.IsCompleted)
+                        run.GetAwaiter().GetResult();
+                    throw new TimeoutException("The worker did not start within its readiness deadline.");
+                }
+                int workerPid = started.Task.GetAwaiter().GetResult();
+                WaitUntilResumed(workerPid);
+                string pendingPidFile = pidFile + ".pending";
+                File.WriteAllText(pendingPidFile, workerPid.ToString(CultureInfo.InvariantCulture));
+                File.Move(pendingPidFile, pidFile);
                 Thread.Sleep(Timeout.Infinite);
+            }
+
+            // The process-id callback runs before job assignment. A resumed thread proves the
+            // client assigned the worker to its job before the test can kill this owner.
+            private static void WaitUntilResumed(int pid)
+            {
+                using Process process = Process.GetProcessById(pid);
+                var elapsed = Stopwatch.StartNew();
+                while (elapsed.Elapsed < TimeSpan.FromMinutes(1))
+                {
+                    process.Refresh();
+                    if (process.HasExited)
+                        throw new InvalidOperationException("The worker exited before it resumed.");
+                    foreach (ProcessThread thread in process.Threads)
+                    {
+                        if (thread.ThreadState != ThreadState.Wait || thread.WaitReason != ThreadWaitReason.Suspended)
+                            return;
+                    }
+                    Thread.Sleep(10);
+                }
+                throw new TimeoutException("The worker did not resume within its readiness deadline.");
             }
         }
         """;

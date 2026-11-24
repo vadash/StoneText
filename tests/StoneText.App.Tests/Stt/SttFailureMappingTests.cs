@@ -99,8 +99,7 @@ public sealed class SttFailureMappingTests
                     ["event"] = "error",
                     ["category"] = category,
                     ["message"] = message,
-                }));
-                child.ExitAfter(50, 1);
+                }), () => child.Exit(1));
             };
         };
     }

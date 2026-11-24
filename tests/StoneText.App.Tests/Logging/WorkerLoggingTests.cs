@@ -94,9 +94,10 @@ public sealed class WorkerLoggingTests
         {
             child.Stderr.Enqueue("BookNLP warning: slow model load");
             Assert.True(SpinWait.SpinUntil(() => child.Stderr.Drained, 5_000), "the stderr drain must run");
-            child.Stdout.Enqueue(Line(Protocol, CorrelationIdOf(request), "done", result: options.ResultFile));
             File.WriteAllText(options.ResultFile, "{}");
-            child.ExitAfter(50, 0);
+            child.Stdout.Enqueue(
+                Line(Protocol, CorrelationIdOf(request), "done", result: options.ResultFile),
+                () => child.Exit(0));
         });
         using var logs = new LogCapture();
 

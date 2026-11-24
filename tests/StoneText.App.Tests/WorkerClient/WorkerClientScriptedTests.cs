@@ -75,9 +75,8 @@ public sealed class WorkerClientScriptedTests
     /// <summary>Commits the caller-owned result file the way a sane worker would, then reports done.</summary>
     private static void CommitAndReportDone(ScriptedWorkerChild child, WorkerRunOptions options, string request)
     {
-        child.Stdout.Enqueue(Line(1, CorrelationIdOf(request), "done", result: options.ResultFile));
         File.WriteAllText(options.ResultFile, "{}");
-        child.ExitAfter(50, 0);
+        child.Stdout.Enqueue(Line(1, CorrelationIdOf(request), "done", result: options.ResultFile), () => child.Exit(0));
     }
 
     [Fact]
@@ -165,21 +164,21 @@ public sealed class WorkerClientScriptedTests
     {
         var transport = new ScriptedWorkerTransport();
         WorkerRunOptions options = Options(transport, "graceful-cancel");
+        using var cancellation = new CancellationTokenSource();
         transport.OnStart = child =>
         {
             child.Stdout.Enqueue(Line(1, null, "started"));
             child.OnStdinLine = line =>
             {
-                // Only a cancel request is answered: the run must reach its cancel path.
-                if (JsonDocument.Parse(line).RootElement.GetProperty("op").GetString() == "cancel")
-                {
-                    child.Stdout.EnqueueAfter(Line(1, CorrelationIdOf(line), "cancelled"), 30);
-                    child.ExitAfter(60, 0);
-                }
+                using JsonDocument request = JsonDocument.Parse(line);
+                string? operation = request.RootElement.GetProperty("op").GetString();
+                if (operation == "analyze")
+                    cancellation.Cancel();
+                else if (operation == "cancel")
+                    child.Stdout.Enqueue(Line(1, CorrelationIdOf(line), "cancelled"), () => child.Exit(0));
             };
         };
         var client = new BookNlpWorkerClient(transport);
-        using var cancellation = new CancellationTokenSource(200);
 
         AnalysisFailedException failure = Failure(() => client.Run(options, cancellation.Token));
 
@@ -198,10 +197,10 @@ public sealed class WorkerClientScriptedTests
         {
             CancelGracePeriod = TimeSpan.FromMilliseconds(300),
         };
-        ScriptStarted(transport);
+        using var cancellation = new CancellationTokenSource();
+        ScriptStarted(transport, (_, _) => cancellation.Cancel());
         File.WriteAllText(options.ResultFile, "a raced commit the cancel must discard");
         var client = new BookNlpWorkerClient(transport);
-        using var cancellation = new CancellationTokenSource(200);
 
         AnalysisFailedException failure = Failure(() => client.Run(options, cancellation.Token));
 
