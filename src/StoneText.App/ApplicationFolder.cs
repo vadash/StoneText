@@ -1,5 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
+using StoneText.App.BookProcessing;
 using StoneText.App.OmniVoice;
 
 namespace StoneText.App;
@@ -8,8 +9,8 @@ namespace StoneText.App;
 /// The application folder located once per run: every staged path and runtime fact the providers
 /// and workers need, all answered from one root. Opening composes the paths and reads the worker
 /// manifest for the runtime identity and the OmniVoice section; it reads no other file, validates
-/// nothing, and never throws for an asset the bundle failed to stage. The FFmpeg pair stays a
-/// use-time resolution, so a missing pair is an export failure and not an open failure.
+/// nothing, and never throws for an asset the bundle failed to stage. The FFmpeg pair and Calibre
+/// converter stay use-time resolutions, so a missing tool fails the export or import that needed it.
 /// </summary>
 internal sealed record ApplicationFolder
 {
@@ -58,4 +59,7 @@ internal sealed record ApplicationFolder
 
     /// <summary>Resolves the bundled pair on demand; a missing pair fails the export that needed it.</summary>
     public FfmpegTools ResolveFfmpeg() => FfmpegTools.Resolve(Root);
+
+    /// <summary>Resolves the bundled converter on demand; a missing tree fails the import that needed it.</summary>
+    public CalibreTools ResolveCalibre() => CalibreTools.Resolve(Root);
 }

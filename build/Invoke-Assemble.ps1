@@ -11,10 +11,10 @@
 
     Otherwise .work/portable is wiped with one robocopy /MIR pass, the target is recreated, the
     worker runtime and models trees are hard-linked from the cache, the worker sources and the
-    FFmpeg and Phonon trees are copied in, the worker manifest is copied to the bundle root, an
-    empty data folder is created, and the marker is written before Publish runs. On both paths a
-    present repo-root .env is copied to the bundle root, replacing any existing copy; an absent
-    .env skips silently and leaves the bundle-root target untouched.
+    FFmpeg, the complete Calibre tree with its license and notice, and the Phonon trees are copied
+    in, the worker manifest is copied to the bundle root, an empty data folder is created, and the
+    marker is written before Publish runs. On both paths a present repo-root .env is copied to the
+    bundle root, replacing any existing copy; an absent .env skips silently and leaves the target untouched.
 
     Assemble plus Publish share one twenty-minute wall-clock budget; the remaining seconds are
     handed to Publish as its child deadline.
@@ -31,6 +31,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'bundle/WorkerInstall.ps1')
 . (Join-Path $PSScriptRoot 'bundle/FfmpegBundle.ps1')
 . (Join-Path $PSScriptRoot 'bundle/PhononBundle.ps1')
+. (Join-Path $PSScriptRoot 'bundle/CalibreBundle.ps1')
 
 $started = [DateTime]::UtcNow
 $paths = Initialize-BuildEnv -EntryPoint 'assemble'
@@ -87,7 +88,8 @@ $pinsNewest = Get-NewestWriteTime -Path @(
     (Join-Path $repo 'build/bundle/worker-install/Pins.ps1'),
     (Join-Path $repo 'build/bundle/WorkerRuntimes.ps1'),
     (Join-Path $repo 'build/ffmpeg-manifest.json'),
-    (Join-Path $repo 'build/phonon-manifest.json')
+    (Join-Path $repo 'build/calibre-manifest.json'),
+    (Join-Path $repo 'build/bundle/CalibreBundle.ps1'),
 )
 
 $stamps = [ordered]@{
@@ -117,6 +119,7 @@ if ($upToDate) {
     Copy-FfmpegTree -Paths $paths -Destination $target | Out-Null
     Copy-PhononTree -Paths $paths -Component 'cpu' -Destination $target | Out-Null
     Copy-PhononTree -Paths $paths -Component 'cuda' -Destination $target | Out-Null
+    Copy-CalibreTree -Paths $paths -Destination $target | Out-Null
 
     Copy-Item -LiteralPath (Join-Path $paths.CacheWorker 'worker-manifest.json') `
         -Destination (Join-Path $target 'worker-manifest.json') -Force

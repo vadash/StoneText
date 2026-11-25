@@ -1,0 +1,132 @@
+using StoneText.App.BookProcessing;
+using Xunit;
+
+namespace StoneText.App.Tests.BookProcessing;
+
+public sealed class CalibreTextTests
+{
+    [Fact]
+    public void Parse_keeps_the_worked_example_text_and_heading()
+    {
+        const string text = "Chapter 1 Start\n\nHello.\n\n\"Hi.\"";
+
+        IReadOnlyList<CalibreChapter> chapters = CalibreText.Parse(text, ["Chapter 1 Start"]);
+
+        CalibreChapter chapter = Assert.Single(chapters);
+        Assert.Equal(0, chapter.SpineIndex);
+        Assert.Equal("Chapter 1 Start", chapter.Title);
+        Assert.Equal(text, chapter.Text);
+        Assert.Equal(17, text.IndexOf("Hello.", StringComparison.Ordinal));
+        Assert.Equal(25, text.IndexOf("\"Hi.\"", StringComparison.Ordinal));
+        Assert.Equal(30, text.IndexOf("\"Hi.\"", StringComparison.Ordinal) + "\"Hi.\"".Length);
+
+    }
+
+    [Fact]
+    public void Parse_creates_preamble_chapter_zero_and_keeps_chapter_order()
+    {
+        const string text = "Front matter\n\nChapter 1\nOne.\n\nChapter 2\nTwo.";
+
+        IReadOnlyList<CalibreChapter> chapters = CalibreText.Parse(text, ["Chapter 1", "Chapter 2"]);
+
+        Assert.Collection(chapters,
+            preamble =>
+            {
+                Assert.Equal(0, preamble.SpineIndex);
+                Assert.Null(preamble.Title);
+                Assert.Equal("Front matter\n\n", preamble.Text);
+            },
+            first =>
+            {
+                Assert.Equal(1, first.SpineIndex);
+                Assert.Equal("Chapter 1", first.Title);
+                Assert.Equal("Chapter 1\nOne.\n\n", first.Text);
+            },
+            second =>
+            {
+                Assert.Equal(2, second.SpineIndex);
+                Assert.Equal("Chapter 2", second.Title);
+                Assert.Equal("Chapter 2\nTwo.", second.Text);
+            });
+    }
+
+    [Fact]
+    public void Parse_preserves_utf16_offsets_after_unicode_text()
+    {
+        const string text = "序章\n\n😀 said.\n\nChapter Two\nBye.";
+
+        IReadOnlyList<CalibreChapter> chapters = CalibreText.Parse(text, ["序章", "Chapter Two"]);
+
+        int secondStart = text.IndexOf("Chapter Two", StringComparison.Ordinal);
+        Assert.Equal(2, chapters.Count);
+        Assert.Equal(text[..secondStart], chapters[0].Text);
+        Assert.Equal(text[secondStart..], chapters[1].Text);
+        Assert.Equal(secondStart + chapters[1].Text.IndexOf("Bye.", StringComparison.Ordinal),
+            text.IndexOf("Bye.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Parse_splits_only_identical_standalone_lines()
+    {
+        const string text = "Chapter 1\nA Chapter 1 mention.\n\nChapter 10\nBody.";
+
+        IReadOnlyList<CalibreChapter> chapters = CalibreText.Parse(text, ["Chapter 1", "Chapter 10"]);
+
+        Assert.Equal(2, chapters.Count);
+        Assert.Equal("Chapter 1", chapters[0].Title);
+        Assert.Equal("Chapter 10", chapters[1].Title);
+    }
+
+    [Fact]
+    public void Parse_rejects_a_chapter_with_no_text_after_its_heading()
+    {
+        Assert.Throws<CalibreTextException>(() => CalibreText.Parse("Chapter 1\n", ["Chapter 1"]));
+    }
+
+    [Fact]
+    public void Parse_rejects_a_whitespace_only_preamble()
+    {
+        Assert.Throws<CalibreTextException>(() => CalibreText.Parse("\nChapter 1\nBody.", ["Chapter 1"]));
+    }
+
+    [Fact]
+    public void Parse_rejects_zero_detected_chapters()
+    {
+        Assert.Throws<CalibreTextException>(() => CalibreText.Parse("Body text.", []));
+    }
+
+    [Fact]
+    public void Parse_rejects_a_missing_detected_title()
+    {
+        Assert.Throws<CalibreTextException>(() => CalibreText.Parse("Chapter 1\nBody.", ["Chapter 2"]));
+    }
+
+    [Fact]
+    public void Parse_rejects_duplicate_detected_titles()
+    {
+        Assert.Throws<CalibreTextException>(() =>
+            CalibreText.Parse("Chapter 1\nBody.", ["Chapter 1", "Chapter 1"]));
+    }
+
+    [Fact]
+    public void Parse_rejects_a_repeated_title_line()
+    {
+        Assert.Throws<CalibreTextException>(() =>
+            CalibreText.Parse("Chapter 1\nBody.\nChapter 1\nMore.", ["Chapter 1"]));
+    }
+
+    [Fact]
+    public void Parse_rejects_out_of_order_title_lines()
+    {
+        Assert.Throws<CalibreTextException>(() =>
+            CalibreText.Parse("Chapter 2\nTwo.\nChapter 1\nOne.", ["Chapter 1", "Chapter 2"]));
+    }
+
+    [Theory]
+    [InlineData("Chapter 1\r\nBody.")]
+    [InlineData("\uFEFFChapter 1\nBody.")]
+    public void Parse_rejects_non_canonical_text(string text)
+    {
+        Assert.Throws<CalibreTextException>(() => CalibreText.Parse(text, ["Chapter 1"]));
+    }
+}

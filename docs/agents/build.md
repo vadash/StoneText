@@ -73,10 +73,11 @@ Units run in this fixed order, each once, and the first failure aborts the run:
 | `runtime-stt` | `.work/cache/worker/runtime/stt` |
 | `models` | `.work/cache/worker/models` |
 | `ffmpeg` | `.work/cache/vendor/ffmpeg/bin` |
+| `calibre` | the complete Calibre2 tree under `.work/cache/vendor/calibre`, extracted from the hash-pinned MSI |
 | `phonon-cpu` | `.work/cache/vendor/cpu` |
 | `phonon-cuda` | `.work/cache/vendor/cuda` |
 
-A unit is one marker, `.work/cache/.state/<unit>.ready`. A marker means the unit is materialized and is skipped. When the marker is absent but the unit's sentinel path already exists, Fetch adopts it: the marker is written and the unit is skipped, so a cache that predates the markers is not fetched again. `-Force` ignores both marker and sentinel. After a unit that actually ran, its marker is written and `.work/cache/.generation` is touched so Assemble sees the change.
+A unit is one marker, `.work/cache/.state/<unit>.ready`. A marker means the unit is materialized and is skipped. When the marker is absent but the unit's sentinel path already exists, Fetch adopts it: the marker is written and the unit is skipped, so a cache that predates the markers is not fetched again. Calibre sentinel adoption is intentionally unverified and records no version or hash; `-Force` reruns the hash check and administrative extraction. After a unit that actually ran, its marker is written and `.work/cache/.generation` is touched so Assemble sees the change.
 
 The worker manifest is rewritten at the end of every run from the cache tree to `.work/cache/worker/worker-manifest.json`; it carries paths only, with no hashes, so the walk is cheap. Assemble copies it to the bundle root.
 
@@ -84,13 +85,13 @@ One-time migration: `.work/scratch/worker-bundle` is moved to `.work/cache/worke
 
 ## Assemble and Publish
 
-The target is `.work/portable/StoneText-win-x64`. The marker lives beside it at `.work/portable/.state/StoneText-win-x64.ready` and records three stamps: the newest write time under `workers/`, the newest write time of the pin files (`build/bundle/worker-install/Pins.ps1`, `build/bundle/WorkerRuntimes.ps1`, `build/ffmpeg-manifest.json`, `build/phonon-manifest.json`), and the cache generation. It records no version.
+The target is `.work/portable/StoneText-win-x64`. The marker lives beside it at `.work/portable/.state/StoneText-win-x64.ready` and records three stamps: the newest write time under `workers/`, the newest write time of the pin files (`build/bundle/worker-install/Pins.ps1`, `build/bundle/WorkerRuntimes.ps1`, `build/ffmpeg-manifest.json`, `build/calibre-manifest.json`, `build/bundle/CalibreBundle.ps1`), and the cache generation. It records no version.
 
 The bundle is up to date when the target exists and all three stamps match. Then Assemble prints `portable up to date`, relinks nothing, and calls Publish. Otherwise it:
 
 1. wipes `.work/portable` with one `robocopy /MIR` pass, so exactly one bundle folder exists;
 2. hardlinks `.work/cache/worker/runtime` and `.work/cache/worker/models` into the target;
-3. copies the worker sources, the FFmpeg tree, both Phonon components, and the worker manifest in;
+3. copies the worker sources, the FFmpeg tree, the complete Calibre2 tree with its GPL license and third-party/corresponding-source notice, both Phonon components, and the worker manifest in;
 4. creates an empty `data/`;
 5. writes the marker, then calls Publish.
 
@@ -104,7 +105,7 @@ Fetch has no whole-run budget: a cold cache is download-bound. Every fetch downl
 
 Every other run finishes inside 20 minutes, and the aim is 5 to 10. A rerun with a longer deadline is a deliberate, stated choice.
 
-Assemble and Publish share one 1200-second wall-clock budget. Assemble computes the seconds left before calling Publish and passes them as Publish's child deadline; a run with less than a second left fails as `ASSEMBLE EXPIRED`. A direct Publish run defaults to 1200 seconds. Every robocopy pass has a 600-second deadline. The test entry gives the Debug build 900 seconds and the test run 1800. Expiry kills the whole process tree and reaps it; it is a named failure, never a pass or a partial result.
+Assemble and Publish share one 1200-second wall-clock budget. Assemble computes the seconds left before calling Publish and passes them as Publish's child deadline; a run with less than a second left fails as `ASSEMBLE EXPIRED`. A direct Publish run defaults to 1200 seconds. Every robocopy pass has a 600-second deadline. The Calibre administrative installation has a 600-second deadline. The test entry gives the Debug build 900 seconds and the test run 1800. Expiry kills the whole process tree and reaps it; it is a named failure, never a pass or a partial result.
 
 ## Recovery
 
@@ -112,7 +113,7 @@ A suspected corrupt cache is answered by deleting `.work`, running `build/Invoke
 
 ## What the build no longer checks
 
-No SHA-256, byte count, manifest, release folder, staging move, version gate, SDK floor, reparse-point scan, or tree measure is written or verified. A child's exit code and one artifact existing per script are the whole verification floor: Fetch checks `python.exe`, Publish checks `StoneText.exe`, and Assemble checks its marker. There is no PowerShell formatter, analyzer, source-size, or line-count gate, and no self-test tier. A pin edited by hand reaches the downloader directly.
+No general SHA-256, byte count, manifest, release folder, staging move, version gate, SDK floor, reparse-point scan, or tree measure is written or verified. Calibre is the exception: its official MSI carries a SHA-256 pin that Fetch verifies before `msiexec /a` extraction. A pre-existing Calibre sentinel is adopted without a version or hash claim. There is no PowerShell formatter, analyzer, source-size, or line-count gate, and no self-test tier. A pin edited by hand reaches the downloader directly.
 
 ## The CUDA component
 
@@ -123,16 +124,14 @@ Fetch downloads that archive like any other pinned asset; the private release re
 The pin records the archive by URL, archive root, staged path, tool and library names, reported version, model file names and catalog; it records no hash and no size. Two inputs live in the workflow and must move with the toolkit: the kernels compile as C++17 (`NVCC_APPEND_FLAGS`), and the executable delay-loads the CUDA driver so `--version` starts without a display driver while synthesis still requires one.
 
 ## Where the files live
-
-`build/` root holds the three entry points, the test entry, `BuildKit.ps1`, and the pinned records. `build/core/` holds the build substrates every entry point loads — `ProcessRunner.ps1`, `Download.ps1` (the one downloader), and `HardLinks.ps1` — plus the smoke lane's `BuildParts.ps1`, `EvidenceRecorder.ps1`, `Verdicts.ps1`, `UiaDriver.ps1`, and `uia/` parts. `build/bundle/` holds the pinned artifacts and the worker staging: `WorkerInstall.ps1`, `PhononBundle.ps1`, `FfmpegBundle.ps1`, the `worker-install`, `rail`, and `phonon` parts. `build/verdicts/` holds the smoke verdict families. `build/phonon-cuda/` holds the CUDA pin composer and its self-test plus the entry point `.github/workflows/phonon-cuda.yml` runs. `build/smoke/` drives the built application, `build/tools/Set-GitHooks.ps1` installs the hook, and `build/patches/` owns the vendored patches.
+`build/` root holds the three entry points, the test entry, `BuildKit.ps1`, and the pinned records. `build/core/` holds the build substrates every entry point loads — `ProcessRunner.ps1`, `Download.ps1` (the one downloader), and `HardLinks.ps1` — plus the smoke lane's `BuildParts.ps1`, `EvidenceRecorder.ps1`, `Verdicts.ps1`, `UiaDriver.ps1`, and `uia/` parts. `build/bundle/` holds the pinned artifacts and the worker staging: `WorkerInstall.ps1`, `PhononBundle.ps1`, `FfmpegBundle.ps1`, `CalibreBundle.ps1`, the `worker-install`, `rail`, and `phonon` parts. `build/verdicts/` holds the smoke verdict families. `build/phonon-cuda/` holds the CUDA pin composer and its self-test plus the entry point `.github/workflows/phonon-cuda.yml` runs. `build/smoke/` drives the built application, `build/tools/Set-GitHooks.ps1` installs the hook, and `build/patches/` owns the vendored patches.
 
 ## The work root
 
 | Path | Writer | Cleaner |
 | --- | --- | --- |
 | `.work/cache/downloads` | Fetch Pins + Download.ps1 | none, trust-the-cache |
-| `.work/cache/vendor` | Fetch rail/Phonon/Ffmpeg units | in-place replace only |
-| `.work/cache/python` | Fetch Stage.ps1 | none, trust-the-cache |
+| `.work/cache/vendor` | Fetch rail/Phonon/Ffmpeg/Calibre units | in-place replace only |
 | `.work/cache/worker` runtime+models+manifest | Fetch Stage/Assembly.ps1 | whole-tree rebuild on refetch |
 | `.work/cache` nuget/dotnet-home/pip/hf + `.state`/`.generation` | tooling / Set-BuildReady | none, overwrite-only |
 | `.work/scratch/bin+obj` | MSBuild via Directory.Build.props | none, delete `.work` to reclaim |
@@ -153,7 +152,7 @@ Prefer updating the dependency when the service changes; write a patch only for 
 
 ## Pinned facts
 
-Versions and URLs live in the build records: `build/ffmpeg-manifest.json`, `build/phonon-manifest.json`, `build/bundle/worker-install/Pins.ps1`, `build/bundle/WorkerRuntimes.ps1`, `build/pip-booknlp-constraints.txt`, `build/pip-omnivoice-requirements.txt`, and `build/pip-stt-requirements.txt`. Read the record; never restate the number in prose.
+Versions and URLs live in the build records: `build/ffmpeg-manifest.json`, `build/calibre-manifest.json`, `build/phonon-manifest.json`, `build/bundle/worker-install/Pins.ps1`, `build/bundle/WorkerRuntimes.ps1`, `build/pip-booknlp-constraints.txt`, `build/pip-omnivoice-requirements.txt`, and `build/pip-stt-requirements.txt`. Read the record; never restate the number in prose.
 
 ## Vocabulary
 
@@ -167,7 +166,7 @@ One artifact group Fetch materializes as a single directory under the build cach
 The runtime, worker source, and model trees a portable bundle carries.
 
 **Portable bundle**:
-The distribution folder the build produces, named `StoneText-win-x64` under `.work/portable`; the name is fixed and carries no version, and the folder holds the hard-linked runtime and model trees and the published app.
+The distribution folder the build produces, named `StoneText-win-x64` under `.work/portable`; the name is fixed and carries no version, and the folder holds the hard-linked runtime and model trees, the copied Calibre runtime, and the published app.
 
 **Portable data folder**:
 The `data` folder beside a portable bundle's executable, chosen by an empty `data_root`.

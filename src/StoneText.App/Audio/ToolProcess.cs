@@ -39,9 +39,19 @@ internal sealed class ToolProcess : IDisposable
         IReadOnlyList<string> arguments,
         string workingDirectory,
         TimeSpan deadline,
+        CancellationToken cancellation) =>
+        Run(executable, arguments, workingDirectory, deadline, environment: null, cancellation);
+
+    /// <summary>Runs the tool with child-environment overrides and decodes stdout as UTF-8 text.</summary>
+    public ToolRunResult Run(
+        string executable,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        TimeSpan deadline,
+        IReadOnlyDictionary<string, string>? environment,
         CancellationToken cancellation)
     {
-        ToolBytesResult result = Execute(executable, arguments, workingDirectory, deadline, cancellation);
+        ToolBytesResult result = Execute(executable, arguments, workingDirectory, deadline, environment, cancellation);
         using var reader = new StreamReader(new MemoryStream(result.StandardOutput, writable: false), Encoding.UTF8);
         return new ToolRunResult(result.ExitCode, reader.ReadToEnd(), result.StandardError);
     }
@@ -53,13 +63,24 @@ internal sealed class ToolProcess : IDisposable
         string workingDirectory,
         TimeSpan deadline,
         CancellationToken cancellation) =>
-        Execute(executable, arguments, workingDirectory, deadline, cancellation);
+        RunBinary(executable, arguments, workingDirectory, deadline, environment: null, cancellation);
+
+    /// <summary>Runs the tool with child-environment overrides and returns stdout as bytes.</summary>
+    public ToolBytesResult RunBinary(
+        string executable,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        TimeSpan deadline,
+        IReadOnlyDictionary<string, string>? environment,
+        CancellationToken cancellation) =>
+        Execute(executable, arguments, workingDirectory, deadline, environment, cancellation);
 
     private ToolBytesResult Execute(
         string executable,
         IReadOnlyList<string> arguments,
         string workingDirectory,
         TimeSpan deadline,
+        IReadOnlyDictionary<string, string>? environment,
         CancellationToken cancellation)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -75,7 +96,7 @@ internal sealed class ToolProcess : IDisposable
                 executable,
                 commandLine,
                 workingDirectory,
-                WinProcess.MergedEnvironment(new Dictionary<string, string>(StringComparer.Ordinal)),
+                WinProcess.MergedEnvironment(environment ?? new Dictionary<string, string>(StringComparer.Ordinal)),
                 ChildLaunchAttributes.Low,
                 out resume);
             CurrentChildProcessId = child.ProcessId;

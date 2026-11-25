@@ -33,6 +33,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'bundle/WorkerInstall.ps1')
 . (Join-Path $PSScriptRoot 'bundle/PhononBundle.ps1')
 . (Join-Path $PSScriptRoot 'bundle/FfmpegBundle.ps1')
+. (Join-Path $PSScriptRoot 'bundle/CalibreBundle.ps1')
 
 $paths = Initialize-BuildEnv -EntryPoint 'fetch'
 $repo = $paths.Repo
@@ -119,6 +120,15 @@ $units.Add([pscustomobject]@{
         Id       = 'ffmpeg'
         Sentinel = Join-Path $paths.CacheVendor 'ffmpeg/bin/ffmpeg.exe'
         Action   = { param($unused) Install-FfmpegUnit -Paths $paths }
+        Unit     = $null
+    })
+
+# Sentinel adoption proves only that a nested converter exists. Install-CalibreUnit verifies the
+# official MSI hash; an adopted tree carries no version or hash claim in its marker.
+$units.Add([pscustomobject]@{
+        Id       = 'calibre'
+        Sentinel = Join-Path $paths.CacheVendor 'calibre/PFiles64/Calibre2/ebook-convert.exe'
+        Action   = { param($unused) Install-CalibreUnit -Paths $paths }
         Unit     = $null
     })
 
