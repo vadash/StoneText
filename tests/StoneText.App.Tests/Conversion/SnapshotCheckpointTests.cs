@@ -69,7 +69,7 @@ public sealed class SnapshotCheckpointTests
         using JsonDocument document = JsonDocument.Parse(bytes);
         JsonElement root = document.RootElement;
 
-        Assert.Equal(7, root.GetProperty("schema_version").GetInt32());
+        Assert.Equal(8, root.GetProperty("schema_version").GetInt32());
         Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
         Assert.NotEqual(0xEF, bytes[0]);
 
@@ -81,10 +81,10 @@ public sealed class SnapshotCheckpointTests
             book.GetProperty("source_sha256").GetString());
 
         JsonElement revisions = root.GetProperty("revisions");
-        Assert.Equal("epub-spine-v1", revisions.GetProperty("extraction").GetString());
-        Assert.Equal("booknlp-attribution-v1", revisions.GetProperty("analysis").GetString());
+        Assert.Equal("calibre-txt-v1", revisions.GetProperty("extraction").GetString());
+        Assert.Equal("calibre-booknlp-attribution-v1", revisions.GetProperty("analysis").GetString());
         Assert.Equal("booknlp-big", revisions.GetProperty("model").GetString());
-        Assert.Equal("lossless-chunk-v2", revisions.GetProperty("chunking").GetString());
+        Assert.Equal("calibre-chunk-v1", revisions.GetProperty("chunking").GetString());
         Assert.Equal("automatic-casting-v1", revisions.GetProperty("casting").GetString());
         Assert.Equal("provider-native-formats-v1", revisions.GetProperty("profile").GetString());
         Assert.Equal("fixture-catalog-1", revisions.GetProperty("package").GetString());
@@ -95,8 +95,10 @@ public sealed class SnapshotCheckpointTests
         JsonElement[] chapters = Array(root, "chapters");
         Assert.Equal([0, 1], chapters.Select(chapter => chapter.GetProperty("spine_index").GetInt32()).ToArray());
         Assert.All(chapters, chapter => Assert.True(chapter.GetProperty("included").GetBoolean()));
-        Assert.Equal("Ignored Title", chapters[0].GetProperty("title").GetString());
-        Assert.Equal("Text/ch01.xhtml", chapters[0].GetProperty("source_href").GetString());
+        Assert.Equal("Ignored Heading", chapters[0].GetProperty("title").GetString());
+        Assert.All(chapters, chapter => Assert.Equal(
+            ["included", "spine_index", "title"],
+            chapter.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal).ToArray()));
 
         JsonElement[] chunks = Array(root, "chunks");
         Assert.Equal(8, chunks.Length);

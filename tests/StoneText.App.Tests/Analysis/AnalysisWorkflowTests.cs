@@ -14,8 +14,6 @@ namespace StoneText.App.Tests.Analysis;
 [Collection("WorkerProcesses")]
 public sealed partial class AnalysisWorkflowTests
 {
-    private static readonly string[] ChapterHrefs = ["Text/ch01.xhtml", "Text/ch02.xhtml"];
-
     private static int _sequence;
 
     private static string AttributionEpub(string caseDirectory)
@@ -32,7 +30,8 @@ public sealed partial class AnalysisWorkflowTests
     {
         string identity = Interlocked.Increment(ref _sequence).ToString("D32");
         return BookWorkflowFixture.Open(dataRoot, () => identity,
-            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            importerFactory: AnalysisFixtures.StandardImporter());
     }
 
     [Fact]

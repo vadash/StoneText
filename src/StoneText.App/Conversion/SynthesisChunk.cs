@@ -68,6 +68,7 @@ internal static class SynthesisChunkPlanner
         var chunks = new List<SynthesisChunk>();
         foreach (Chapter chapter in includedChapters)
         {
+            IReadOnlyList<int> paragraphStarts = CalibreText.ParagraphStarts(chapter.Text);
             var planned = new List<Segment>();
             foreach (Segment segment in OrderedSegments(chapter, passages))
             {
@@ -86,7 +87,7 @@ internal static class SynthesisChunkPlanner
                 Segment segment = planned[position];
                 string text = chapter.Text[segment.Start..segment.End];
                 SeamClass seam = position + 1 < planned.Count
-                    ? ClassifySeam(chapter, segment.End, planned[position + 1].Start, text)
+                    ? ClassifySeam(paragraphStarts, segment.End, planned[position + 1].Start, text)
                     : SeamClass.Chapter;
                 chunks.Add(new SynthesisChunk(
                     index,
@@ -105,13 +106,14 @@ internal static class SynthesisChunkPlanner
     /// The seam after a chunk: a source paragraph break in the gap up to the next chunk's start
     /// wins over a sentence end; a comma, a space, or a split inside a clause reads as none.
     /// </summary>
-    private static SeamClass ClassifySeam(Chapter chapter, int previousEnd, int nextStart, string previousText)
+    private static SeamClass ClassifySeam(
+        IReadOnlyList<int> paragraphStarts, int previousEnd, int nextStart, string previousText)
     {
-        foreach (int paragraphBreak in chapter.ParagraphBreaks)
+        foreach (int paragraphStart in paragraphStarts)
         {
-            if (paragraphBreak > nextStart)
+            if (paragraphStart > nextStart)
                 break;
-            if (paragraphBreak >= previousEnd)
+            if (paragraphStart >= previousEnd)
                 return SeamClass.Paragraph;
         }
         return EndsSentence(previousText) ? SeamClass.Sentence : SeamClass.None;
@@ -183,13 +185,13 @@ internal static class SynthesisChunkPlanner
             throw new ConversionFailedException(
                 ConversionStage.Chunking,
                 $"A dialogue span [{span.CharStart}, {span.CharEnd}) lies outside chapter {chapter.SpinePosition} "
-                + $"({chapter.SourceHref}), whose text is {chapter.Text.Length} characters.");
+                + $"({chapter.Title ?? "untitled"}), whose text is {chapter.Text.Length} characters.");
         }
         if (span.CharStart < previousEnd)
         {
             throw new ConversionFailedException(
                 ConversionStage.Chunking,
-                $"Dialogue spans overlap in chapter {chapter.SpinePosition} ({chapter.SourceHref}): "
+                $"Dialogue spans overlap in chapter {chapter.SpinePosition} ({chapter.Title ?? "untitled"}): "
                 + $"a span starting at {span.CharStart} overlaps the span ending at {previousEnd}.");
         }
     }

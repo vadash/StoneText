@@ -8,7 +8,7 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 180 -WorkerFields @(
     -Prepare {
     param($smoke)
     # The picker opens in the app's working directory and its view is virtualized, so both
-    # books must be visible where the dialog opens: the 12-spine book first, the 500-chapter
+    # books must be visible where the dialog opens: the 12-chapter book first, the 500-chapter
     # book as the run's second import.
     $fixtureDir = Join-Path $smoke.SmokeRoot 'fixture-import'
     New-Item -ItemType Directory -Force -Path $fixtureDir | Out-Null
@@ -132,13 +132,13 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 180 -WorkerFields @(
     }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'fixture-file-dialog-accepted' })
 
-    # The 12-spine fixture publishes all 12 chapters, but the bounded list realizes only the rows
+    # The 12-chapter fixture publishes all 12 chapters, but the bounded list realizes only the rows
     # in view, so the proof waits on the count line and then reads that realized set. The count is
-    # scoped by the chapter row label '<spine>: <href>' (ChapterRowViewModel.Label) because the
-    # window also holds three casting accent-filter checkboxes, and the filtered sequence stays in
-    # row order for the index-based toggles below. The reads go through the saved window handle: a
-    # root-children re-scan is unreliable after the owned dialog episode, while handle-based
-    # element access reads the live subtree.
+    # scoped by the chapter row label '<ordinal>: <title or fallback>' (ChapterRowViewModel.Label)
+    # because the window also holds three casting accent-filter checkboxes, and the filtered
+    # sequence stays in row order for the index-based toggles below. The reads go through the saved
+    # window handle: a root-children re-scan is unreliable after the owned dialog episode, while
+    # handle-based element access reads the live subtree.
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
     $null = Wait-ChapterInclusion -WindowHandle $mainHwnd -ExpectedText '12 of 12 chapters included' `
         -State 'On' -Seconds 30

@@ -12,5 +12,32 @@ public interface ICalibreImporter
 public sealed record CalibreImportResult(
     string TextPath,
     string Text,
-    IReadOnlyList<CalibreChapter> Chapters);
+    IReadOnlyList<CalibreChapter> Chapters)
+{
+    public required string ChapterIndexPath { get; init; }
+}
+
+public static class CalibreChapterIndex
+{
+    public const int CurrentSchemaVersion = 1;
+
+    public static void Write(string path, IReadOnlyList<CalibreChapter> chapters)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(chapters);
+        var payload = new
+        {
+            schema_version = CurrentSchemaVersion,
+            chapters = chapters.Select(chapter => new
+            {
+                spine_index = chapter.SpineIndex,
+                title = chapter.Title,
+                start = chapter.Start,
+                length = chapter.Text.Length,
+            }),
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(payload), new System.Text.UTF8Encoding(false));
+    }
+}
 

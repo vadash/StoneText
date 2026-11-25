@@ -58,11 +58,11 @@ internal static class EpubFixtureSet
 
         // fixture.epub: twelve synthetic chapters whose spine is reversed, so a smoke check that
         // silently sorted by filename or trusted the default (already reversed) order fails.
-        string[] fixtureTexts = [.. Enumerable.Range(1, 12).Select(index => $"Chapter {index} body text.")];
+        string[] fixtureTexts = [.. Enumerable.Range(1, 12).Select(_ => "Body text.")];
         var fixture = EpubBuilder.Book()
             .WithMetadata("Smoke Fixture", "urn:uuid:00000000-0000-0000-0000-000000000002");
         for (int index = 1; index <= 12; index++)
-            fixture.AddChapter($"Text/ch{index:00}.xhtml", fixtureTexts[index - 1]);
+            fixture.AddChapterParagraphs($"Text/ch{index:00}.xhtml", $"Chapter {index}", [fixtureTexts[index - 1]]);
         fixture.SetSpineOrder(
             ["Text/ch12.xhtml", "Text/ch11.xhtml", "Text/ch10.xhtml", "Text/ch09.xhtml",
              "Text/ch08.xhtml", "Text/ch07.xhtml", "Text/ch06.xhtml", "Text/ch05.xhtml",
@@ -141,11 +141,11 @@ internal static class EpubFixtureSet
         // receives a list long enough to prove it is bounded and virtualized. The smoke imports it
         // through the real picker and counts the realized rows instead of trusting a layout claim.
         string[] scaleHrefs = [.. Enumerable.Range(1, 500).Select(index => $"Text/ch{index:000}.xhtml")];
-        string[] scaleTexts = [.. Enumerable.Range(1, 500).Select(index => $"Chapter {index} body text.")];
+        string[] scaleTexts = [.. Enumerable.Range(1, 500).Select(_ => "Body text.")];
         var scale = EpubBuilder.Book()
             .WithMetadata("Chapter Scale", "urn:uuid:00000000-0000-0000-0000-000000000500");
         for (int index = 0; index < scaleHrefs.Length; index++)
-            scale.AddChapter(scaleHrefs[index], scaleTexts[index]);
+            scale.AddChapterParagraphs(scaleHrefs[index], $"Chapter {index + 1}", [scaleTexts[index]]);
         scale.SetSpineOrder(scaleHrefs);
         string scalePath = scale.Build(directory, "chapter-scale.epub");
         books["chapter-scale.epub"] = Describe(

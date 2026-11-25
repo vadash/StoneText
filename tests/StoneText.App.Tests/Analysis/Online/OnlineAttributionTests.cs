@@ -16,8 +16,8 @@ public sealed class OnlineAttributionTests
     [Fact]
     public void Build_projects_the_roster_code_into_one_review_row_without_a_json_round_trip()
     {
-        var spanA = new SourceSpan(0, "Text/ch01.xhtml", 0, 8);
-        var spanB = new SourceSpan(0, "Text/ch01.xhtml", 9, 14);
+        var spanA = new SourceSpan(0, 0, 8);
+        var spanB = new SourceSpan(0, 9, 14);
         IReadOnlyList<SplitSentence> sentences =
         [
             new("\"Hello,\"", spanA),
@@ -55,7 +55,7 @@ public sealed class OnlineAttributionTests
     public void Missing_and_unknown_codes_become_narrator_spans_in_sentence_order()
     {
         var spans = Enumerable.Range(0, 5)
-            .Select(index => new SourceSpan(0, "Text/ch01.xhtml", index * 10, index * 10 + 5))
+            .Select(index => new SourceSpan(0, index * 10, index * 10 + 5))
             .ToArray();
         IReadOnlyList<SplitSentence> sentences = spans
             .Select((span, index) => new SplitSentence($"Sentence {index}.", span))
@@ -88,7 +88,7 @@ public sealed class OnlineAttributionTests
     public void Narrator_code_becomes_an_unknown_span()
     {
         var spans = Enumerable.Range(0, 2)
-            .Select(index => new SourceSpan(0, "Text/ch01.xhtml", index * 10, index * 10 + 5))
+            .Select(index => new SourceSpan(0, index * 10, index * 10 + 5))
             .ToArray();
         IReadOnlyList<SplitSentence> sentences = spans
             .Select((span, index) => new SplitSentence($"Sentence {index}.", span))
@@ -112,7 +112,7 @@ public sealed class OnlineAttributionTests
     public void Samples_cap_at_three_and_aliases_keep_roster_order()
     {
         var spans = Enumerable.Range(0, 5)
-            .Select(index => new SourceSpan(0, "Text/ch01.xhtml", index * 10, index * 10 + 5))
+            .Select(index => new SourceSpan(0, index * 10, index * 10 + 5))
             .ToArray();
         IReadOnlyList<SplitSentence> sentences = spans
             .Select((span, index) => new SplitSentence($"Line {index}.", span))
@@ -143,9 +143,9 @@ public sealed class OnlineAttributionTests
     [Fact]
     public void Rows_rank_by_passage_count_with_the_stable_identity_tie_break()
     {
-        var spanA = new SourceSpan(0, "Text/ch01.xhtml", 0, 5);
-        var spanB = new SourceSpan(0, "Text/ch01.xhtml", 10, 15);
-        var spanC = new SourceSpan(0, "Text/ch01.xhtml", 20, 25);
+        var spanA = new SourceSpan(0, 0, 5);
+        var spanB = new SourceSpan(0, 10, 15);
+        var spanC = new SourceSpan(0, 20, 25);
         IReadOnlyList<SplitSentence> sentences =
         [
             new("A.", spanA),
@@ -177,8 +177,8 @@ public sealed class OnlineAttributionTests
     {
         IReadOnlyList<SplitSentence> sentences =
         [
-            new("One.", new SourceSpan(0, "Text/ch01.xhtml", 0, 3)),
-            new("Two.", new SourceSpan(0, "Text/ch01.xhtml", 4, 7)),
+            new("One.", new SourceSpan(0, 0, 3)),
+            new("Two.", new SourceSpan(0, 4, 7)),
         ];
         IReadOnlyList<OnlineCharacter> roster = [new("Alice", ["Alice"], "female")];
 

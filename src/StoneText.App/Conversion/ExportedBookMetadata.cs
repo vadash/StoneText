@@ -20,11 +20,10 @@ internal sealed record ExportedBookMetadata(
     IReadOnlyList<ExportedPart> Parts)
 {
     /// <summary>
-    /// The exported shape stays at its first version because every added field is optional: an
-    /// older exported book still carries over, and the carry-over reader ignores fields it does
-    /// not know.
+    /// Schema 2 removes EPUB hrefs and identifies chapters by Calibre order and title. The
+    /// carry-over reader ignores schema and reads only characters and assignments.
     /// </summary>
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     /// <summary>
     /// Builds the record in plan order. The build is the finalization gate: a planned part without
@@ -70,7 +69,6 @@ internal sealed record ExportedBookMetadata(
                 part.FileName,
                 part.ChapterOrdinal,
                 part.SpineIndex,
-                chapter.SourceHref,
                 chapter.Title,
                 part.PartIndex,
                 part.PartCount,
@@ -113,7 +111,7 @@ internal sealed record ExportedBookMetadata(
             new ExportedSource(snapshot.Book.SourceFileName, snapshot.Book.BookStem, snapshot.Book.SourceSha256),
             snapshot.Revisions,
             [.. snapshot.Chapters.Select(chapter => new ExportedChapter(
-                chapter.SpineIndex, chapter.SourceHref, chapter.Title, chapter.Included))],
+                chapter.SpineIndex, chapter.Title, chapter.Included))],
             [.. snapshot.Characters.Select(character => new ExportedCharacter(
                 character.CharacterId,
                 character.DisplayName,
@@ -132,7 +130,7 @@ internal sealed record ExportedBookMetadata(
 internal sealed record ExportedSource(string FileName, string BookStem, string SourceSha256);
 
 /// <summary>One imported chapter's identity and inclusion choice; the title is provenance only.</summary>
-internal sealed record ExportedChapter(int SpineIndex, string SourceHref, string? Title, bool Included);
+internal sealed record ExportedChapter(int SpineIndex, string? Title, bool Included);
 
 /// <summary>One cast character with the merge membership the conversion was cast from.</summary>
 internal sealed record ExportedCharacter(
@@ -155,7 +153,6 @@ internal sealed record ExportedPart(
     string FileName,
     int ChapterOrdinal,
     int SpineIndex,
-    string SourceHref,
     string? ChapterTitle,
     int PartIndex,
     int PartCount,

@@ -19,17 +19,16 @@ internal enum BookLock
 
 /// <summary>
 /// The value a chapter row binds: the identity of the conversion that holds the chapter, the
-/// one-based spine position, the source href, and whether the chapter is included. The conversion
-/// identity and the spine position name the chapter; the href is display text, which a re-import
-/// of the same book reuses. The snapshot publishes these values instead of the live chapter, so a
-/// row can never act on a chapter the book no longer holds.
+/// one-based Calibre chapter position, the detected title, and whether the chapter is included.
+/// The conversion identity and Calibre position name the chapter. The snapshot publishes these
+/// values instead of the live chapter, so a row cannot act on a chapter the book no longer holds.
 /// </summary>
-internal sealed record ChapterInclusion(string ConversionId, int SpinePosition, string SourceHref, bool Included)
+internal sealed record ChapterInclusion(string ConversionId, int SpinePosition, string? Title, bool Included)
 {
     /// <summary>
     /// Whether this value names the chapter at <paramref name="spinePosition"/> of the import with
     /// <paramref name="conversionId"/>. A re-import takes a fresh conversion identity, so a value
-    /// from the replaced book names no chapter of the new one even when position and href match.
+    /// from the replaced book names no chapter of the new one.
     /// </summary>
     internal bool Names(string conversionId, int spinePosition) =>
         ConversionId == conversionId && SpinePosition == spinePosition;
@@ -111,7 +110,7 @@ internal sealed record BookSnapshot(
     public bool IsCastEditable => !ConversionCheckpointed && !ConversionInFlight;
 
     /// <summary>
-    /// Every chapter of the live import in spine order, as the value its row binds; empty without an
+    /// Every chapter of the live import in Calibre order, as the value its row binds; empty without an
     /// import. Each value names the conversion that published it, so a row cannot act on a chapter
     /// of a replaced book. A cleared book publishes an empty list, so a row read afterwards shows
     /// the cleared state instead of a chapter the book dropped.
@@ -120,7 +119,7 @@ internal sealed record BookSnapshot(
         Import is { } import
             ? import.Chapters
                 .Select(chapter => new ChapterInclusion(
-                    import.ConversionId, chapter.SpinePosition, chapter.SourceHref, chapter.Included))
+                    import.ConversionId, chapter.SpinePosition, chapter.Title, chapter.Included))
                 .ToArray()
             : [];
 }

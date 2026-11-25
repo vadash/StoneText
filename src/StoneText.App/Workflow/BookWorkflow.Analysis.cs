@@ -201,9 +201,35 @@ public sealed partial class BookWorkflow
             string conversionId = _newConversionId();
             ConversionWorkTree tree = _workspace.CreateConversionTree(conversionId);
 
-            // A failed extraction keeps the owned work tree: only this conversion's disposable work is
-            // affected, and discarding owned work belongs to the later conversion-lifecycle tickets.
-            IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, tree.Extraction);
+            // A failed conversion keeps the owned work tree. Calibre is the only processor; no
+            // extraction or XML fallback can turn a converter failure into a successful import.
+            CalibreImportResult converted;
+            try
+            {
+                converted = _createImporter().Import(epubPath, tree.AnalysisDirectory, CancellationToken.None);
+            }
+            catch (CalibreUnavailableException failure)
+            {
+                throw new ImportFailedException($"Calibre is unavailable: {failure.Message}");
+            }
+            catch (CalibreImportException failure)
+            {
+                string diagnostics = string.IsNullOrWhiteSpace(failure.Diagnostics)
+                    ? ""
+                    : " " + failure.Diagnostics;
+                throw new ImportFailedException($"Calibre conversion failed: {failure.Message}.{diagnostics}");
+            }
+            catch (OperationCanceledException failure)
+            {
+                throw new ImportFailedException($"EPUB import was cancelled: {failure.Message}");
+            }
+            catch (Exception failure)
+            {
+                throw new ImportFailedException($"EPUB import failed: {failure.Message}");
+            }
+            IReadOnlyList<Chapter> chapters = converted.Chapters
+                .Select(chapter => new Chapter(chapter.SpineIndex, chapter.Text, chapter.Title))
+                .ToArray();
             string sourceSha256 = AtomicFile.Sha256HexOfFile(epubPath);
             var result = new ImportResult(conversionId, originalFileName, stem, tree, chapters, sourceSha256);
             // Analysis belongs to one conversion: a fresh import drops the previous result and reopens

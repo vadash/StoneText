@@ -204,7 +204,6 @@ public static class WorkerAssets
             chapters = chapters.Select(chapter => new
             {
                 spine_index = chapter.SpineIndex,
-                source_href = chapter.SourceHref,
                 text = chapter.Text,
             }),
         };

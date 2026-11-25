@@ -127,7 +127,7 @@ public sealed partial class ConversionResumeTests
         string workRoot = ready.Tree.Root;
         string snapshotPath = ConversionWorkTree.Open(workRoot).Snapshot;
         byte[] snapshotBefore = File.ReadAllBytes(snapshotPath);
-        string[] chapterHrefs = before.Chapters.Select(chapter => chapter.SourceHref).ToArray();
+        int[] chapterSpineIndexes = before.Chapters.Select(chapter => chapter.SpineIndex).ToArray();
         string?[] chapterTitles = before.Chapters.Select(chapter => chapter.Title).ToArray();
         bool[] chapterIncluded = before.Chapters.Select(chapter => chapter.Included).ToArray();
         string[] roles = ready.Workflow.ReadSnapshot().Cast.Roles.Select(role => role.DisplayName).ToArray();
@@ -187,7 +187,7 @@ public sealed partial class ConversionResumeTests
         Assert.Equal(workRoot, restoredImport.Tree.Root);
         Assert.Equal(before.BookStem, restoredImport.BookStem);
         Assert.Equal(before.OriginalFileName, restoredImport.OriginalFileName);
-        Assert.Equal(chapterHrefs, restoredImport.Chapters.Select(chapter => chapter.SourceHref).ToArray());
+        Assert.Equal(chapterSpineIndexes, restoredImport.Chapters.Select(chapter => chapter.SpineIndex).ToArray());
         Assert.Equal(chapterTitles, restoredImport.Chapters.Select(chapter => chapter.Title).ToArray());
         Assert.Equal(chapterIncluded, restoredImport.Chapters.Select(chapter => chapter.Included).ToArray());
         Assert.All(restoredImport.Chapters, chapter => Assert.Equal("", chapter.Text));

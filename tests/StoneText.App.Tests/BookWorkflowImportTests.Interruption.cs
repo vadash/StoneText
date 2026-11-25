@@ -8,8 +8,8 @@ using Xunit;
 namespace StoneText.App.Tests;
 
 /// <summary>
-/// A real extraction process killed mid-import leaves no resume records, and the next reopen
-/// starts fresh.
+/// A real import process killed after Calibre work starts leaves no resume records, and the next
+/// reopen starts fresh.
 /// </summary>
 public sealed partial class BookWorkflowImportTests
 {
@@ -19,8 +19,8 @@ public sealed partial class BookWorkflowImportTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("interrupt");
         string dataRoot = CreateDataRoot(caseDirectory);
-        // One large chapter keeps each import's extraction+parse long enough that the
-        // termination reliably lands while owned extraction is under way.
+        // The child fixture creates analysis/calibre and blocks, so termination reliably lands
+        // while the owned import is under way without needing a real Calibre binary.
         string largeBody = string.Concat(Enumerable.Repeat("Interruption fixture sentence. ", 120_000));
         string epub = EpubBuilder.Book()
             .AddChapter("Text/big.xhtml", largeBody)
@@ -36,16 +36,16 @@ public sealed partial class BookWorkflowImportTests
             arguments: $"exec \"{childDllPath}\" import \"{dataRoot}\" \"{epub}\" 24",
             workingDirectory: caseDirectory);
 
-        // Wait until the child's owned extraction has started (a conversion work tree with the
-        // extracted archive area on disk), then terminate the process mid-flight.
+        // Wait until the child's owned Calibre work has started, then terminate the process
+        // mid-flight.
         string workRoot = Path.Combine(dataRoot, "work");
         var deadline = DateTime.UtcNow.AddMinutes(3);
         while (DateTime.UtcNow < deadline)
         {
-            bool extractionStarted = Directory.Exists(workRoot) && Directory
+            bool conversionStarted = Directory.Exists(workRoot) && Directory
                 .GetDirectories(workRoot)
-                .Any(tree => Directory.Exists(Path.Combine(tree, "analysis", "epub")));
-            if (extractionStarted)
+                .Any(tree => Directory.Exists(Path.Combine(tree, "analysis", "calibre")));
+            if (conversionStarted)
                 break;
             if (child.Process.HasExited)
             {

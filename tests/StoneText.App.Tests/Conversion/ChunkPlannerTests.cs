@@ -16,11 +16,11 @@ public sealed class ChunkPlannerTests
 {
     private const int Limit = 2000;
 
-    private static IReadOnlyList<SynthesisChunk> Plan(string chapterText, AnalysisResult? analysis = null) =>
+    private static IReadOnlyList<SynthesisChunk> Plan(string chapterText, AnalysisResult? analysis = null, int limit = Limit) =>
         SynthesisChunkPlanner.Plan(
-            [new Chapter(0, "h", chapterText)],
+            [new Chapter(0, chapterText)],
             analysis ?? Analysis("[]"),
-            Limit);
+            limit);
 
     private static AnalysisResult Analysis(string characters, string unknownSpans = "[]") =>
         ConversionTestSupport.AnalysisFor(characters, unknownSpans);
@@ -133,7 +133,7 @@ public sealed class ChunkPlannerTests
             $"[{ConversionTestSupport.Span(1, 7, 12)}]");
 
         IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan(
-            [new Chapter(0, "a", chapterOne), new Chapter(1, "b", chapterTwo)], analysis, Limit);
+            [new Chapter(0, chapterOne), new Chapter(1, chapterTwo)], analysis, Limit);
 
         Assert.Equal(
             ["narrator", "1", "narrator", "narrator", "unknown-speaker", "narrator"],
@@ -190,7 +190,7 @@ public sealed class ChunkPlannerTests
             3,
             ["Tommy"],
             ["Hi"],
-            [new SourceSpan(0, "h", 3, 5)],
+            [new SourceSpan(0, 3, 5)],
             ["2", "5"],
             new Dictionary<string, IReadOnlyDictionary<string, int>>(),
             new Dictionary<string, string>(),
@@ -248,10 +248,16 @@ public sealed class ChunkPlannerTests
     }
 
     [Fact]
-    public void A_source_paragraph_break_between_chunks_outranks_the_sentence_end()
+    public void A_blank_line_between_chunks_outranks_the_sentence_end()
     {
-        IReadOnlyList<SynthesisChunk> chunks = PlanWithBreaks("One.Two.", [4], limit: 4);
+        const string text = "One.\n\nTwo.";
+        Assert.Equal([0, 6], CalibreText.ParagraphStarts(text));
 
+        AnalysisResult analysis = Analysis(
+            ConversionTestSupport.Characters(
+                ConversionTestSupport.Character("1", $"[{ConversionTestSupport.Span(0, 0, 4)}]")),
+            $"[{ConversionTestSupport.Span(0, 6, 10)}]");
+        IReadOnlyList<SynthesisChunk> chunks = Plan(text, analysis, limit: 4);
         Assert.Equal(2, chunks.Count);
         Assert.Equal("One.", chunks[0].Text);
         Assert.Equal("Two.", chunks[1].Text);
@@ -262,7 +268,7 @@ public sealed class ChunkPlannerTests
     [Fact]
     public void A_sentence_end_without_a_paragraph_break_is_a_sentence_seam()
     {
-        IReadOnlyList<SynthesisChunk> chunks = PlanWithBreaks("One. Two.", [], limit: 6);
+        IReadOnlyList<SynthesisChunk> chunks = Plan("One. Two.", limit: 6);
 
         Assert.Equal("One.", chunks[0].Text);
         Assert.Equal(SeamClass.Sentence, chunks[0].Seam);
@@ -271,7 +277,7 @@ public sealed class ChunkPlannerTests
     [Fact]
     public void A_sentence_end_inside_closing_quotes_is_a_sentence_seam()
     {
-        IReadOnlyList<SynthesisChunk> chunks = PlanWithBreaks("He said \"Stop!\" Next.", [], limit: 16);
+        IReadOnlyList<SynthesisChunk> chunks = Plan("He said \"Stop!\" Next.", limit: 16);
 
         Assert.Equal("He said \"Stop!\" ", chunks[0].Text);
         Assert.Equal(SeamClass.Sentence, chunks[0].Seam);
@@ -280,8 +286,8 @@ public sealed class ChunkPlannerTests
     [Fact]
     public void A_comma_or_space_split_is_no_seam()
     {
-        IReadOnlyList<SynthesisChunk> comma = PlanWithBreaks("One, Two, Three.", [], limit: 6);
-        IReadOnlyList<SynthesisChunk> space = PlanWithBreaks("One Two Three", [], limit: 4);
+        IReadOnlyList<SynthesisChunk> comma = Plan("One, Two, Three.", limit: 6);
+        IReadOnlyList<SynthesisChunk> space = Plan("One Two Three", limit: 4);
 
         Assert.Equal("One,", comma[0].Text);
         Assert.Equal(SeamClass.None, comma[0].Seam);
@@ -292,18 +298,11 @@ public sealed class ChunkPlannerTests
     [Fact]
     public void The_last_chunk_of_a_chapter_carries_the_chapter_seam()
     {
-        IReadOnlyList<SynthesisChunk> chunks = PlanWithBreaks("One.", [3]);
+        IReadOnlyList<SynthesisChunk> chunks = Plan("One.");
 
         SynthesisChunk chunk = Assert.Single(chunks);
         Assert.Equal(SeamClass.Chapter, chunk.Seam);
     }
-
-    private static IReadOnlyList<SynthesisChunk> PlanWithBreaks(
-        string chapterText, int[] paragraphBreaks, int limit = Limit) =>
-        SynthesisChunkPlanner.Plan(
-            [new Chapter(0, "h", chapterText, paragraphBreaks: paragraphBreaks)],
-            Analysis("[]"),
-            limit);
 
     private static string Hash(string text) =>
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));

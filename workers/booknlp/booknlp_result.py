@@ -86,7 +86,6 @@ def _span_dict(index, quote_start, quote_end, chapters, boundaries, converters, 
     local_end = end - boundaries[chapter_index][0]
     span = {
         "spine_index": chapter["spine_index"],
-        "source_href": chapter["source_href"],
         "char_start": converters[chapter_index](local_start),
         "char_end": converters[chapter_index](local_end),
     }

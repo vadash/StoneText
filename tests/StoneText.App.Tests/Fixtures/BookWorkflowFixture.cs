@@ -1,5 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
+using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
@@ -17,6 +18,7 @@ namespace StoneText.App.Tests.Fixtures;
 /// </summary>
 internal static class BookWorkflowFixture
 {
+
     /// <summary>
     /// Opens a workflow over an existing DATA root. The optional parameter names mirror the old
     /// constructor so a call site migrates by renaming the call only.
@@ -33,7 +35,8 @@ internal static class BookWorkflowFixture
         Func<IOpusPartEncoder>? exportEncoderFactory = null,
         Func<IReadOnlySet<VoiceReference>>? excludedVoices = null,
         Func<IReadOnlyList<RememberedVoice>>? rememberedVoices = null,
-        ISampleDecoder? sampleDecoder = null) =>
+        ISampleDecoder? sampleDecoder = null,
+        Func<ICalibreImporter>? importerFactory = null) =>
         new BookWorkflow(new BookWorkflowDependencies
         {
             DataRoot = dataRoot,
@@ -48,6 +51,7 @@ internal static class BookWorkflowFixture
             IdentitySource = identitySource,
             ExcludedVoices = excludedVoices,
             RememberedVoices = rememberedVoices,
+            CreateImporter = importerFactory ?? (() => new TestEpubCalibreImporter()),
         });
 
     /// <summary>Opens a workflow and imports one EPUB into it; the import result is discarded.</summary>
@@ -63,7 +67,8 @@ internal static class BookWorkflowFixture
         int exportConcurrency = 4,
         Func<IOpusPartEncoder>? exportEncoderFactory = null,
         Func<IReadOnlySet<VoiceReference>>? excludedVoices = null,
-        Func<IReadOnlyList<RememberedVoice>>? rememberedVoices = null)
+        Func<IReadOnlyList<RememberedVoice>>? rememberedVoices = null,
+        Func<ICalibreImporter>? importerFactory = null)
     {
         BookWorkflow workflow = Open(
             dataRoot,
@@ -76,7 +81,8 @@ internal static class BookWorkflowFixture
             exportConcurrency,
             exportEncoderFactory,
             excludedVoices,
-            rememberedVoices);
+            rememberedVoices,
+            importerFactory: importerFactory);
         workflow.Import(epub);
         return workflow;
     }
@@ -94,7 +100,8 @@ internal static class BookWorkflowFixture
         int exportConcurrency = 4,
         Func<IOpusPartEncoder>? exportEncoderFactory = null,
         Func<IReadOnlySet<VoiceReference>>? excludedVoices = null,
-        Func<IReadOnlyList<RememberedVoice>>? rememberedVoices = null)
+        Func<IReadOnlyList<RememberedVoice>>? rememberedVoices = null,
+        Func<ICalibreImporter>? importerFactory = null)
     {
         BookWorkflow workflow = Imported(
             epub,
@@ -108,7 +115,8 @@ internal static class BookWorkflowFixture
             exportConcurrency,
             exportEncoderFactory,
             excludedVoices,
-            rememberedVoices);
+            rememberedVoices,
+            importerFactory: importerFactory);
         workflow.Analyze();
         return workflow;
     }

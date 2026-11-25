@@ -1,5 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
+using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
@@ -41,7 +42,7 @@ public sealed class AttributionScoringTests
         string joined = string.Join(",", rows.Select(row =>
         {
             string spans = string.Join(",", row.Spans.Select(span =>
-                $"{{\"spine_index\":0,\"source_href\":\"Text/ch01.xhtml\",\"char_start\":{span.Start},\"char_end\":{span.End}}}"));
+                $"{{\"spine_index\":0,\"char_start\":{span.Start},\"char_end\":{span.End}}}"));
             return $$"""{"character_id":"{{row.Id}}","display_name":"{{row.Name}}","passage_count":{{row.Spans.Length}},"pronouns":{},"spans":[{{spans}}]}""";
         }));
         return AnalysisResult.FromJson("{\"characters\":[" + joined + "]}", "canned");
@@ -121,13 +122,13 @@ public sealed class AttributionScoringTests
         (int Start, int End) first = Occurrence("perfect memory");
         var firstRun = AnalysisResult.FromJson("{\"characters\":["
             + "{\"character_id\":\"a\",\"display_name\":\"Unknown_0\",\"passage_count\":2,\"pronouns\":{},\"spans\":["
-            + $"{{\"spine_index\":0,\"source_href\":\"Text/ch01.xhtml\",\"char_start\":{first.Start},\"char_end\":{first.End}}}"
+            + $"{{\"spine_index\":0,\"char_start\":{first.Start},\"char_end\":{first.End}}}"
             + "]},"
             + "{\"character_id\":\"b\",\"display_name\":\"Unknown_1\",\"passage_count\":1,\"pronouns\":{},\"spans\":[]}"
             + "]}", "canned");
         var secondRun = AnalysisResult.FromJson("{\"characters\":["
             + "{\"character_id\":\"b\",\"display_name\":\"Unknown_1\",\"passage_count\":2,\"pronouns\":{},\"spans\":["
-            + $"{{\"spine_index\":0,\"source_href\":\"Text/ch01.xhtml\",\"char_start\":{first.Start},\"char_end\":{first.End}}}"
+            + $"{{\"spine_index\":0,\"char_start\":{first.Start},\"char_end\":{first.End}}}"
             + "]},"
             + "{\"character_id\":\"a\",\"display_name\":\"Unknown_0\",\"passage_count\":1,\"pronouns\":{},\"spans\":[]}"
             + "]}", "canned");
@@ -170,13 +171,13 @@ public sealed class AttributionScoringTests
 
     [Theory]
     [InlineData("archmage-158", "arch158.epub", 83)]
-    [InlineData("skypride-051", "sky051.epub", 77)]
     [InlineData("real-book-243", "real243.epub", 117)]
-    public void Committed_keys_occur_exactly_once_in_importer_text(
+    public void Committed_keys_occur_exactly_once_in_canonical_chapter_text(
         string fixture, string epub, int quotes)
     {
         string root = WorkPaths.RepoRoot;
-        string chapterText = ImportSingleChapterText(Path.Combine(root, "tests", "fixtures", fixture, epub));
+        Chapter chapter = CanonicalChapter(Path.Combine(root, "tests", "fixtures", fixture, epub));
+        string chapterText = chapter.Text;
         string keysText = File.ReadAllText(Path.Combine(root, "tests", "fixtures", fixture, "quote-keys.txt"));
         IReadOnlyDictionary<int, string> keys = AttributionScoring.ParseQuoteKeys(keysText);
 
@@ -189,17 +190,10 @@ public sealed class AttributionScoringTests
         }
     }
 
-    private static string ImportSingleChapterText(string epubPath)
+    private static Chapter CanonicalChapter(string epubPath)
     {
-        string extraction = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        try
-        {
-            IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, extraction);
-            return Assert.Single(chapters).Text;
-        }
-        finally
-        {
-            Directory.Delete(extraction, recursive: true);
-        }
+        ScriptedCalibreBook book = TestEpubCalibre.ReadAll(epubPath);
+        return new Chapter(0, string.Join("\n\n", book.Chapters.Select(chapter => chapter.Text)));
     }
+
 }

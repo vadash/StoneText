@@ -511,7 +511,7 @@ internal static class ConversionRecovery
     /// <summary>
     /// Rebuilds the import view of a recovered conversion from its snapshot. Chapter texts stay
     /// empty because the frozen text stream, not the source documents, drives synthesis; the
-    /// spine index, source href, title, and inclusion choice survive.
+    /// Calibre chapter order, title, and inclusion choice survive.
     /// </summary>
     public static ImportResult RestoreImport(ConversionRecoveryRecord record)
     {
@@ -519,7 +519,7 @@ internal static class ConversionRecovery
         Chapter[] chapters = snapshot.Chapters
             .Select(chapter =>
             {
-                var restored = new Chapter(chapter.SpineIndex, chapter.SourceHref, "", chapter.Title);
+                var restored = new Chapter(chapter.SpineIndex, "", chapter.Title);
                 restored.SetIncluded(chapter.Included);
                 return restored;
             })

@@ -30,12 +30,12 @@ internal sealed record ConversionSnapshot(
     SnapshotSynthesis Synthesis,
     OutputPolicy OutputPolicy)
 {
-    public const int CurrentSchemaVersion = 7;
+    public const int CurrentSchemaVersion = 8;
 
-    public const string ExtractionRevision = "epub-spine-v1";
-    public const string AnalysisRevision = "booknlp-attribution-v1";
+    public const string ExtractionRevision = "calibre-txt-v1";
+    public const string AnalysisRevision = "calibre-booknlp-attribution-v1";
     public const string ModelRevision = "booknlp-big";
-    public const string ChunkingRevision = "lossless-chunk-v2";
+    public const string ChunkingRevision = "calibre-chunk-v1";
     public const string CastingRevision = "automatic-casting-v1";
 
     /// <summary>The revision of the synthesis-profile rules: one native format per participating
@@ -115,7 +115,7 @@ internal sealed record ConversionSnapshot(
                 identity.PackageRevision,
                 identity.RuntimeRevision),
             import.Chapters
-                .Select(chapter => new SnapshotChapter(chapter.SpineIndex, chapter.SourceHref, chapter.Title, chapter.Included))
+                .Select(chapter => new SnapshotChapter(chapter.SpineIndex, chapter.Title, chapter.Included))
                 .ToArray(),
             [.. chunks],
             analysis.Characters
@@ -160,7 +160,7 @@ internal sealed record SnapshotRevisions(
     string Package,
     string Runtime);
 
-internal sealed record SnapshotChapter(int SpineIndex, string SourceHref, string? Title, bool Included);
+internal sealed record SnapshotChapter(int SpineIndex, string? Title, bool Included);
 
 internal sealed record SnapshotCharacter(
     string CharacterId,

@@ -26,7 +26,7 @@ function Wait-ButtonDisabled {
 # Chapters are every row of the book now, and the list virtualizes: only the rows in view are
 # realized, so a count is the realized set, never the book's chapter total. The window also holds
 # three casting accent-filter checkboxes ('US accent', 'UK accent', 'Other accents'), so the set
-# is scoped by the chapter row label '<spine>: <href>' (ChapterRowViewModel.Label); the filtered
+# is scoped by the chapter row label '<ordinal>: <title or fallback>' (ChapterRowViewModel.Label); the filtered
 # sequence stays in row order for the index-based toggles.
 function Get-ChapterCheckboxes {
     param([Parameter(Mandatory)]$Window)

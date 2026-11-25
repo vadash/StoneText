@@ -168,6 +168,7 @@ internal static class WorkflowChildFixture
         using System.IO;
         using System.Threading;
         using StoneText.App.Analysis;
+        using StoneText.App.BookProcessing;
         using StoneText.App.Conversion;
         using StoneText.App.Edge;
         using StoneText.App.ProcessControl;
@@ -231,7 +232,7 @@ internal static class WorkflowChildFixture
                     RequestedConcurrency = 2,
                     ExportConcurrency = 4,
                     CreateExportEncoder = () => throw new InvalidOperationException("the import child never exports"),
-                });
+                    CreateImporter = () => new BlockingCalibreImporter(),
 
             // Runs one worker through the real client inside a fresh kill-on-close job, waits for
             // it to resume, publishes the worker pid, then blocks so the test can kill this owner.
@@ -306,6 +307,16 @@ internal static class WorkflowChildFixture
                     Thread.Sleep(10);
                 }
                 throw new TimeoutException("The worker did not resume within its readiness deadline.");
+            }
+
+            private sealed class BlockingCalibreImporter : ICalibreImporter
+            {
+                public CalibreImportResult Import(string epubPath, string workDirectory, CancellationToken cancellationToken = default)
+                {
+                    Directory.CreateDirectory(Path.Combine(workDirectory, "calibre"));
+                    Thread.Sleep(Timeout.Infinite);
+                    throw new InvalidOperationException("the blocking import fixture cannot finish.");
+                }
             }
         }
         """;

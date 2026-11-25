@@ -39,18 +39,28 @@ public sealed class CalibreToolsTests
     public void Import_converts_once_with_canonical_options_and_contained_environment()
     {
         const string text = "Chapter 1\n\nHello 😀.\n";
-        var arranged = ArrangeFixture(text, "Detected chapter: Chapter 1\n");
+        var arranged = ArrangeFixture(text, "\tDetected chapter: Chapter 1\n");
         var importer = new CalibreImporter(arranged.Tools);
 
         CalibreImportResult result = importer.Import(arranged.InputPath, arranged.WorkDirectory, CancellationToken.None);
 
         Assert.Equal(Path.Combine(arranged.WorkDirectory, "calibre", "book.txt"), result.TextPath);
+        Assert.Equal(Path.Combine(arranged.WorkDirectory, "calibre", "chapters.json"), result.ChapterIndexPath);
         Assert.Equal(text, result.Text);
         Assert.Equal(Encoding.UTF8.GetBytes(text), File.ReadAllBytes(result.TextPath));
         CalibreChapter chapter = Assert.Single(result.Chapters);
         Assert.Equal("Chapter 1", chapter.Title);
         Assert.Equal(text, chapter.Text);
 
+        using (JsonDocument index = JsonDocument.Parse(File.ReadAllText(result.ChapterIndexPath)))
+        {
+            Assert.Equal(1, index.RootElement.GetProperty("schema_version").GetInt32());
+            JsonElement entry = Assert.Single(index.RootElement.GetProperty("chapters").EnumerateArray());
+            Assert.Equal(0, entry.GetProperty("spine_index").GetInt32());
+            Assert.Equal("Chapter 1", entry.GetProperty("title").GetString());
+            Assert.Equal(0, entry.GetProperty("start").GetInt32());
+            Assert.Equal(text.Length, entry.GetProperty("length").GetInt32());
+        }
         JsonElement capture = ReadCapture(arranged.WorkDirectory);
         Assert.Equal(new[]
         {

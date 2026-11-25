@@ -21,7 +21,6 @@ internal sealed record PlannedPart(
 internal sealed record PlannedChapter(
     int ChapterOrdinal,
     int SpineIndex,
-    string SourceHref,
     string? Title,
     long CharacterCount,
     int BaseFileNumber,
@@ -123,7 +122,7 @@ internal static class ChapterPartPlanner
             maxFileNumber = Math.Max(maxFileNumber, finalNumber);
             nextBase = (((finalNumber / step) + 1) * step);
             drafts.Add(new DraftChapter(
-                chapterOrdinal, chapter.SpineIndex, chapter.SourceHref, chapter.Title, characters, baseNumber, chunks, partCount));
+                chapterOrdinal, chapter.SpineIndex, chapter.Title, characters, baseNumber, chunks, partCount));
         }
 
         int width = Math.Max(
@@ -164,7 +163,6 @@ internal static class ChapterPartPlanner
             chapters.Add(new PlannedChapter(
                 draft.ChapterOrdinal,
                 draft.SpineIndex,
-                draft.SourceHref,
                 draft.Title,
                 draft.CharacterCount,
                 draft.BaseFileNumber,
@@ -314,7 +312,6 @@ internal static class ChapterPartPlanner
     private sealed record DraftChapter(
         int ChapterOrdinal,
         int SpineIndex,
-        string SourceHref,
         string? Title,
         long CharacterCount,
         int BaseFileNumber,

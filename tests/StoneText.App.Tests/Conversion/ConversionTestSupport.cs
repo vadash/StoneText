@@ -143,7 +143,7 @@ internal static class ConversionTestSupport
 
     public static string Span(int spineIndex, int charStart, int charEnd) =>
         $$"""
-        {"spine_index":{{spineIndex}},"source_href":"h","char_start":{{charStart}},"char_end":{{charEnd}}}
+        {"spine_index":{{spineIndex}},"char_start":{{charStart}},"char_end":{{charEnd}}}
         """;
 
     /// <summary>An Edge catalog holding the named voices, all built-in and available.</summary>

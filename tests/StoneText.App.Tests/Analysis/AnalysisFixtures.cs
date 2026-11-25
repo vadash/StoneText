@@ -1,4 +1,5 @@
 using System.Text.Json;
+using StoneText.App.BookProcessing;
 using StoneText.App.Analysis;
 using StoneText.App.ProcessControl;
 using StoneText.App.Tests.Fixtures;
@@ -35,8 +36,8 @@ internal static class AnalysisFixtures
         conversion_id = "fixture",
         chapters = new object[]
         {
-            new { spine_index = 1, source_href = "Text/ch01.xhtml", text = Chapter1Text },
-            new { spine_index = 2, source_href = "Text/ch02.xhtml", text = Chapter2Text },
+            new { spine_index = 1, text = Chapter1Text },
+            new { spine_index = 2, text = Chapter2Text },
         },
     });
 
@@ -46,10 +47,29 @@ internal static class AnalysisFixtures
         conversion_id = "fixture",
         chapters = new object[]
         {
-            new { spine_index = 1, source_href = "Text/ch01.xhtml", text = RankingChapter1Text },
-            new { spine_index = 2, source_href = "Text/ch02.xhtml", text = RankingChapter2Text },
+            new { spine_index = 1, text = RankingChapter1Text },
+            new { spine_index = 2, text = RankingChapter2Text },
         },
     });
+
+    public static Func<ICalibreImporter> StandardImporter() => ExactImporter(
+        "Ignored HeadingCover art only, no dialogue here.", Chapter1Text, Chapter2Text);
+
+    public static Func<ICalibreImporter> RankingImporter() => ExactImporter(
+        RankingChapter1Text, RankingChapter2Text);
+
+    private static Func<ICalibreImporter> ExactImporter(params string[] texts)
+    {
+        var chapters = new List<CalibreChapter>();
+        int start = 0;
+        for (int index = 0; index < texts.Length; index++)
+        {
+            chapters.Add(new(index, start, texts[index], "Ignored Heading"));
+            start += texts[index].Length + 2;
+        }
+        var book = new ScriptedCalibreBook(string.Join("\n\n", texts), chapters);
+        return () => new ScriptedCalibreImporter(book);
+    }
 
     // The shared merge book: Tom (male evidence), Anna (she/her), and Annamary (absent evidence)
     // at two dialogue passages each, so every evidence suggestion is exercised unmerged and the

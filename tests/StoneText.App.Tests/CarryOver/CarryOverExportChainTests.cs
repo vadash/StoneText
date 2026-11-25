@@ -77,7 +77,7 @@ public sealed class CarryOverExportChainTests
         using (JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(metadataPath)))
         {
             JsonElement root = document.RootElement;
-            Assert.Equal(ExportedBookMetadata.CurrentSchemaVersion, root.GetProperty("schema_version").GetInt32());
+            Assert.Equal(2, root.GetProperty("schema_version").GetInt32());
             Assert.Equal(
                 [TomId, AdaId],
                 root.GetProperty("characters").EnumerateArray()
@@ -140,18 +140,12 @@ public sealed class CarryOverExportChainTests
             throw new InvalidOperationException(
                 $"The fixture passage '{ReadyBook.ChapterOneDialogue}' is not in chapter {first.SpineIndex}.");
         }
-        var span = new SourceSpan(
-            first.SpineIndex, first.SourceHref, start, start + ReadyBook.ChapterOneDialogue.Length);
+        var span = new SourceSpan(first.SpineIndex, start, start + ReadyBook.ChapterOneDialogue.Length);
         return ConversionTestSupport.AnalysisFor(
             ConversionTestSupport.Characters(
-                ConversionTestSupport.Character(TomId, $"[{SpanJson(span)}]", "Tom"),
+                ConversionTestSupport.Character(TomId, $"[{ConversionTestSupport.Span(span.SpineIndex, span.CharStart, span.CharEnd)}]", "Tom"),
                 ConversionTestSupport.Character(AdaId, "[]", "Ada", passageCount: 0)));
     }
-
-    private static string SpanJson(SourceSpan span) =>
-        $$"""
-        {"spine_index":{{span.SpineIndex}},"source_href":"{{span.SourceHref}}","char_start":{{span.CharStart}},"char_end":{{span.CharEnd}}}
-        """;
 
     /// <summary>
     /// The first book's exported metadata document: two characters with their own ids, a manual

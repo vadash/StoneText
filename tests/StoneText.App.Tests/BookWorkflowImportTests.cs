@@ -20,12 +20,19 @@ public sealed partial class BookWorkflowImportTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory(label);
         string dataRoot = CreateDataRoot(caseDirectory);
-        var builder = EpubBuilder.Book();
+        var chapters = new List<CalibreChapter>();
+        int start = 0;
         for (int index = 1; index <= chapterCount; index++)
-            builder.AddChapter($"Text/ch{index:00}.xhtml", $"Chapter {index} body");
-        string epub = builder.Build(caseDirectory, "book.epub");
-
-        var workflow = BookWorkflowFixture.Open(dataRoot);
+        {
+            string text = $"Chapter {index}\nBody {index}.";
+            chapters.Add(new(index - 1, start, text, $"Chapter {index}"));
+            start += text.Length + 2;
+        }
+        var scriptedBook = new ScriptedCalibreBook(
+            string.Join("\n\n", chapters.Select(chapter => chapter.Text)), chapters);
+        string epub = EpubBuilder.Book().AddChapter("Text/source.xhtml", "Source body")
+            .Build(caseDirectory, "book.epub");
+        var workflow = BookWorkflowFixture.Open(dataRoot, importerFactory: () => new ScriptedCalibreImporter(scriptedBook));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot)) { PickEpubPath = () => epub };
         await model.ImportAsync();
         return (workflow, model, workflow.ReadSnapshot().Import!);

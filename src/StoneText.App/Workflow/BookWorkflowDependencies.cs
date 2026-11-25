@@ -1,5 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
+using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
@@ -40,6 +41,9 @@ internal sealed record BookWorkflowDependencies
 
     /// <summary>The export concurrency the conversion checkpoint records.</summary>
     public required int ExportConcurrency { get; init; }
+
+    /// <summary>Creates the Calibre importer only when a fresh import starts.</summary>
+    public required Func<ICalibreImporter> CreateImporter { get; init; }
 
     /// <summary>
     /// Creates the export encoder on demand. Called only when export actually starts, so a

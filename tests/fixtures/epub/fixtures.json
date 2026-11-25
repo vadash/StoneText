@@ -5,9 +5,9 @@
       "title": "Smoke Fixture",
       "identifier": "urn:uuid:00000000-0000-0000-0000-000000000002",
       "chapters": 12,
-      "words": 48,
-      "bytes": 4627,
-      "sha256": "45be5e8f5a318e55da1d59dad244113afd1a0f8b403d630541bec198fc1c053f",
+      "words": 24,
+      "bytes": 4563,
+      "sha256": "38bf9a72ee675a1b87bd609b7bf1d67f1b9ece4a908c7e1dc388201061dcfa62",
       "provenance": "synthetic 12-chapter book with a reversed spine, authored by tests/StoneText.App.Tests/Fixtures/EpubFixtureSet.cs"
     },
     "alice-tome1.epub": {
@@ -34,9 +34,9 @@
       "title": "Chapter Scale",
       "identifier": "urn:uuid:00000000-0000-0000-0000-000000000500",
       "chapters": 500,
-      "words": 2000,
-      "bytes": 145668,
-      "sha256": "2c187016976e822d4cf146a25028a09f222e8047534a5870732c843002cf7c94",
+      "words": 1000,
+      "bytes": 142954,
+      "sha256": "e6c300c34fe9b9d89c291e5016f80128a80284e9b07c7b751002cc20fb5273b6",
       "provenance": "synthetic 500-chapter book that proves the bounded virtualized chapter list, authored by tests/StoneText.App.Tests/Fixtures/EpubFixtureSet.cs"
     }
   }

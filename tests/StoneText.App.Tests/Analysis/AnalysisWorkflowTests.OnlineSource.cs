@@ -308,7 +308,7 @@ public sealed partial class AnalysisWorkflowTests
         CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
         Assert.Equal(3, alice.PassageCount);
         Assert.Equal(2, result.UnknownSpans.Count);
-        Assert.All(result.UnknownSpans, span => Assert.Equal("Text/ch01.xhtml", span.SourceHref));
+        Assert.All(result.UnknownSpans, span => Assert.Equal(0, span.SpineIndex));
     }
 
     [Fact]

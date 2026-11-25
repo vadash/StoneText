@@ -102,7 +102,7 @@ public sealed class FinalizationWorkflowTests
         using JsonDocument metadata = JsonDocument.Parse(metadataBytes);
         JsonElement root = metadata.RootElement;
         JsonNode snapshot = ConversionTestSupport.ReadNode(ConversionWorkTree.Open(completed.CopyRoot).Snapshot);
-        Assert.Equal(ExportedBookMetadata.CurrentSchemaVersion, root.GetProperty("schema_version").GetInt32());
+        Assert.Equal(2, root.GetProperty("schema_version").GetInt32());
         Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
 
         JsonElement source = root.GetProperty("source");
@@ -115,8 +115,11 @@ public sealed class FinalizationWorkflowTests
         JsonElement[] chapters = root.GetProperty("chapters").EnumerateArray().ToArray();
         Assert.Equal([0, 1], chapters.Select(chapter => chapter.GetProperty("spine_index").GetInt32()).ToArray());
         Assert.Equal(
-            ["Text/ch01.xhtml", "Text/ch02.xhtml"],
-            chapters.Select(chapter => chapter.GetProperty("source_href").GetString()!).ToArray());
+            ["Ignored Heading", "Ignored Heading"],
+            chapters.Select(chapter => chapter.GetProperty("title").GetString()!).ToArray());
+        Assert.All(chapters, chapter => Assert.Equal(
+            ["included", "spine_index", "title"],
+            chapter.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal).ToArray()));
         Assert.All(chapters, chapter => Assert.True(chapter.GetProperty("included").GetBoolean()));
 
         JsonElement character = Assert.Single(root.GetProperty("characters").EnumerateArray().ToArray());

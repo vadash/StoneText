@@ -30,12 +30,12 @@ public sealed class CastingVoicePreferencesTests
         {"characters":[
           {"character_id":"3","display_name":"Tom","passage_count":2,"aliases":["Tommy"],
            "samples":["\"Hello,\"","\"Why?\""],
-           "spans":[{"spine_index":0,"source_href":"Text/ch01.xhtml","char_start":26,"char_end":34},
-                    {"spine_index":1,"source_href":"Text/ch02.xhtml","char_start":26,"char_end":32}],
+           "spans":[{"spine_index":0,"char_start":26,"char_end":34},
+                    {"spine_index":1,"char_start":26,"char_end":32}],
            "pronouns":{"he":1,"his":1}},
           {"character_id":"12","display_name":"Anna","passage_count":2,"aliases":["Annette"],
            "samples":["\"Hi,\""],
-           "spans":[{"spine_index":0,"source_href":"Text/ch01.xhtml","char_start":45,"char_end":50}],
+           "spans":[{"spine_index":0,"char_start":45,"char_end":50}],
            "pronouns":{"she":3}}
         ]}
         """;

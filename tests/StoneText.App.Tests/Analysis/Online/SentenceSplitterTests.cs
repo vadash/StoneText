@@ -1,5 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
+using StoneText.App.BookProcessing;
 using Xunit;
 
 namespace StoneText.App.Tests.Analysis.Online;
@@ -38,9 +39,9 @@ public sealed class SentenceSplitterTests
 
         Assert.Equal(
         [
-            new SplitSentence("Hello world.", new SourceSpan(0, string.Empty, 0, 12)) { Assignable = false },
-            new SplitSentence("Bye.", new SourceSpan(0, string.Empty, 13, 17)) { Assignable = false },
-            new SplitSentence("Second line here.", new SourceSpan(1, string.Empty, 18, 35)) { Assignable = false },
+            new SplitSentence("Hello world.", new SourceSpan(0, 0, 12)) { Assignable = false },
+            new SplitSentence("Bye.", new SourceSpan(0, 13, 17)) { Assignable = false },
+            new SplitSentence("Second line here.", new SourceSpan(1, 18, 35)) { Assignable = false },
         ],
         sentences);
     }
@@ -62,8 +63,8 @@ public sealed class SentenceSplitterTests
         IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences("First here.\n\nSecond here.");
 
         Assert.Equal(2, sentences.Count);
-        Assert.Equal(new SourceSpan(0, string.Empty, 0, 11), sentences[0].Span);
-        Assert.Equal(new SourceSpan(2, string.Empty, 13, 25), sentences[1].Span);
+        Assert.Equal(new SourceSpan(0, 0, 11), sentences[0].Span);
+        Assert.Equal(new SourceSpan(0, 13, 25), sentences[1].Span);
     }
 
     [Fact]
@@ -94,8 +95,8 @@ public sealed class SentenceSplitterTests
         Assert.Equal(2, sentences.Count);
         Assert.Equal(new('a', 2000), sentences[0].Text);
         Assert.Equal(new('a', 100), sentences[1].Text);
-        Assert.Equal(new SourceSpan(0, string.Empty, 0, 2000), sentences[0].Span);
-        Assert.Equal(new SourceSpan(0, string.Empty, 2000, 2100), sentences[1].Span);
+        Assert.Equal(new SourceSpan(0, 0, 2000), sentences[0].Span);
+        Assert.Equal(new SourceSpan(0, 2000, 2100), sentences[1].Span);
         Assert.All(sentences, sentence => Assert.False(sentence.Assignable));
     }
 
@@ -103,7 +104,7 @@ public sealed class SentenceSplitterTests
     public void Split_marks_sentences_from_a_quoteless_paragraph_unassignable()
     {
         IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
-            "The wind moved through the trees.\n\"Hello,\" said Alice.");
+            "The wind moved through the trees.\n\n\"Hello,\" said Alice.");
 
         Assert.Equal([false, true], sentences.Select(sentence => sentence.Assignable));
     }
@@ -132,9 +133,9 @@ public sealed class SentenceSplitterTests
     {
         IReadOnlyList<SplitSentence> sentences =
         [
-            new(new('a', 344), new SourceSpan(0, string.Empty, 0, 344)),
-            new("***", new SourceSpan(1, string.Empty, 345, 348)),
-            new("After divider.", new SourceSpan(2, string.Empty, 349, 363)),
+            new(new('a', 344), new SourceSpan(0, 0, 344)),
+            new("***", new SourceSpan(1, 345, 348)),
+            new("After divider.", new SourceSpan(2, 349, 363)),
         ];
         IReadOnlyList<SplitBlock> blocks = SentenceSplitter.SplitIntoBlocks(sentences, 100);
 
@@ -150,9 +151,9 @@ public sealed class SentenceSplitterTests
     {
         IReadOnlyList<SplitSentence> sentences =
         [
-            new(new('a', 200), new SourceSpan(0, string.Empty, 0, 200)),
-            new("***", new SourceSpan(0, string.Empty, 201, 204)),
-            new("After divider.", new SourceSpan(0, string.Empty, 205, 219)),
+            new(new('a', 200), new SourceSpan(0, 0, 200)),
+            new("***", new SourceSpan(0, 201, 204)),
+            new("After divider.", new SourceSpan(0, 205, 219)),
         ];
         IReadOnlyList<SplitBlock> blocks = SentenceSplitter.SplitIntoBlocks(sentences, 100);
 
@@ -165,9 +166,9 @@ public sealed class SentenceSplitterTests
     {
         IReadOnlyList<SplitSentence> sentences =
         [
-            new(new('a', 344), new SourceSpan(0, string.Empty, 0, 344)),
-            new("Chapter 5", new SourceSpan(0, string.Empty, 345, 354)),
-            new("Content.", new SourceSpan(0, string.Empty, 355, 363)),
+            new(new('a', 344), new SourceSpan(0, 0, 344)),
+            new("Chapter 5", new SourceSpan(0, 345, 354)),
+            new("Content.", new SourceSpan(0, 355, 363)),
         ];
         IReadOnlyList<SplitBlock> blocks = SentenceSplitter.SplitIntoBlocks(sentences, 100);
 
@@ -184,7 +185,7 @@ public sealed class SentenceSplitterTests
         int offset = 0;
         for (int i = 0; i < 6; i++)
         {
-            sentences.Add(new SplitSentence(new('d', 200), new SourceSpan(0, string.Empty, offset, offset + 200)));
+            sentences.Add(new SplitSentence(new('d', 200), new SourceSpan(0, offset, offset + 200)));
             offset += 201;
         }
 
@@ -200,10 +201,10 @@ public sealed class SentenceSplitterTests
     {
         IReadOnlyList<SplitSentence> sentences =
         [
-            new(new('a', 344), new SourceSpan(0, string.Empty, 0, 344)),
-            new("***", new SourceSpan(0, string.Empty, 345, 348)),
-            new("***", new SourceSpan(0, string.Empty, 349, 352)),
-            new("Real content.", new SourceSpan(0, string.Empty, 353, 366)),
+            new(new('a', 344), new SourceSpan(0, 0, 344)),
+            new("***", new SourceSpan(0, 345, 348)),
+            new("***", new SourceSpan(0, 349, 352)),
+            new("Real content.", new SourceSpan(0, 353, 366)),
         ];
         IReadOnlyList<SplitBlock> blocks = SentenceSplitter.SplitIntoBlocks(sentences, 100);
 
@@ -229,19 +230,20 @@ public sealed class SentenceSplitterTests
     }
 
     [Fact]
-    public void Split_with_paragraph_breaks_separates_a_fused_quote_from_narration()
+    public void Split_uses_blank_lines_to_separate_a_fused_quote_from_narration()
     {
         string quote = "\"Six hours. No more.\"";
         string narration = "Simon was half-convinced that the man was a secret Chronomancer of some kind.";
-        string text = quote + narration;
+        string text = quote + "\n\n" + narration;
 
-        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(text, [quote.Length]);
+        Assert.Equal([0, quote.Length + 2], CalibreText.ParagraphStarts(text));
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(text);
 
         Assert.True(sentences.Count >= 2);
         Assert.Equal(quote, sentences[0].Text);
         Assert.Equal(narration, sentences[1].Text);
-        Assert.Equal(new SourceSpan(0, string.Empty, 0, quote.Length), sentences[0].Span);
-        Assert.Equal(new SourceSpan(0, string.Empty, quote.Length, text.Length), sentences[1].Span);
+        Assert.Equal(new SourceSpan(0, 0, quote.Length), sentences[0].Span);
+        Assert.Equal(new SourceSpan(0, quote.Length + 2, text.Length), sentences[1].Span);
         foreach (SplitSentence sentence in sentences)
         {
             Assert.Equal(sentence.Text, text.Substring(sentence.Span.CharStart, sentence.Span.CharEnd - sentence.Span.CharStart));
@@ -249,26 +251,16 @@ public sealed class SentenceSplitterTests
     }
 
     [Fact]
-    public void Split_with_null_or_empty_breaks_matches_the_plain_split()
+    public void Split_keeps_single_newline_sentences_in_one_paragraph()
     {
-        const string text = "Hello world. Bye.\nSecond line here.";
+        const string text = "\"Hello,\" said Alice.\nThe wind moved through the trees.";
 
-        Assert.Equal(SentenceSplitter.SplitIntoSentences(text), SentenceSplitter.SplitIntoSentences(text, null));
-        Assert.Equal(SentenceSplitter.SplitIntoSentences(text), SentenceSplitter.SplitIntoSentences(text, []));
-    }
-
-    [Fact]
-    public void Split_ignores_duplicate_unsorted_and_out_of_range_breaks()
-    {
-        string quote = "\"Six hours. No more.\"";
-        string narration = "Simon was half-convinced that the man was a secret Chronomancer of some kind.";
-        string text = quote + narration;
-
-        IReadOnlyList<SplitSentence> clean = SentenceSplitter.SplitIntoSentences(text, [quote.Length]);
-        IReadOnlyList<SplitSentence> messy = SentenceSplitter.SplitIntoSentences(
-            text, [text.Length + 40, quote.Length, quote.Length, -7, 0, text.Length]);
-
-        Assert.Equal(clean, messy);
+        Assert.Equal([0], CalibreText.ParagraphStarts(text));
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(text);
+        Assert.Equal(2, sentences.Count);
+        Assert.Equal(new SourceSpan(0, 0, 20), sentences[0].Span);
+        Assert.Equal(new SourceSpan(1, 21, text.Length), sentences[1].Span);
+        Assert.Equal([true, false], sentences.Select(sentence => sentence.Assignable));
     }
 
     [Fact]

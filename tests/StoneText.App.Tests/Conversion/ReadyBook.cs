@@ -61,7 +61,7 @@ internal static class ReadyBook
         int start = chapter.Text.IndexOf(text, StringComparison.Ordinal);
         if (start < 0)
             throw new InvalidOperationException($"The fixture passage '{text}' is not in chapter {chapter.SpineIndex}.");
-        return new SourceSpan(chapter.SpineIndex, chapter.SourceHref, start, start + text.Length);
+        return new SourceSpan(chapter.SpineIndex, start, start + text.Length);
     }
 
 }

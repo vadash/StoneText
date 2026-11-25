@@ -4,7 +4,7 @@ using StoneText.App.Workflow;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// One chapter row: every chapter of the live import gets one, in spine order. It holds the value
+/// One chapter row: every chapter of the live import gets one, in Calibre order. It holds the value
 /// the snapshot published for its chapter, which names one chapter of one import, and never a live
 /// chapter. It reads inclusion from the live snapshot, so a toggle settles through the workflow's
 /// book gate and the row reads as excluded once the book drops its chapter, which is what a row
@@ -14,7 +14,11 @@ internal sealed class ChapterRowViewModel(ChapterInclusion chapter, BookWorkflow
 {
     public int SpinePosition => chapter.SpinePosition;
 
-    public string Label => $"{chapter.SpinePosition}: {chapter.SourceHref}";
+    public string Label => $"{chapter.SpinePosition}: {ChapterLabel}";
+
+    private string ChapterLabel => string.IsNullOrWhiteSpace(chapter.Title)
+        ? $"Chapter {chapter.SpinePosition}"
+        : chapter.Title;
 
     public bool Included
     {

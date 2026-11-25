@@ -54,11 +54,17 @@ internal sealed class ConversionWorkTree
     /// <summary>Where committed native audio and its per-chunk records live.</summary>
     public string Native => Path.Combine(Root, "native");
 
-    /// <summary>Where the extracted text, the worker input and output, and the result live.</summary>
+    /// <summary>Where canonical Calibre TXT, its chapter index, and analysis files live.</summary>
     public string AnalysisDirectory => Path.Combine(Root, "analysis");
 
-    /// <summary>Where the imported EPUB is extracted for the rest of the conversion.</summary>
-    public string Extraction => Path.Combine(Root, "analysis", "epub");
+    /// <summary>The conversion-owned Calibre work directory.</summary>
+    public string CalibreDirectory => Path.Combine(AnalysisDirectory, "calibre");
+
+    /// <summary>The canonical plain UTF-8 Calibre TXT.</summary>
+    public string CalibreText => Path.Combine(CalibreDirectory, "book.txt");
+
+    /// <summary>The persisted Calibre chapter index beside the TXT.</summary>
+    public string CalibreChapterIndex => Path.Combine(CalibreDirectory, "chapters.json");
 
     /// <summary>The analysis files of this conversion: worker input, output, and result.</summary>
     public AnalysisFiles Analysis => new(

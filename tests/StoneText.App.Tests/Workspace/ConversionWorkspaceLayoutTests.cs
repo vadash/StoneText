@@ -56,12 +56,14 @@ public sealed class ConversionWorkspaceLayoutTests
     [Fact]
     public void Work_tree_answers_every_path_from_its_own_root()
     {
-        string workRoot = Path.Combine(Path.GetTempPath(), "stonetext-layout", "conv");
+        string workRoot = Path.Combine(WorkPaths.NewCaseDirectory("workspace-paths"), "conv");
         ConversionWorkTree tree = ConversionWorkTree.Open(workRoot);
 
         Assert.Equal(Path.Combine(tree.Root, "tmp"), tree.Temp);
         Assert.Equal(Path.Combine(tree.Root, "analysis"), tree.AnalysisDirectory);
-        Assert.Equal(Path.Combine(tree.Root, "analysis", "epub"), tree.Extraction);
+        Assert.Equal(Path.Combine(tree.Root, "analysis", "calibre"), tree.CalibreDirectory);
+        Assert.Equal(Path.Combine(tree.CalibreDirectory, "book.txt"), tree.CalibreText);
+        Assert.Equal(Path.Combine(tree.CalibreDirectory, "chapters.json"), tree.CalibreChapterIndex);
         Assert.Equal(Path.Combine(tree.Root, "analysis", "input.json"), tree.Analysis.InputFile);
         Assert.Equal(Path.Combine(tree.Root, "analysis", "output"), tree.Analysis.OutputDirectory);
         Assert.Equal(Path.Combine(tree.Root, "analysis", "result.json"), tree.Analysis.ResultFile);

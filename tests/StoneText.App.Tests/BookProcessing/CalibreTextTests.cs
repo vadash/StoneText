@@ -6,7 +6,7 @@ namespace StoneText.App.Tests.BookProcessing;
 public sealed class CalibreTextTests
 {
     [Fact]
-    public void Parse_keeps_the_worked_example_text_and_heading()
+    public void Parse_keeps_the_worked_example_text_heading_and_offsets()
     {
         const string text = "Chapter 1 Start\n\nHello.\n\n\"Hi.\"";
 
@@ -14,12 +14,16 @@ public sealed class CalibreTextTests
 
         CalibreChapter chapter = Assert.Single(chapters);
         Assert.Equal(0, chapter.SpineIndex);
+        Assert.Equal(0, chapter.Start);
+        Assert.Equal(text.Length, chapter.Text.Length);
         Assert.Equal("Chapter 1 Start", chapter.Title);
         Assert.Equal(text, chapter.Text);
-        Assert.Equal(17, text.IndexOf("Hello.", StringComparison.Ordinal));
+        Assert.Collection(CalibreText.ParagraphStarts(text),
+            start => Assert.Equal(0, start),
+            start => Assert.Equal(17, start),
+            start => Assert.Equal(25, start));
         Assert.Equal(25, text.IndexOf("\"Hi.\"", StringComparison.Ordinal));
         Assert.Equal(30, text.IndexOf("\"Hi.\"", StringComparison.Ordinal) + "\"Hi.\"".Length);
-
     }
 
     [Fact]
@@ -33,21 +37,68 @@ public sealed class CalibreTextTests
             preamble =>
             {
                 Assert.Equal(0, preamble.SpineIndex);
+                Assert.Equal(0, preamble.Start);
                 Assert.Null(preamble.Title);
                 Assert.Equal("Front matter\n\n", preamble.Text);
             },
             first =>
             {
                 Assert.Equal(1, first.SpineIndex);
+                Assert.Equal(14, first.Start);
                 Assert.Equal("Chapter 1", first.Title);
                 Assert.Equal("Chapter 1\nOne.\n\n", first.Text);
             },
             second =>
             {
                 Assert.Equal(2, second.SpineIndex);
+                Assert.Equal(30, second.Start);
                 Assert.Equal("Chapter 2", second.Title);
                 Assert.Equal("Chapter 2\nTwo.", second.Text);
             });
+    }
+
+    [Fact]
+    public void Parse_matches_repeated_detected_titles_in_order()
+    {
+        const string text = "Chapter 1\nOne.\nChapter 1\nTwo.";
+
+        IReadOnlyList<CalibreChapter> chapters = CalibreText.Parse(text, ["Chapter 1", "Chapter 1"]);
+
+        Assert.Collection(chapters,
+            first =>
+            {
+                Assert.Equal(0, first.SpineIndex);
+                Assert.Equal(0, first.Start);
+                Assert.Equal("Chapter 1\nOne.\n", first.Text);
+            },
+            second =>
+            {
+                Assert.Equal(1, second.SpineIndex);
+                Assert.Equal(15, second.Start);
+                Assert.Equal("Chapter 1\nTwo.", second.Text);
+            });
+    }
+
+    [Theory]
+    [InlineData("Front matter\n\nChapter 1\nBody.")]
+    [InlineData("\n \nChapter 1\nBody.")]
+    public void Parse_reproduces_the_exact_input_when_chapter_text_is_joined(string text)
+    {
+        IReadOnlyList<CalibreChapter> chapters = CalibreText.Parse(text, ["Chapter 1"]);
+
+        Assert.Equal(text, string.Concat(chapters.Select(chapter => chapter.Text)));
+    }
+
+    [Fact]
+    public void Parse_prepends_whitespace_only_preamble_to_the_first_detected_chapter()
+    {
+        const string text = "\n \nChapter 1\nBody.";
+
+        CalibreChapter chapter = Assert.Single(CalibreText.Parse(text, ["Chapter 1"]));
+
+        Assert.Equal(0, chapter.Start);
+        Assert.Equal("Chapter 1", chapter.Title);
+        Assert.Equal(text, chapter.Text);
     }
 
     [Fact]
@@ -59,10 +110,10 @@ public sealed class CalibreTextTests
 
         int secondStart = text.IndexOf("Chapter Two", StringComparison.Ordinal);
         Assert.Equal(2, chapters.Count);
+        Assert.Equal(0, chapters[0].Start);
         Assert.Equal(text[..secondStart], chapters[0].Text);
+        Assert.Equal(secondStart, chapters[1].Start);
         Assert.Equal(text[secondStart..], chapters[1].Text);
-        Assert.Equal(secondStart + chapters[1].Text.IndexOf("Bye.", StringComparison.Ordinal),
-            text.IndexOf("Bye.", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -84,12 +135,6 @@ public sealed class CalibreTextTests
     }
 
     [Fact]
-    public void Parse_rejects_a_whitespace_only_preamble()
-    {
-        Assert.Throws<CalibreTextException>(() => CalibreText.Parse("\nChapter 1\nBody.", ["Chapter 1"]));
-    }
-
-    [Fact]
     public void Parse_rejects_zero_detected_chapters()
     {
         Assert.Throws<CalibreTextException>(() => CalibreText.Parse("Body text.", []));
@@ -102,24 +147,24 @@ public sealed class CalibreTextTests
     }
 
     [Fact]
-    public void Parse_rejects_duplicate_detected_titles()
+    public void Parse_rejects_a_missing_repeated_title_occurrence()
     {
         Assert.Throws<CalibreTextException>(() =>
             CalibreText.Parse("Chapter 1\nBody.", ["Chapter 1", "Chapter 1"]));
     }
 
     [Fact]
-    public void Parse_rejects_a_repeated_title_line()
+    public void Parse_rejects_an_extra_unmatched_title_occurrence()
     {
         Assert.Throws<CalibreTextException>(() =>
-            CalibreText.Parse("Chapter 1\nBody.\nChapter 1\nMore.", ["Chapter 1"]));
+            CalibreText.Parse("Chapter 1\nOne.\nChapter 1\nTwo.\nChapter 1\nThree.", ["Chapter 1", "Chapter 1"]));
     }
 
     [Fact]
-    public void Parse_rejects_out_of_order_title_lines()
+    public void Parse_rejects_out_of_order_title_occurrences()
     {
         Assert.Throws<CalibreTextException>(() =>
-            CalibreText.Parse("Chapter 2\nTwo.\nChapter 1\nOne.", ["Chapter 1", "Chapter 2"]));
+            CalibreText.Parse("Chapter 1\nOne.\nChapter 1\nAgain.\nChapter 2\nTwo.", ["Chapter 1", "Chapter 2", "Chapter 1"]));
     }
 
     [Theory]

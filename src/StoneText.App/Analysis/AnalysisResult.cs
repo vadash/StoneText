@@ -24,7 +24,7 @@ public sealed class AnalysisFailedException(string message, AnalysisFailureKind 
     public AnalysisFailureKind Kind { get; } = kind;
 }
 
-public sealed record SourceSpan(int SpineIndex, string SourceHref, int CharStart, int CharEnd);
+public sealed record SourceSpan(int SpineIndex, int CharStart, int CharEnd);
 
 /// <summary>
 /// A character's voice-suitability preference for a casting pass: male, female, or
@@ -321,7 +321,7 @@ public sealed class AnalysisResult
                 character.PassageCount,
                 character.Aliases ?? [],
                 character.Samples ?? [],
-                (character.Spans ?? []).Select(span => new SourceSpan(span.SpineIndex, span.SourceHref ?? "", span.CharStart, span.CharEnd)).ToArray(),
+                (character.Spans ?? []).Select(span => new SourceSpan(span.SpineIndex, span.CharStart, span.CharEnd)).ToArray(),
                 [characterId],
                 new Dictionary<string, IReadOnlyDictionary<string, int>>
                 {
@@ -331,7 +331,7 @@ public sealed class AnalysisResult
                 new Dictionary<string, CastingPreference>()));
         }
         IReadOnlyList<SourceSpan> unknownSpans = (raw.UnknownSpans ?? [])
-            .Select(span => new SourceSpan(span.SpineIndex, span.SourceHref ?? "", span.CharStart, span.CharEnd))
+            .Select(span => new SourceSpan(span.SpineIndex, span.CharStart, span.CharEnd))
             .ToArray();
         return FromRows(characters, unknownSpans, raw.Measurements);
     }
@@ -407,8 +407,6 @@ public sealed class AnalysisResult
         [JsonPropertyName("spine_index")]
         public int SpineIndex { get; set; }
 
-        [JsonPropertyName("source_href")]
-        public string? SourceHref { get; set; }
 
         [JsonPropertyName("char_start")]
         public int CharStart { get; set; }

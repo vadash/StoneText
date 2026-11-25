@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Threading;
+using StoneText.App.BookProcessing;
 using Serilog;
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
@@ -115,6 +116,7 @@ public partial class App : Application
             DataRoot = _bootstrap.Config.DataRoot,
             NewConversionId = () => Guid.NewGuid().ToString("D"),
             Analyze = new BookNlpAnalyzer(_bootstrap.Folder.BookNlp).Analyze,
+            CreateImporter = () => new CalibreImporter(folder.ResolveCalibre()),
             Providers = providers,
             OutputPolicy = outputPolicy,
             RequestedConcurrency = _bootstrap.Config.EdgeConcurrency,

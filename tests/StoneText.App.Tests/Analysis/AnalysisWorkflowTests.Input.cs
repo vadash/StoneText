@@ -38,12 +38,14 @@ public sealed partial class AnalysisWorkflowTests
 
         using JsonDocument input = JsonDocument.Parse(File.ReadAllText(seen!.InputFile));
         Assert.Equal(
-            [new { spine_index = 1, source_href = "Text/ch01.xhtml" }],
+            [new { spine_index = 1 }],
             input.RootElement.GetProperty("chapters").EnumerateArray().Select(chapter => new
             {
                 spine_index = chapter.GetProperty("spine_index").GetInt32(),
-                source_href = chapter.GetProperty("source_href").GetString()!,
             }).ToArray());
+        Assert.All(input.RootElement.GetProperty("chapters").EnumerateArray(), chapter => Assert.Equal(
+            ["spine_index", "text"],
+            chapter.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal).ToArray()));
     }
 
     [Fact]
@@ -75,7 +77,8 @@ public sealed partial class AnalysisWorkflowTests
             epub,
             (job, token, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress),
             dataRoot,
-            () => "22222222-2222-2222-2222-222222222222");
+            () => "22222222-2222-2222-2222-222222222222",
+            importerFactory: AnalysisFixtures.RankingImporter());
 
         // Counts descend (4, 2, 2, 2); equal counts break numerically (8, 23, 31), never
         // lexicographically ("23" < "31" < "8"). Aliases flow through to the review.
@@ -102,7 +105,8 @@ public sealed partial class AnalysisWorkflowTests
             epub,
             (job, token, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress),
             dataRoot,
-            () => "33333333-3333-3333-3333-333333333333");
+            () => "33333333-3333-3333-3333-333333333333",
+            importerFactory: AnalysisFixtures.RankingImporter());
 
         CharacterReview zoe = workflow.ReadSnapshot().Analysis!.Characters.Single(character => character.CharacterId == "5");
         // Four passages yield at most three samples (the visible cap).
@@ -130,7 +134,8 @@ public sealed partial class AnalysisWorkflowTests
             [(1, "\"Hello there. How are you?\""), (2, "\"Yes.\"")],
             tom.Spans.Select(span => (span.SpineIndex,
                 (span.SpineIndex == 1 ? chapterOne.Text : chapterTwo.Text)[span.CharStart..span.CharEnd])).ToArray());
-        Assert.All(tom.Spans, span => Assert.Contains(
-            span.SourceHref, ChapterHrefs));
+        Assert.Equal(
+            [1, 2],
+            tom.Spans.Select(span => span.SpineIndex).Distinct().OrderBy(spine => spine).ToArray());
     }
 }

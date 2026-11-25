@@ -43,6 +43,7 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
 
         string conversionRoot = Path.Combine(Path.GetFullPath(workDirectory), "calibre");
         string outputPath = Path.Combine(conversionRoot, "book.txt");
+        string indexPath = Path.Combine(conversionRoot, "chapters.json");
         string diagnostics = "";
         try
         {
@@ -51,6 +52,7 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
             Directory.CreateDirectory(configDirectory);
             Directory.CreateDirectory(tempDirectory);
             File.Delete(outputPath);
+            File.Delete(indexPath);
 
             var environment = new Dictionary<string, string>(StringComparer.Ordinal)
             {
@@ -81,36 +83,37 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
             string text = ReadCanonicalText(outputPath);
             List<string> titles = DetectedChapterTitles(result.StandardOutput);
             IReadOnlyList<CalibreChapter> chapters = CalibreText.Parse(text, titles);
-            return new CalibreImportResult(outputPath, text, chapters);
+            CalibreChapterIndex.Write(indexPath, chapters);
+            return new CalibreImportResult(outputPath, text, chapters) { ChapterIndexPath = indexPath };
         }
         catch (OperationCanceledException)
         {
-            DeletePartialOutput(outputPath);
+            DeletePartialOutput(outputPath, indexPath);
             throw;
         }
         catch (CalibreImportException)
         {
-            DeletePartialOutput(outputPath);
+            DeletePartialOutput(outputPath, indexPath);
             throw;
         }
         catch (CalibreTextException failure)
         {
-            DeletePartialOutput(outputPath);
+            DeletePartialOutput(outputPath, indexPath);
             throw new CalibreImportException("Calibre produced malformed chapter output.", diagnostics, failure);
         }
         catch (DecoderFallbackException failure)
         {
-            DeletePartialOutput(outputPath);
+            DeletePartialOutput(outputPath, indexPath);
             throw new CalibreImportException("Calibre TXT output is not valid UTF-8.", diagnostics, failure);
         }
         catch (OpusEncodingException failure)
         {
-            DeletePartialOutput(outputPath);
+            DeletePartialOutput(outputPath, indexPath);
             throw new CalibreImportException("Calibre conversion could not complete.", diagnostics, failure);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            DeletePartialOutput(outputPath);
+            DeletePartialOutput(outputPath, indexPath);
             throw new CalibreImportException("Calibre conversion could not access its work area.", diagnostics, failure);
         }
     }
@@ -125,6 +128,7 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
         foreach (string rawLine in output.Split('\n'))
         {
             string line = rawLine.Length > 0 && rawLine[^1] == '\r' ? rawLine[..^1] : rawLine;
+            line = line.TrimStart();
             if (line.StartsWith(DetectedChapterPrefix, StringComparison.Ordinal))
                 titles.Add(line[DetectedChapterPrefix.Length..]);
         }
@@ -141,11 +145,12 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
             : combined;
     }
 
-    private static void DeletePartialOutput(string path)
+    private static void DeletePartialOutput(params string[] paths)
     {
         try
         {
-            File.Delete(path);
+            foreach (string path in paths)
+                File.Delete(path);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {

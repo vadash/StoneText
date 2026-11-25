@@ -710,6 +710,6 @@ function Get-SmokeCachedAnalysis {
     }
     return [pscustomobject]@{
         Path         = $script:SmokeCachedAnalysisPath
-        Substitution = 'cached analysis result build/smoke/fixtures/CachedAnalysis.json (recorded from a live offline BookNLP run on 2026-11-15); the real BookNLP model was NOT exercised'
+        Substitution = 'cached analysis result build/smoke/fixtures/CachedAnalysis.json (derived from a live offline BookNLP run on 2026-11-15; spans and samples remapped to Calibre TXT with whitespace-normalized matching); the real BookNLP model was NOT exercised'
     }
 }

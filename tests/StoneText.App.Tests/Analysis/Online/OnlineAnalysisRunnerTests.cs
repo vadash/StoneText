@@ -27,10 +27,10 @@ public sealed class OnlineAnalysisRunnerTests
             """{"merges":[]}""");
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
         const string narration = "The wind moved through the trees.";
-        string text = "\"Hello Bob,\" said Alice. \"Hi Alice,\" replied Bob. \"Stay back,\" said the Tower.\n" + narration;
+        string text = "\"Hello Bob,\" said Alice. \"Hi Alice,\" replied Bob. \"Stay back,\" said the Tower.\n\n" + narration;
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         Assert.Equal(
@@ -79,7 +79,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         CharacterReview boris = Assert.Single(result.Characters);
@@ -108,7 +108,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         CharacterReview sykora = Assert.Single(result.Characters);
@@ -136,7 +136,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         Assert.Equal(["Alexander Gray", "Mary"], result.Characters.Select(character => character.DisplayName).ToArray());
@@ -167,7 +167,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         Assert.Equal(
@@ -192,7 +192,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         CharacterReview alexander = Assert.Single(result.Characters);
@@ -217,7 +217,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         CharacterReview erf = Assert.Single(result.Characters);
@@ -241,7 +241,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         CharacterReview aikerim = Assert.Single(result.Characters);
@@ -268,7 +268,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         CharacterReview sulla = result.Characters.Single(character => character.DisplayName == "Sulla");
@@ -293,7 +293,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         CharacterReview domina = Assert.Single(result.Characters);
@@ -317,7 +317,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         Assert.Equal(["Domina", "Protagonist"], result.Characters.Select(character => character.DisplayName).ToArray());
@@ -339,7 +339,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         CharacterReview domina = Assert.Single(result.Characters);
@@ -361,7 +361,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         CharacterReview bob = Assert.Single(result.Characters);
@@ -385,7 +385,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory));
 
         CharacterReview alice = Assert.Single(result.Characters);
@@ -406,7 +406,7 @@ public sealed class OnlineAnalysisRunnerTests
 
         string text = "\"Hello,\" said Alice. The wind moved through the trees.";
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory),
             null,
             CancellationToken.None);
@@ -426,10 +426,10 @@ public sealed class OnlineAnalysisRunnerTests
         FakeWire wire = ScriptedWire();
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
         const string narration = "The wind moved through the trees.";
-        string text = "\"Hello,\" said Alice.\n" + narration;
+        string text = "\"Hello,\" said Alice.\n\n" + narration;
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory),
             null,
             CancellationToken.None);
@@ -463,7 +463,7 @@ public sealed class OnlineAnalysisRunnerTests
             Enumerable.Range(0, 10).Select(index => $"\"Line {index},\" said Alice."));
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
+            [new Chapter(0, text)],
             Options(wire.AppDirectory),
             null,
             CancellationToken.None);
@@ -477,32 +477,28 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
-    public async Task Paragraph_breaks_split_a_fused_quote_from_its_narration()
+    public async Task Blank_lines_split_a_fused_quote_from_its_narration()
     {
         string quote = "\"Six hours. No more.\"";
         string narration = "Simon was half-convinced that the man was a secret Chronomancer of some kind.";
-        string text = quote + narration;
-        Assert.Single(SentenceSplitter.SplitIntoSentences(text));
+        string text = quote + "\n\n" + narration;
+        Assert.Equal([0, quote.Length + 2], CalibreText.ParagraphStarts(text));
 
         FakeWire wire = ScriptedWire();
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
-        AnalysisResult plain = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text)],
-            Options(wire.AppDirectory),
-            null,
-            CancellationToken.None);
-        AnalysisResult broken = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", text, null, [quote.Length])],
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, text)],
             Options(wire.AppDirectory),
             null,
             CancellationToken.None);
 
-        Assert.Single(plain.Characters);
-        CharacterReview quoted = Assert.Single(broken.Characters);
+        CharacterReview quoted = Assert.Single(result.Characters);
         SourceSpan quoteSpan = Assert.Single(quoted.Spans);
+        Assert.Equal(0, quoteSpan.SpineIndex);
         Assert.Equal(quote, text.Substring(quoteSpan.CharStart, quoteSpan.CharEnd - quoteSpan.CharStart));
-        SourceSpan narrationSpan = Assert.Single(broken.UnknownSpans);
+        SourceSpan narrationSpan = Assert.Single(result.UnknownSpans);
+        Assert.Equal(0, narrationSpan.SpineIndex);
         Assert.Equal(narration, text.Substring(narrationSpan.CharStart, narrationSpan.CharEnd - narrationSpan.CharStart));
     }
 
@@ -516,7 +512,7 @@ public sealed class OnlineAnalysisRunnerTests
         string chapterText = string.Join("\n", Enumerable.Range(0, 400).Select(index => $"\"Line {index},\" said Alice. Sentence {index} here with enough words to fill blocks and push the splitter past its budget."));
 
         await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", chapterText)],
+            [new Chapter(0, chapterText)],
             Options(wire.AppDirectory, maxConcurrency: 2),
             null,
             CancellationToken.None);
@@ -552,7 +548,7 @@ public sealed class OnlineAnalysisRunnerTests
 
         AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
             () => runner.AnalyzeAsync(
-                [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice.")],
+                [new Chapter(0, "\"Hello,\" said Alice.")],
                 new OnlineAnalysisOptions(appDirectory, 2, false),
                 null,
                 CancellationToken.None));
@@ -581,7 +577,7 @@ public sealed class OnlineAnalysisRunnerTests
 
         AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
             () => runner.AnalyzeAsync(
-                [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice.")],
+                [new Chapter(0, "\"Hello,\" said Alice.")],
                 Options(wire.AppDirectory),
                 null,
                 CancellationToken.None));
@@ -600,7 +596,7 @@ public sealed class OnlineAnalysisRunnerTests
 
         AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
             () => runner.AnalyzeAsync(
-                [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice.")],
+                [new Chapter(0, "\"Hello,\" said Alice.")],
                 Options(wire.AppDirectory),
                 null,
                 CancellationToken.None));
@@ -623,7 +619,7 @@ public sealed class OnlineAnalysisRunnerTests
             Enumerable.Range(0, 600).Select(index => $"\"Line {index},\" said Alice. Sentence {index} carries enough words to push the extract stage past its block budget."));
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", chapterText)],
+            [new Chapter(0, chapterText)],
             Options(wire.AppDirectory),
             null,
             CancellationToken.None);
@@ -642,7 +638,7 @@ public sealed class OnlineAnalysisRunnerTests
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
 
         AnalysisResult result = await runner.AnalyzeAsync(
-            [new Chapter(0, "Text/ch01.xhtml", "\"Explain.\" Domina folded her arms. \"What do you need first?\"")],
+            [new Chapter(0, "\"Explain.\" Domina folded her arms. \"What do you need first?\"")],
             Options(wire.AppDirectory),
             null,
             CancellationToken.None);

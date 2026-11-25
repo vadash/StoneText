@@ -28,12 +28,12 @@ public sealed class CharacterReviewTests
         {"characters":[
           {"character_id":"3","display_name":"Tom","passage_count":2,"aliases":["Tommy"],
            "samples":["\"Hello,\"","\"Why?\""],
-           "spans":[{"spine_index":0,"source_href":"Text/ch01.xhtml","char_start":26,"char_end":34},
-                    {"spine_index":1,"source_href":"Text/ch02.xhtml","char_start":26,"char_end":32}],
+           "spans":[{"spine_index":0,"char_start":26,"char_end":34},
+                    {"spine_index":1,"char_start":26,"char_end":32}],
            "pronouns":{"he":1,"his":1}},
           {"character_id":"12","display_name":"Anna","passage_count":2,"aliases":["Annette"],
            "samples":["\"Hi,\""],
-           "spans":[{"spine_index":0,"source_href":"Text/ch01.xhtml","char_start":45,"char_end":50}],
+           "spans":[{"spine_index":0,"char_start":45,"char_end":50}],
            "pronouns":{"she":3}},
           {"character_id":"15","display_name":"Annamary","passage_count":1,"aliases":["Mary Ann"],
            "samples":[],"spans":[],"pronouns":{}},
@@ -335,7 +335,8 @@ public sealed class CharacterReviewTests
                 return AnalysisResult.FromJson(CannedJson, job.ResultFile);
             },
             dataRoot,
-            () => "55555555-5555-5555-5555-555555555555");
+            () => "55555555-5555-5555-5555-555555555555",
+            importerFactory: CannedImporter);
         ImportResult import = workflow.ReadSnapshot().Import!;
         string resultFile = import.Tree.Analysis.ResultFile;
         string resultBefore = File.ReadAllText(resultFile);
@@ -369,9 +370,19 @@ public sealed class CharacterReviewTests
                 return AnalysisResult.FromJson(CannedJson, job.ResultFile);
             },
             dataRoot,
-            () => "44444444-4444-4444-4444-444444444444");
+            () => "44444444-4444-4444-4444-444444444444",
+            importerFactory: CannedImporter);
         return workflow;
     }
+
+    private static Func<ICalibreImporter> CannedImporter => () => new ScriptedCalibreImporter(
+        new ScriptedCalibreBook(
+            "Ignored Heading" + Chapter1Body + "\n\nIgnored Heading" + Chapter2Body,
+            [
+                new(0, 0, "Ignored Heading" + Chapter1Body, "Ignored Heading"),
+                new(1, "Ignored Heading".Length + Chapter1Body.Length + 2,
+                    "Ignored Heading" + Chapter2Body, "Ignored Heading"),
+            ]));
 
     private static string CannedEpub(string caseDirectory)
     {

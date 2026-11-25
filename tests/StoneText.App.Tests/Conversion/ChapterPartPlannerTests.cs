@@ -299,7 +299,7 @@ public sealed class ChapterPartPlannerTests
         Assert.Contains("not re-encoded", failure.Message, StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static SnapshotChapter Chapter(int spine) => new(spine, $"Text/ch{spine:D2}.xhtml", $"Chapter {spine}", true);
+    internal static SnapshotChapter Chapter(int spine) => new(spine, $"Chapter {spine}", true);
 
     internal static SynthesisChunk Chunk(int index, int spine, int characters, char fill = 'a') =>
         new(index, $"chunk-{index:D6}", spine, "narrator", new string(fill, characters), $"sha-{index}");
@@ -328,7 +328,15 @@ public sealed class ChapterPartPlannerTests
             ConversionSnapshot.CurrentSchemaVersion,
             "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f",
             new SnapshotBook("book.epub", "book", "source-sha"),
-            new SnapshotRevisions("e", "a", "m", "c", "cast", "profile", "package", "runtime"),
+            new SnapshotRevisions(
+                ConversionSnapshot.ExtractionRevision,
+                ConversionSnapshot.AnalysisRevision,
+                ConversionSnapshot.ModelRevision,
+                ConversionSnapshot.ChunkingRevision,
+                ConversionSnapshot.CastingRevision,
+                ConversionSnapshot.SynthesisProfileRevision,
+                "package",
+                "runtime"),
             chapters,
             chunks,
             [],

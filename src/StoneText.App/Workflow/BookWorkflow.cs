@@ -91,6 +91,7 @@ public sealed partial class BookWorkflow
 
     private readonly ConversionWorkspace _workspace;
     private readonly Func<string> _newConversionId;
+    private readonly Func<ICalibreImporter> _createImporter;
     private readonly AnalyzeRun _analyzeRun;
     private readonly TtsProviderRegistry _providers;
     private readonly OutputPolicy _outputPolicy;
@@ -118,8 +119,8 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// Builds a workflow from the dependencies the root composed once at startup: the DATA root,
-    /// the conversion-id source, the analysis run, the provider set, the export policy and its two
-    /// concurrency budgets, the export encoder factory, and an optional synthesis identity source.
+    /// the conversion-id source, the analysis run, the provider set, the lazy Calibre importer,
+    /// the export policy and its two concurrency budgets, the export encoder factory, and an optional synthesis identity source.
     /// The identity source runs after the providers exist because it captures their catalog
     /// revisions; the encoder factory is created lazily at export, so a missing FFmpeg pair is a
     /// visible export failure rather than a constructor failure. See
@@ -134,9 +135,11 @@ public sealed partial class BookWorkflow
         ArgumentNullException.ThrowIfNull(dependencies.Providers);
         ArgumentNullException.ThrowIfNull(dependencies.OutputPolicy);
         ArgumentNullException.ThrowIfNull(dependencies.CreateExportEncoder);
+        ArgumentNullException.ThrowIfNull(dependencies.CreateImporter);
         DataRoot = dependencies.DataRoot;
         _workspace = new ConversionWorkspace(dependencies.DataRoot);
         _newConversionId = dependencies.NewConversionId;
+        _createImporter = dependencies.CreateImporter;
         _analyzeRun = dependencies.Analyze;
         _providers = dependencies.Providers;
         _outputPolicy = dependencies.OutputPolicy;

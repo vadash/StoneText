@@ -128,7 +128,7 @@ public sealed class FinalizationRecoveryTests
         using (JsonDocument metadata = JsonDocument.Parse(parentBytes))
         {
             JsonElement root = metadata.RootElement;
-            Assert.Equal(ExportedBookMetadata.CurrentSchemaVersion, root.GetProperty("schema_version").GetInt32());
+            Assert.Equal(2, root.GetProperty("schema_version").GetInt32());
             Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
             Assert.NotEmpty(root.GetProperty("parts").EnumerateArray());
         }

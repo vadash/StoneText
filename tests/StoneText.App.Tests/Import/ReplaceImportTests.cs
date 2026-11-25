@@ -76,7 +76,8 @@ public sealed class ReplaceImportTests
 
         BookSnapshot after = ready.Workflow.ReadSnapshot();
         Assert.Equal("replacement.epub", after.Import!.OriginalFileName);
-        Assert.Equal(["Text/new01.xhtml"], after.Chapters.Select(chapter => chapter.SourceHref));
+        Assert.Equal([1], after.Chapters.Select(chapter => chapter.SpinePosition));
+        Assert.Equal("Ignored Heading", Assert.Single(after.Chapters).Title);
         Assert.Null(after.Analysis);
         Assert.All(after.Cast.RoleStates, state => Assert.Null(state.Assignment));
         Assert.False(model.HasBookFailure);

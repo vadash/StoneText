@@ -44,8 +44,8 @@ public sealed class DropImportTests
         await model.DropAsync([epub]);
 
         Assert.Equal(
-            ["Text/ch01.xhtml", "Text/ch02.xhtml"],
-            workflow.ReadSnapshot().Chapters.Select(chapter => chapter.SourceHref));
+            [1, 2],
+            workflow.ReadSnapshot().Chapters.Select(chapter => chapter.SpinePosition));
         Assert.Equal(2, model.Rows.Count);
         Assert.False(model.HasBookFailure);
         Assert.Equal("", model.BookFailureText);

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using StoneText.App.Analysis;
+using StoneText.App.BookProcessing;
 
 namespace StoneText.App.Analysis.Online;
 
@@ -8,7 +9,7 @@ public sealed record SplitSentence(string Text, SourceSpan Span)
 {
     /// <summary>
     /// False when the source paragraph holds no quoted dialogue. The assign pass must not key
-    /// such a sentence, so it stays unattributable and falls back to the narrator.
+    /// such a sentence, so it stays unattributable and falls back to Unknown speaker.
     /// </summary>
     public bool Assignable { get; init; } = true;
 }
@@ -36,16 +37,12 @@ public static partial class SentenceSplitter
     public static int EstimateTokens(string text) => (text.Length + 3) / 4;
 
     public static IReadOnlyList<SplitSentence> SplitIntoSentences(string text) =>
-        SplitWithOffsets(text);
+        SplitAtParagraphs(text, CalibreText.ParagraphStarts(text));
 
-    // Breaks land in the whitespace gap where the next paragraph starts, so each segment
-    // restarts quote-depth tracking and a trailing quote cannot fuse with next narration.
-    public static IReadOnlyList<SplitSentence> SplitIntoSentences(string text, IReadOnlyList<int>? paragraphBreaks)
+    private static List<SplitSentence> SplitAtParagraphs(string text, IReadOnlyList<int> paragraphStarts)
     {
-        if (paragraphBreaks is null || paragraphBreaks.Count == 0)
-            return SplitWithOffsets(text);
         SortedSet<int> cuts = [];
-        foreach (int value in paragraphBreaks)
+        foreach (int value in paragraphStarts)
         {
             int cut = Math.Clamp(value, 0, text.Length);
             if (cut > 0 && cut < text.Length)
@@ -145,7 +142,7 @@ public static partial class SentenceSplitter
                 int head = line.IndexOf(candidate, cursor, StringComparison.Ordinal);
                 sentences.Add(new SplitSentence(
                     candidate,
-                    new SourceSpan(lineIndex, string.Empty, contentStart + head, contentStart + head + candidate.Length))
+                    new SourceSpan(lineIndex, contentStart + head, contentStart + head + candidate.Length))
                 {
                     Assignable = hasQuotedDialogue,
                 });

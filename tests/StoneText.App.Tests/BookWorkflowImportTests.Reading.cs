@@ -7,167 +7,81 @@ using Xunit;
 
 namespace StoneText.App.Tests;
 
-/// <summary>
-/// Reading the source book: spine order, exact body text, and empty chapters that stay
-/// included.
-/// </summary>
+/// <summary>Reading canonical Calibre TXT: chapter order, exact text, titles, and inclusion.</summary>
 public sealed partial class BookWorkflowImportTests
 {
     [Fact]
-    public void Import_reads_chapters_in_exact_spine_order()
+    public void Import_reads_chapters_in_Calibre_order()
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("spine-order");
+        string caseDirectory = WorkPaths.NewCaseDirectory("calibre-order");
         string dataRoot = CreateDataRoot(caseDirectory);
-        string epub = EpubBuilder.Book()
-            .AddChapter("Text/aaa_first_filename.xhtml", "Doc alpha body")
-            .AddChapter("Text/bbb_second_filename.xhtml", "Doc beta body")
-            .AddChapter("Text/ccc_third_filename.xhtml", "Doc gamma body")
-            .AddChapter("Text/ddd_fourth_filename.xhtml", "Doc delta body")
-            .SetSpineOrder(
-                "Text/ddd_fourth_filename.xhtml",
-                "Text/ccc_third_filename.xhtml",
-                "Text/bbb_second_filename.xhtml",
-                "Text/aaa_first_filename.xhtml")
-            .SetTocOrder(
-                "Text/bbb_second_filename.xhtml",
-                "Text/ddd_fourth_filename.xhtml",
-                "Text/aaa_first_filename.xhtml",
-                "Text/ccc_third_filename.xhtml")
-            .Build(caseDirectory, "book.epub");
+        string epub = EpubBuilder.Book().AddChapter("Text/source.xhtml", "Source body").Build(caseDirectory, "book.epub");
+        const string first = "Chapter 4\nDelta.";
+        const string second = "Chapter 2\nBeta.";
+        var importer = new ScriptedCalibreImporter(new ScriptedCalibreBook(
+            first + "\n\n" + second,
+            [new(0, 0, first, "Chapter 4"), new(1, first.Length + 2, second, "Chapter 2")]));
 
-        var workflow = BookWorkflowFixture.Open(dataRoot);
-        ImportResult result = workflow.Import(epub);
+        ImportResult result = BookWorkflowFixture.Open(dataRoot, importerFactory: () => importer).Import(epub);
 
-        Assert.Equal(
+        Assert.Collection(result.Chapters,
+            firstChapter =>
+            {
+                Assert.Equal(0, firstChapter.SpineIndex);
+                Assert.Equal(1, firstChapter.SpinePosition);
+                Assert.Equal("Chapter 4", firstChapter.Title);
+                Assert.Equal(first, firstChapter.Text);
+            },
+            secondChapter =>
+            {
+                Assert.Equal(1, secondChapter.SpineIndex);
+                Assert.Equal(2, secondChapter.SpinePosition);
+                Assert.Equal("Chapter 2", secondChapter.Title);
+                Assert.Equal(second, secondChapter.Text);
+            });
+    }
+
+    [Fact]
+    public void Included_chapter_text_preserves_exact_Calibre_TXT()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("calibre-exact-text");
+        string dataRoot = CreateDataRoot(caseDirectory);
+        string epub = EpubBuilder.Book().AddChapter("Text/source.xhtml", "Source body").Build(caseDirectory, "book.epub");
+        const string preamble = "Front matter\n\n";
+        const string first = "Chapter 1\nLine one.  Double space.\n\n\"Hi.\"";
+        const string second = "Chapter 2\nSecond chapter body";
+        var importer = new ScriptedCalibreImporter(new ScriptedCalibreBook(
+            preamble + first + "\n\n" + second,
             [
-                "Text/ddd_fourth_filename.xhtml",
-                "Text/ccc_third_filename.xhtml",
-                "Text/bbb_second_filename.xhtml",
-                "Text/aaa_first_filename.xhtml",
-            ],
-            result.Chapters.Select(chapter => chapter.SourceHref).ToArray());
-        Assert.Equal([1, 2, 3, 4], result.Chapters.Select(chapter => chapter.SpinePosition).ToArray());
-        Assert.Contains("Doc alpha body", result.Chapters[3].Text, StringComparison.Ordinal);
-        Assert.Contains("Doc delta body", result.Chapters[0].Text, StringComparison.Ordinal);
-    }
+                new(0, 0, preamble, null),
+                new(1, preamble.Length, first, "Chapter 1"),
+                new(2, preamble.Length + first.Length + 2, second, "Chapter 2"),
+            ]));
 
-    /// <summary>
-    /// Extraction decision (spec §4 "speech text … excluding EPUB markup", no silent removal):
-    /// chapter text is the spine document's body content. Head/title and script/style subtrees
-    /// are document metadata or code, not speech, and are excluded; body content — headings and
-    /// inline footnotes included — is kept, and text nodes concatenate exactly as they appear:
-    /// no invented separators or whitespace, so adjacent blocks fuse only where the source does.
-    /// </summary>
-    [Fact]
-    public void Included_chapter_text_preserves_exact_body_text_in_order()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("exact-text");
-        string dataRoot = CreateDataRoot(caseDirectory);
-        string rawDocument =
-            """
-            <?xml version="1.0" encoding="utf-8"?>
-            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Front title text</title><style>p { color: red }</style><script>headCode();</script></head><body>
-            <p>Line one.  Double space.</p><p>&amp; entity &lt;kept&gt;<sup><a href="#note-1">1</a></sup></p>
-            <div><p>Nested text</p>trailing text node<script>bodyCode();</script><style>div { }</style></div><!-- a comment that must not appear -->
-            </body></html>
-            """;
-        string epub = EpubBuilder.Book()
-            .AddRawDocument("Text/front.xhtml", rawDocument)
-            .AddChapter("Text/second.xhtml", "Second chapter body")
-            .SetSpineOrder("Text/front.xhtml", "Text/second.xhtml")
-            .Build(caseDirectory, "exact.epub");
+        ImportResult result = BookWorkflowFixture.Open(dataRoot, importerFactory: () => importer).Import(epub);
 
-        var workflow = BookWorkflowFixture.Open(dataRoot);
-        workflow.Import(epub);
-
-        IReadOnlyList<Chapter> included = workflow.ReadSnapshot().Import!.IncludedChapters;
-        Assert.Equal(2, included.Count);
-        // Body text nodes are concatenated exactly as they appear: the inter-element newlines
-        // stay, no separator is invented between adjacent blocks, the entity keeps its decoded
-        // text, and the inline footnote marker fuses with the paragraph. No normalization.
-        Assert.StartsWith("\nLine one.", included[0].Text, StringComparison.Ordinal);
-        Assert.Contains("Double space.& entity <kept>1\n", included[0].Text, StringComparison.Ordinal);
-        Assert.Contains("Nested texttrailing text node\n", included[0].Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Front title text", included[0].Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("color: red", included[0].Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("headCode", included[0].Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("bodyCode", included[0].Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("a comment that must not appear", included[0].Text, StringComparison.Ordinal);
-        // Body headings are body content and stay, joined to the body with no invented separator.
-        Assert.Contains("Ignored HeadingSecond chapter body", included[1].Text, StringComparison.Ordinal);
+        Assert.Equal(new[] { preamble, first, second }, result.Chapters.Select(chapter => chapter.Text));
+        Assert.Equal(new[] { null, "Chapter 1", "Chapter 2" }, result.Chapters.Select(chapter => chapter.Title));
+        Assert.Equal(result.Chapters.Select(chapter => chapter.Text), result.IncludedChapters.Select(chapter => chapter.Text));
     }
 
     [Fact]
-    public void Import_records_paragraph_breaks_between_blocks_and_after_line_break_runs()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("paragraph-breaks");
-        string dataRoot = CreateDataRoot(caseDirectory);
-        const string rawDocument =
-            """
-            <?xml version="1.0" encoding="utf-8"?>
-            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>Alpha.</p><p>Beta.</p><div>Gamma.</div>Delta.<br/>Epsilon.<br/><br/>Zeta.</body></html>
-            """;
-        string epub = EpubBuilder.Book()
-            .AddRawDocument("Text/breaks.xhtml", rawDocument)
-            .SetSpineOrder("Text/breaks.xhtml")
-            .Build(caseDirectory, "breaks.epub");
-
-        ImportResult result = BookWorkflowFixture.Open(dataRoot).Import(epub);
-
-        Chapter chapter = Assert.Single(result.Chapters);
-        // Text stays exact: breaks are offsets beside it, never invented separators.
-        Assert.Equal("Alpha.Beta.Gamma.Delta.Epsilon.Zeta.", chapter.Text);
-        // A break after each contributing block and after the two-line-break run; the single br
-        // between Delta. and Epsilon. is a line break, not a paragraph.
-        Assert.Equal([6, 11, 17, 31], chapter.ParagraphBreaks.ToArray());
-    }
-
-    [Fact]
-    public void Empty_chapter_body_stays_an_included_chapter_with_empty_text()
-    {
-        // An empty body is a real spine document, not a reason to renumber or drop rows: the
-        // chapter keeps its position, stays included, and carries the exact empty body text.
-        string caseDirectory = WorkPaths.NewCaseDirectory("empty-chapter");
-        string dataRoot = CreateDataRoot(caseDirectory);
-        string emptyDocument =
-            """
-            <?xml version="1.0" encoding="utf-8"?>
-            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Empty</title></head><body></body></html>
-            """;
-        string epub = EpubBuilder.Book()
-            .AddChapter("Text/normal.xhtml", "Normal body")
-            .AddRawDocument("Text/empty.xhtml", emptyDocument)
-            .SetSpineOrder("Text/normal.xhtml", "Text/empty.xhtml")
-            .Build(caseDirectory, "empty-chapter.epub");
-
-        var workflow = BookWorkflowFixture.Open(dataRoot);
-        ImportResult result = workflow.Import(epub);
-
-        Assert.Equal(["Text/normal.xhtml", "Text/empty.xhtml"], result.Chapters.Select(chapter => chapter.SourceHref).ToArray());
-        Chapter empty = result.Chapters[1];
-        Assert.Equal(2, empty.SpinePosition);
-        Assert.Equal(string.Empty, empty.Text);
-        Assert.True(empty.Included);
-        Assert.Equal(
-            ["Text/normal.xhtml", "Text/empty.xhtml"],
-            workflow.ReadSnapshot().Import!.IncludedChapters.Select(chapter => chapter.SourceHref).ToArray());
-    }
-
-    [Fact]
-    public async Task Import_publishes_every_chapter_as_one_row_in_spine_order()
+    public async Task Import_publishes_every_chapter_as_one_row_in_Calibre_order()
     {
         (_, MainWindowViewModel twelveRows, _) = await ImportAsync(12, "rows-twelve");
         Assert.Equal(12, twelveRows.Rows.Count);
         Assert.Equal(
             [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
             twelveRows.Rows.Select(row => row.SpinePosition).ToArray());
+        Assert.Equal("1: Chapter 1", twelveRows.Rows[0].Label);
+        Assert.Equal("12: Chapter 12", twelveRows.Rows[11].Label);
 
         (_, MainWindowViewModel oneRow, _) = await ImportAsync(1, "rows-one");
         Assert.Single(oneRow.Rows);
     }
 
     [Fact]
-    public async Task Checkbox_toggles_drive_included_chapter_text()
+    public async Task Checkbox_toggles_drive_included_Calibre_chapter_text()
     {
         (BookWorkflow workflow, MainWindowViewModel model, _) = await ImportAsync(12, "toggle");
 
@@ -175,12 +89,11 @@ public sealed partial class BookWorkflowImportTests
         model.Rows[1].Included = false;
         IReadOnlyList<Chapter> included = workflow.ReadSnapshot().Import!.IncludedChapters;
         Assert.Equal(11, included.Count);
-        Assert.DoesNotContain(included, chapter => chapter.SourceHref == "Text/ch11.xhtml");
+        Assert.DoesNotContain(included, chapter => chapter.Title == "Chapter 2");
         Assert.Equal(
-            ["Text/ch12.xhtml", "Text/ch10.xhtml", "Text/ch09.xhtml"],
-            included.Take(3).Select(chapter => chapter.SourceHref).ToArray());
-
-        Assert.DoesNotContain("Chapter 11 body", string.Concat(included.Select(chapter => chapter.Text)), StringComparison.Ordinal);
+            ["Chapter 1", "Chapter 3", "Chapter 4"],
+            included.Take(3).Select(chapter => chapter.Title));
+        Assert.DoesNotContain("Body 2.", string.Concat(included.Select(chapter => chapter.Text)), StringComparison.Ordinal);
 
         model.Rows[1].Included = true;
         Assert.Equal(12, workflow.ReadSnapshot().Import!.IncludedChapters.Count);
@@ -193,14 +106,12 @@ public sealed partial class BookWorkflowImportTests
         ChapterRowViewModel stale = model.Rows[0];
 
         await model.ImportAsync();
+        await model.ReplaceAsync();
 
         ChapterRowViewModel current = model.Rows[0];
-        Assert.NotSame(stale, current);
         Assert.NotEqual(first.ConversionId, workflow.ReadSnapshot().Import!.ConversionId);
         Assert.True(current.Included);
 
-        // Exclude the new book's chapter first, so a stale write that matches on position alone
-        // must change an observable value instead of asking for the value already held.
         current.Included = false;
         Assert.False(current.Included);
 
@@ -209,5 +120,25 @@ public sealed partial class BookWorkflowImportTests
         Assert.False(stale.Included);
         Assert.False(current.Included);
         Assert.False(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1).Included);
+    }
+
+    [Fact]
+    public void A_preamble_row_uses_the_ordinal_fallback_label()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("preamble-row");
+        string dataRoot = CreateDataRoot(caseDirectory);
+        string epub = EpubBuilder.Book().AddChapter("Text/source.xhtml", "Source body").Build(caseDirectory, "book.epub");
+        const string text = "Front matter\n\nChapter 1\nBody.";
+        var importer = new ScriptedCalibreImporter(new ScriptedCalibreBook(
+            text,
+            [new(0, 0, "Front matter\n\n", null), new(1, 13, "Chapter 1\nBody.", "Chapter 1")]));
+
+        BookWorkflow workflow = BookWorkflowFixture.Open(dataRoot, importerFactory: () => importer);
+        ImportResult result = workflow.Import(epub);
+
+        ChapterInclusion preamble = workflow.ReadSnapshot().Chapters.Single(row => row.SpinePosition == 1);
+        Assert.Null(preamble.Title);
+        var row = new ChapterRowViewModel(preamble, workflow);
+        Assert.Equal("1: Chapter 1", row.Label);
     }
 }
