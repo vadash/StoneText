@@ -35,11 +35,10 @@ internal static class OnlineAttribution
         return nameToCode;
     }
 
-    /// <summary>
-    /// Projects resolved roster codes into ranked review rows. Every sentence absent from the map,
-    /// carrying an unknown code, or pointing outside the sentence list becomes a narrator span.
-    /// A roster character without resolved sentences contributes no row.
-    /// </summary>
+    /// Projects resolved roster codes into ranked review rows after deterministic span surgery.
+    /// Every sentence absent from the map, carrying an unknown code, or pointing outside the
+    /// sentence list becomes a narrator span. Quote-overlapping spans keep their votes, and a
+    /// roster character without resolved sentences contributes no row.
     internal static AnalysisResult Build(
         IReadOnlyList<SplitSentence> sentences,
         IReadOnlyList<OnlineCharacter> roster,
@@ -47,64 +46,126 @@ internal static class OnlineAttribution
     {
         Dictionary<string, string> codeToName = NameToCode(roster)
             .ToDictionary(entry => entry.Value, entry => entry.Key, StringComparer.Ordinal);
-        Dictionary<string, OnlineCharacter> byName = roster
-            .ToDictionary(character => character.CanonicalName, StringComparer.Ordinal);
-        var spansByName = new Dictionary<string, List<SourceSpan>>(StringComparer.Ordinal);
-        var indicesByName = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-        List<SourceSpan> unknownSpans = [];
+        List<CharacterReview> characters = roster.Select(character => new CharacterReview(
+            character.CanonicalName,
+            character.CanonicalName,
+            0,
+            character.Variations
+                .Where(variation => !string.Equals(variation, character.CanonicalName, StringComparison.Ordinal))
+                .ToArray(),
+            [],
+            [],
+            [character.CanonicalName],
+            new Dictionary<string, IReadOnlyDictionary<string, int>>(),
+            new Dictionary<string, string> { [character.CanonicalName] = character.Gender },
+            new Dictionary<string, CastingPreference>())).ToList();
+        Dictionary<string, CharacterReview> characterByName = characters
+            .ToDictionary(character => character.CharacterId, StringComparer.Ordinal);
+        List<SourceSpan> quoteSpans = QuoteSpans(sentences);
+        List<VotedSpan> votedSpans = [];
+        bool attributed = false;
         for (int index = 0; index < sentences.Count; index++)
         {
-            if (!speakerBySentence.TryGetValue(index, out string? code)
-                || code is null
-                || !codeToName.TryGetValue(code, out string? name)
-                || name is null)
+            CharacterReview? character = null;
+            if (speakerBySentence.TryGetValue(index, out string? code)
+                && code is not null
+                && codeToName.TryGetValue(code, out string? name)
+                && name is not null)
             {
-                unknownSpans.Add(sentences[index].Span);
-                continue;
+                character = characterByName[name];
+                attributed = true;
             }
 
-            if (!spansByName.TryGetValue(name, out List<SourceSpan>? spans))
-            {
-                spans = [];
-                spansByName[name] = spans;
-                indicesByName[name] = [];
-            }
-
-            spans.Add(sentences[index].Span);
-            indicesByName[name].Add(index);
+            votedSpans.Add(new VotedSpan(sentences[index].Span, character));
         }
 
-        if (spansByName.Count == 0)
+        if (!attributed)
         {
             throw new NoAttributionException();
         }
 
-        List<CharacterReview> characters = [];
-        foreach (OnlineCharacter character in roster)
+        IReadOnlyList<VotedSpan> surgered = SpanSurgery.Apply(votedSpans, quoteSpans);
+        Dictionary<SourceSpan, int> sentenceIndexBySpan = sentences
+            .Select((sentence, index) => (sentence.Span, index))
+            .ToDictionary(entry => entry.Span, entry => entry.index);
+        var indicesByName = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        List<SourceSpan> unknownSpans = [];
+        foreach (VotedSpan voted in surgered)
         {
-            if (!spansByName.TryGetValue(character.CanonicalName, out List<SourceSpan>? spans))
+            if (voted.Character is null)
+            {
+                unknownSpans.Add(voted.Span);
+                continue;
+            }
+
+            if (!indicesByName.TryGetValue(voted.Character.CharacterId, out List<int>? indices))
+            {
+                indices = [];
+                indicesByName[voted.Character.CharacterId] = indices;
+            }
+
+            indices.Add(sentenceIndexBySpan[voted.Span]);
+        }
+
+        List<CharacterReview> rows = [];
+        foreach (CharacterReview character in characters)
+        {
+            if (!indicesByName.TryGetValue(character.CharacterId, out List<int>? indices))
             {
                 continue;
             }
 
-            List<int> indices = indicesByName[character.CanonicalName];
-            characters.Add(new CharacterReview(
-                character.CanonicalName,
-                character.CanonicalName,
-                spans.Count,
-                character.Variations
-                    .Where(variation => !string.Equals(variation, character.CanonicalName, StringComparison.Ordinal))
-                    .ToArray(),
-                indices.Take(3).Select(index => sentences[index].Text).ToArray(),
-                spans,
-                [character.CanonicalName],
-                new Dictionary<string, IReadOnlyDictionary<string, int>>(),
-                new Dictionary<string, string> { [character.CanonicalName] = character.Gender },
-                new Dictionary<string, CastingPreference>()));
+            List<SourceSpan> spans = indices.Select(index => sentences[index].Span).ToList();
+            rows.Add(character with
+            {
+                PassageCount = spans.Count,
+                Samples = indices.Take(3).Select(index => sentences[index].Text).ToArray(),
+                Spans = spans,
+            });
         }
 
-        return AnalysisResult.FromRows(characters, unknownSpans);
+        return AnalysisResult.FromRows(rows, unknownSpans);
     }
+
+    private static List<SourceSpan> QuoteSpans(IReadOnlyList<SplitSentence> sentences)
+    {
+        List<SourceSpan> quoteSpans = [];
+        bool inQuote = false;
+        int? quoteChapter = null;
+        foreach (SplitSentence sentence in sentences)
+        {
+            if (quoteChapter != sentence.Span.SpineIndex)
+            {
+                inQuote = false;
+                quoteChapter = sentence.Span.SpineIndex;
+            }
+
+            bool overlapsQuote = inQuote;
+            for (int index = 0; index < sentence.Text.Length; index++)
+            {
+                char character = sentence.Text[index];
+                bool apostrophe = character is '\'' or '’'
+                    && (index == 0
+                        || !char.IsLetterOrDigit(sentence.Text[index - 1])
+                        || index + 1 == sentence.Text.Length
+                        || !char.IsLetterOrDigit(sentence.Text[index + 1]));
+                if (character is '"' or '“' or '”' or '«' or '»' or '„' or '‘' or '‹' or '›'
+                    || apostrophe)
+                {
+                    inQuote = !inQuote;
+                    overlapsQuote = true;
+                }
+            }
+
+            if (overlapsQuote)
+            {
+                quoteSpans.Add(sentence.Span);
+            }
+        }
+
+        return quoteSpans;
+    }
+
 }
 
 /// <summary>

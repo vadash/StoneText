@@ -6,7 +6,9 @@ using System.Text.RegularExpressions;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using StoneText.App.BookProcessing;
+using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Workflow;
 using Xunit;
 
 namespace StoneText.App.Tests.Analysis.Online;
@@ -651,6 +653,85 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.DoesNotContain("Domina_2", speakerCodes, StringComparison.Ordinal);
         Assert.Single(speakerCodes.Split('\n'));
     }
+
+    [Fact]
+    public async Task AnalyzeOnline_commits_span_surgery_over_raw_votes()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-surgery");
+        string longNarration = "N" + new string('x', 227) + ".";
+        string sandwichNarration = "B" + new string('y', 103);
+        string firstQuote = "\"Hello, " + new string('q', 100) + ",\" said Maut-mai.";
+        string secondQuote = "\"Stay,\" said Maut-mai.";
+        string unknownQuote = "\"Unknown " + new string('u', 104) + ".\"";
+        string cutParagraph = longNarration + " " + firstQuote;
+        string epub = EpubBuilder.Book()
+            .AddChapterParagraphs(
+                "Text/ch01.xhtml",
+                "One",
+                [cutParagraph, sandwichNarration, unknownQuote, secondQuote])
+            .SetSpineOrder("Text/ch01.xhtml")
+            .Build(caseDirectory, "surgery.epub");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = BookWorkflowFixture.Open(dataRoot);
+        workflow.Import(epub);
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Erf","variations":["Erf"],"gender":"male"},{"canonicalName":"Maut-mai","variations":["Maut-mai"],"gender":"female"}]}""",
+            """{"merges":[]}""",
+            assignFactory: user => FakeWire.AssignByName(
+                user,
+                sentence => sentence == longNarration
+                    ? "Erf"
+                    : sentence == sandwichNarration || sentence == unknownQuote
+                        ? null
+                        : "Maut-mai"));
+        File.WriteAllText(
+            Path.Combine(wire.AppDirectory, ".env"),
+            """{"name":"primary","type":"openai","url":"https://llm.example.com/v1","key":"secret","model":"model-x","max_input_tokens":16000,"max_output_tokens":8000}""" + "\n");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        Chapter chapter = Assert.Single(workflow.ReadSnapshot().Import!.IncludedChapters);
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(chapter.Text);
+        CharacterReview erf = VotedCharacter("Erf");
+        CharacterReview mautMai = VotedCharacter("Maut-mai");
+        VotedSpan[] rawVotes = sentences.Select(sentence => new VotedSpan(
+            sentence.Span,
+            sentence.Text == longNarration
+                ? erf
+                : sentence.Text == firstQuote || sentence.Text == secondQuote
+                    ? mautMai
+                    : null)).ToArray();
+        SourceSpan[] quoteSpans = sentences
+            .Where(sentence => sentence.Text.IndexOfAny(['"', '“', '”', '«', '»', '„', '‘', '‹', '›']) >= 0)
+            .Select(sentence => sentence.Span)
+            .ToArray();
+        IReadOnlyList<VotedSpan> expectedVotes = SpanSurgery.Apply(rawVotes, quoteSpans);
+
+        AnalysisResult result = workflow.AnalyzeOnline(runner, Options(wire.AppDirectory, 1));
+
+        VotedSpan[] actualVotes = result.Characters
+            .SelectMany(character => character.Spans.Select(span => new VotedSpan(span, character)))
+            .Concat(result.UnknownSpans.Select(span => new VotedSpan(span, null)))
+            .ToArray();
+        Assert.Equal(
+            expectedVotes
+                .OrderBy(vote => vote.Span.SpineIndex)
+                .ThenBy(vote => vote.Span.CharStart)
+                .ThenBy(vote => vote.Span.CharEnd)
+                .ThenBy(vote => vote.Character is null)
+                .Select(vote => (vote.Span, vote.Character?.CharacterId)),
+            actualVotes
+                .OrderBy(vote => vote.Span.SpineIndex)
+                .ThenBy(vote => vote.Span.CharStart)
+                .ThenBy(vote => vote.Span.CharEnd)
+                .ThenBy(vote => vote.Character is null)
+                .Select(vote => (vote.Span, vote.Character?.CharacterId)));
+    }
+
+    private static CharacterReview VotedCharacter(string name) =>
+        new(name, name, 0, [], [], [], [name],
+            new Dictionary<string, IReadOnlyDictionary<string, int>>(),
+            new Dictionary<string, string>(),
+            new Dictionary<string, CastingPreference>());
 
     private static string[] SpanTexts(string text, IEnumerable<SourceSpan> spans) =>
         spans.Select(span => text.Substring(span.CharStart, span.CharEnd - span.CharStart)).ToArray();

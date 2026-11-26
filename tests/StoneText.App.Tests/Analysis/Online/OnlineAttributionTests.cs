@@ -115,7 +115,7 @@ public sealed class OnlineAttributionTests
             .Select(index => new SourceSpan(0, index * 10, index * 10 + 5))
             .ToArray();
         IReadOnlyList<SplitSentence> sentences = spans
-            .Select((span, index) => new SplitSentence($"Line {index}.", span))
+            .Select((span, index) => new SplitSentence(index == 3 ? "\"Line 3.\"" : $"Line {index}.", span))
             .ToArray();
         IReadOnlyList<OnlineCharacter> roster =
         [
