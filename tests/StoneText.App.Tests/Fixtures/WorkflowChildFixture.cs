@@ -233,6 +233,7 @@ internal static class WorkflowChildFixture
                     ExportConcurrency = 4,
                     CreateExportEncoder = () => throw new InvalidOperationException("the import child never exports"),
                     CreateImporter = () => new BlockingCalibreImporter(),
+                });
 
             // Runs one worker through the real client inside a fresh kill-on-close job, waits for
             // it to resume, publishes the worker pid, then blocks so the test can kill this owner.
