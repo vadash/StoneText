@@ -668,7 +668,7 @@ public sealed class OnlineAnalysisRunnerTests
             .AddChapterParagraphs(
                 "Text/ch01.xhtml",
                 "One",
-                [cutParagraph, sandwichNarration, unknownQuote, secondQuote])
+                [cutParagraph, sandwichNarration, secondQuote, unknownQuote])
             .SetSpineOrder("Text/ch01.xhtml")
             .Build(caseDirectory, "surgery.epub");
         string dataRoot = Path.Combine(caseDirectory, "data");
