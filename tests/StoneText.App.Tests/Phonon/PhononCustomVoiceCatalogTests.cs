@@ -108,8 +108,12 @@ public sealed class PhononCustomVoiceCatalogTests
     {
         string area = WorkPaths.NewCaseDirectory("phonon-area-duplicate");
         string tensorName = "same-voice-id@40.safetensors";
-        WriteVoice(area, "Original", tensorName, provider: "phonon", name: "Original");
-        WriteVoice(area, "Copy", tensorName, provider: "phonon", name: "Copy");
+        WriteVoice(
+            area, "Original", tensorName, provider: "phonon", name: "Original",
+            accent: "FR", note: "Duplicate description.");
+        WriteVoice(
+            area, "Copy", tensorName, provider: "phonon", name: "Copy",
+            accent: "FR", note: "Duplicate description.");
         var catalog = new PhononCustomVoiceCatalog(area, StageRoot(area));
 
         IReadOnlyList<PhononCustomVoiceFolder> folders = catalog.Read();
@@ -132,6 +136,8 @@ public sealed class PhononCustomVoiceCatalogTests
         Assert.Equal("same-voice-id", record.Reference.VoiceId);
         Assert.False(record.Available);
         Assert.False(string.IsNullOrWhiteSpace(record.ProblemReason));
+        Assert.Equal("FR", record.AccentCode);
+        Assert.Equal("Duplicate description.", record.Description);
         Assert.Empty(stage.StagedAssets);
         Assert.False(File.Exists(Path.Combine(StageRoot(area), "voices.jsonl")));
     }

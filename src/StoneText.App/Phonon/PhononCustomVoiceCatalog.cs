@@ -273,7 +273,7 @@ internal sealed class PhononCustomVoiceCatalog
             new VoiceReference(PhononProvider.ProviderId, folder.VoiceId ?? folder.FolderName),
             BuiltIn: false,
             DisplayName: folder.Metadata?.Name ?? folder.FolderName,
-            Description: available && !string.IsNullOrWhiteSpace(folder.Metadata?.Note)
+            Description: !string.IsNullOrWhiteSpace(folder.Metadata?.Note)
                 ? folder.Metadata.Note
                 : null,
             Gender: folder.Metadata?.Gender ?? VoiceGender.Unknown,
@@ -281,7 +281,7 @@ internal sealed class PhononCustomVoiceCatalog
             sourceRevision,
             Available: available,
             ProblemReason: available ? null : folder.ProblemReason,
-            AccentCode: available ? folder.Metadata?.AccentCode : null);
+            AccentCode: folder.Metadata?.AccentCode);
 
     /// <summary>
     /// The JSONL row ptts reads, shaped like a built-in catalog row so its loader sees a familiar
