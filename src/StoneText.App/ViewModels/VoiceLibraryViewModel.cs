@@ -1,0 +1,700 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Input;
+using StoneText.App.Speech;
+using StoneText.App.Voice;
+namespace StoneText.App.ViewModels;
+
+/// <summary>
+/// The saved-voice list/detail over the shared folder reader: every immediate folder stays
+/// visible with its damage, one voice opens as staged metadata plus clip rows, and edits run
+/// through the lifecycle save with inline unsaved and conflict bars instead of dialogs.
+/// </summary>
+internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
+{
+    private readonly VoiceLifecycle _lifecycle;
+    private readonly IPreviewPlayer _player;
+    private readonly Func<Task> _refreshCatalogAsync;
+    private readonly Func<string, bool> _openFolder;
+    private readonly Action<string> _copyPath;
+    private readonly ObservableCollection<SavedVoiceSummaryViewModel> _voices = [];
+    private SavedVoiceViewModel? _selected;
+    private Action? _pendingAction;
+    private string _pendingText = "";
+    private bool _isCreationMode;
+    private bool _isConflictVisible;
+    private string _conflictText = "";
+    private string _failureText = "";
+    private string _statusText = "";
+    private bool _isSaving;
+    private SavedVoiceClipViewModel? _playingClip;
+
+    public VoiceLibraryViewModel(
+        VoiceLifecycle lifecycle,
+        IPreviewPlayer player,
+        Func<Task>? refreshCatalogAsync = null,
+        Func<string, bool>? openFolder = null,
+        Action<string>? copyPath = null)
+    {
+        ArgumentNullException.ThrowIfNull(lifecycle);
+        ArgumentNullException.ThrowIfNull(player);
+        _lifecycle = lifecycle;
+        _player = player;
+        _refreshCatalogAsync = refreshCatalogAsync ?? (() => Task.CompletedTask);
+        _openFolder = openFolder ?? OpenInExplorer;
+        _copyPath = copyPath ?? (text => System.Windows.Clipboard.SetText(text));
+        _player.PlaybackFinished += ClearPlayingHighlight;
+        RefreshCommand = new RelayCommand(RequestRefresh);
+        CreateCommand = new RelayCommand(RequestCreate);
+        BackCommand = new RelayCommand(RequestBack);
+        SaveCommand = new RelayCommand(() => _ = SaveAsync(), () => _selected is not null && !_isSaving);
+        DiscardCommand = new RelayCommand(Discard, () => _selected?.IsDirty == true);
+        UnsavedSaveCommand = new RelayCommand(() => _ = SaveAsync(), () => _pendingAction is not null);
+        UnsavedDiscardCommand = new RelayCommand(DiscardPending, () => _pendingAction is not null);
+        UnsavedCancelCommand = new RelayCommand(CancelPending, () => _pendingAction is not null);
+        ConflictReloadCommand = new RelayCommand(() => _ = ReloadAsync(), () => _isConflictVisible);
+        ConflictOverwriteCommand = new RelayCommand(() => _ = OverwriteAsync(), () => _isConflictVisible);
+        OpenVoicesFolderCommand = new RelayCommand(OpenVoicesFolder);
+        OpenVoiceFolderCommand = new RelayCommand(OpenVoiceFolder, () => _selected is not null);
+        CopyVoicePathCommand = new RelayCommand(CopyVoicePath, () => _selected is not null);
+        SelectVoiceCommand = new RelayCommand(
+            parameter => { if (parameter is string voiceId) SelectVoice(voiceId); },
+            parameter => parameter is string);
+        PlaySavedClipCommand = new RelayCommand(
+            parameter => { if (parameter is string stem) PlayClip(stem); },
+            parameter => parameter is string stem && CanPlayClip(stem));
+        RemoveSavedClipCommand = new RelayCommand(
+            parameter => { if (parameter is string stem) ToggleRemove(stem); },
+            parameter => parameter is string stem && CanToggleRemove(stem));
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public event Action? SavedPreviewStarted;
+
+    /// <summary>Clears the creation highlight before a saved preview starts; set by the shell.</summary>
+    public Action? StopCreationPreview { get; set; }
+
+    public IReadOnlyList<SavedVoiceSummaryViewModel> Voices => _voices;
+
+    public SavedVoiceViewModel? SelectedVoice
+    {
+        get => _selected;
+        private set
+        {
+            if (ReferenceEquals(_selected, value))
+                return;
+            _selected = value;
+            Raise(nameof(SelectedVoice));
+            Raise(nameof(IsListVisible));
+            Raise(nameof(IsDetailVisible));
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    public bool IsCreationMode
+    {
+        get => _isCreationMode;
+        private set
+        {
+            if (_isCreationMode == value)
+                return;
+            _isCreationMode = value;
+            Raise(nameof(IsCreationMode));
+            Raise(nameof(IsListVisible));
+            Raise(nameof(IsDetailVisible));
+            Raise(nameof(IsCreationVisible));
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    public bool IsListVisible => !IsCreationMode && SelectedVoice is null;
+
+    public bool IsDetailVisible => !IsCreationMode && SelectedVoice is not null;
+
+    public bool IsCreationVisible => IsCreationMode;
+
+    public bool IsUnsavedPromptVisible => _pendingAction is not null;
+
+    public string UnsavedPromptText => _pendingText.Length == 0
+        ? "Unsaved voice edits."
+        : _pendingText;
+
+    public bool IsConflictVisible
+    {
+        get => _isConflictVisible;
+        private set
+        {
+            if (_isConflictVisible == value)
+                return;
+            _isConflictVisible = value;
+            Raise(nameof(IsConflictVisible));
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    public string ConflictText
+    {
+        get => _conflictText;
+        private set
+        {
+            if (_conflictText == value)
+                return;
+            _conflictText = value;
+            Raise(nameof(ConflictText));
+        }
+    }
+
+    public string FailureText
+    {
+        get => _failureText;
+        private set
+        {
+            if (_failureText == value)
+                return;
+            _failureText = value;
+            Raise(nameof(FailureText));
+            Raise(nameof(HasFailure));
+        }
+    }
+
+    public bool HasFailure => _failureText.Length > 0;
+
+    public string StatusText
+    {
+        get => _statusText;
+        private set
+        {
+            if (_statusText == value)
+                return;
+            _statusText = value;
+            Raise(nameof(StatusText));
+            Raise(nameof(HasStatus));
+        }
+    }
+
+    public bool HasStatus => _statusText.Length > 0;
+
+    public string AreaRoot => _lifecycle.AreaRoot;
+
+    public IReadOnlyList<VoiceGender> GenderOptions { get; } =
+        [VoiceGender.Unknown, VoiceGender.Male, VoiceGender.Female];
+
+    public IReadOnlyList<VoiceAccent> AccentOptions { get; } =
+        [VoiceAccent.Unknown, VoiceAccent.Us, VoiceAccent.Uk];
+
+    public ICommand RefreshCommand { get; }
+
+    public ICommand CreateCommand { get; }
+
+    public ICommand BackCommand { get; }
+
+    public ICommand SaveCommand { get; }
+
+    public ICommand DiscardCommand { get; }
+
+    public ICommand UnsavedSaveCommand { get; }
+
+    public ICommand UnsavedDiscardCommand { get; }
+
+    public ICommand UnsavedCancelCommand { get; }
+
+    public ICommand ConflictReloadCommand { get; }
+
+    public ICommand ConflictOverwriteCommand { get; }
+
+    public ICommand OpenVoicesFolderCommand { get; }
+
+    public ICommand OpenVoiceFolderCommand { get; }
+
+    public ICommand CopyVoicePathCommand { get; }
+
+    public ICommand SelectVoiceCommand { get; }
+
+    public ICommand PlaySavedClipCommand { get; }
+
+    public ICommand RemoveSavedClipCommand { get; }
+
+    /// <summary>Reloads every immediate folder; damaged folders stay listed with reasons.</summary>
+    public void RefreshList()
+    {
+        IReadOnlyList<VoicePackageSummary> summaries = _lifecycle.SavedVoiceEditor.List();
+        _voices.Clear();
+        foreach (VoicePackageSummary summary in summaries)
+            _voices.Add(new SavedVoiceSummaryViewModel(summary));
+        Raise(nameof(Voices));
+    }
+
+    /// <summary>Enters Voice: refreshes the list and leaves creation, keeping any open detail.</summary>
+    public void EnterVoice()
+    {
+        IsCreationMode = false;
+        FailureText = "";
+        RefreshList();
+    }
+
+    /// <summary>Opens one voice for staged editing; a dirty detail stages a pending select.</summary>
+    public void SelectVoice(string voiceId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(voiceId);
+        if (_selected?.VoiceId == voiceId && !IsCreationMode)
+            return;
+        if (IsDirty)
+        {
+            StagePending(
+                $"Unsaved edits to '{_selected?.VoiceId ?? voiceId}' are waiting.",
+                () => SelectVoice(voiceId));
+            return;
+        }
+        StopPlayback();
+        IsCreationMode = false;
+        LoadVoice(voiceId);
+    }
+
+    /// <summary>Switches to the creation surface; a dirty detail stages a pending create.</summary>
+    public void RequestCreate()
+    {
+        if (IsCreationMode)
+            return;
+        if (IsDirty)
+        {
+            StagePending("Unsaved voice edits are waiting.", RequestCreate);
+            return;
+        }
+        StopPlayback();
+        SelectedVoice = null;
+        IsCreationMode = true;
+    }
+
+    /// <summary>Returns to the list; a dirty detail stages a pending back.</summary>
+    public void RequestBack()
+    {
+        if (IsCreationMode)
+        {
+            IsCreationMode = false;
+            RefreshList();
+            return;
+        }
+        if (_selected is null)
+            return;
+        if (IsDirty)
+        {
+            StagePending($"Unsaved edits to '{_selected.VoiceId}' are waiting.", RequestBack);
+            return;
+        }
+        StopPlayback();
+        SelectedVoice = null;
+        RefreshList();
+    }
+
+    /// <summary>Reloads the list; a dirty detail stages a pending refresh.</summary>
+    public void RequestRefresh()
+    {
+        if (IsDirty)
+        {
+            StagePending("Unsaved voice edits are waiting.", () =>
+            {
+                RefreshList();
+                ReloadSelected();
+            });
+            return;
+        }
+        StopPlayback();
+        RefreshList();
+        ReloadSelected();
+    }
+
+    /// <summary>
+    /// Guards leaving Voice: a dirty detail stages a pending leave and refuses the move, so the
+    /// shell stays until Save or Discard runs the held action.
+    /// </summary>
+    public bool TryRequestLeave(Action leave)
+    {
+        ArgumentNullException.ThrowIfNull(leave);
+        if (IsDirty)
+        {
+            StagePending("Unsaved voice edits are waiting.", () =>
+            {
+                StopPlayback();
+                leave();
+            });
+            return false;
+        }
+        StopPlayback();
+        return true;
+    }
+
+    /// <summary>Saves the staged detail, refreshes the list and catalog, then runs any pending move.</summary>
+    public async Task SaveAsync()
+    {
+        if (_selected is null || _isSaving)
+            return;
+        _isSaving = true;
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            VoicePackageSaveResult result = _lifecycle.SaveVoicePackage(_selected.Edit);
+            await AfterSaveAsync(result).ConfigureAwait(true);
+        }
+        catch (VoicePackageConflictException failure)
+        {
+            ConflictText = failure.Message;
+            IsConflictVisible = true;
+        }
+        catch (VoicePackageSaveException failure)
+        {
+            FailureText = failure.Message;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            FailureText = $"The voice '{_selected.VoiceId}' could not be saved: {failure.Message} Retry the save or reload the voice.";
+        }
+        finally
+        {
+            _isSaving = false;
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    /// <summary>Discards staged edits by reloading the current voice from disk.</summary>
+    public void Discard()
+    {
+        if (_selected is null)
+            return;
+        StopPlayback();
+        IsConflictVisible = false;
+        ConflictText = "";
+        FailureText = "";
+        ReloadSelected();
+        _selected.MarkClean();
+        RaiseDetailDirty();
+        RunPending();
+    }
+
+    /// <summary>Stops saved playback and clears the highlight; safe to call twice.</summary>
+    public void StopPlayback()
+    {
+        try
+        {
+            _player.Close();
+        }
+        catch (Exception)
+        {
+        }
+        ClearPlayingHighlight();
+    }
+
+    /// <summary>Clears the saved highlight when a creation preview starts; keeps playback open.</summary>
+    public void ClearPlayingHighlight()
+    {
+        if (_playingClip is not null)
+        {
+            _playingClip.IsPlaying = false;
+            _playingClip = null;
+        }
+        if (_selected is not null)
+            foreach (SavedVoiceClipViewModel clip in _selected.Clips)
+                clip.IsPlaying = false;
+    }
+
+    /// <summary>Plays one saved WAV directly; starting it stops any creation preview first.</summary>
+    public void PlayClip(string stem)
+    {
+        if (_selected is null || !CanPlayClip(stem))
+            return;
+        SavedVoiceClipViewModel clip = _selected.Clips.First(item => item.Stem == stem);
+        if (clip.WavPath is null)
+            return;
+        try
+        {
+            _player.Close();
+            StopCreationPreview?.Invoke();
+            ClearPlayingHighlight();
+            _player.Open(clip.WavPath);
+            _player.Play();
+            clip.IsPlaying = true;
+            _playingClip = clip;
+            SavedPreviewStarted?.Invoke();
+        }
+        catch (Exception failure)
+        {
+            ClearPlayingHighlight();
+            FailureText = $"Voice preview failed: {failure.Message}";
+        }
+    }
+
+    private bool IsDirty => _selected?.IsDirty == true;
+
+    private void DiscardPending()
+    {
+        if (_selected is null)
+        {
+            CancelPending();
+            return;
+        }
+        StopPlayback();
+        IsConflictVisible = false;
+        ConflictText = "";
+        FailureText = "";
+        ReloadSelected();
+        _selected.MarkClean();
+        RaiseDetailDirty();
+        RunPending();
+    }
+
+    private void CancelPending()
+    {
+        _pendingAction = null;
+        _pendingText = "";
+        Raise(nameof(IsUnsavedPromptVisible));
+        Raise(nameof(UnsavedPromptText));
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_selected is null)
+            return;
+        StopPlayback();
+        ReloadSelected();
+        _selected.MarkClean();
+        IsConflictVisible = false;
+        ConflictText = "";
+        FailureText = "";
+        RaiseDetailDirty();
+        RunPending();
+        await Task.CompletedTask.ConfigureAwait(true);
+    }
+
+    private async Task OverwriteAsync()
+    {
+        if (_selected is null || _isSaving)
+            return;
+        _isSaving = true;
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            VoicePackageSaveResult result = _lifecycle.SaveVoicePackage(_selected.Edit, overwriteExternalChanges: true);
+            IsConflictVisible = false;
+            ConflictText = "";
+            await AfterSaveAsync(result).ConfigureAwait(true);
+        }
+        catch (VoicePackageConflictException failure)
+        {
+            ConflictText = failure.Message;
+            IsConflictVisible = true;
+        }
+        catch (VoicePackageSaveException failure)
+        {
+            FailureText = failure.Message;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            FailureText = $"The voice '{_selected.VoiceId}' could not be saved: {failure.Message} Retry the save or reload the voice.";
+        }
+        finally
+        {
+            _isSaving = false;
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private async Task AfterSaveAsync(VoicePackageSaveResult result)
+    {
+        Debug.Assert(_selected is not null);
+        _selected.MarkClean();
+        RaiseDetailDirty();
+        FailureText = "";
+        IsConflictVisible = false;
+        ConflictText = "";
+        RefreshList();
+        try
+        {
+            await _refreshCatalogAsync().ConfigureAwait(true);
+        }
+        catch (Exception failure)
+        {
+            FailureText = $"Voice saved to '{result.PackageDirectory}' but the casting catalog did not refresh: {failure.Message}";
+            RunPending();
+            return;
+        }
+        StatusText = $"Saved {_selected.VoiceId}: {_selected.UsableClips} of {_selected.TotalClips} clips usable.";
+        RunPending();
+    }
+
+    private void LoadVoice(string voiceId)
+    {
+        try
+        {
+            VoicePackageEdit edit = _lifecycle.SavedVoiceEditor.Load(voiceId);
+            if (_selected is not null && _selected.VoiceId == voiceId)
+            {
+                _selected.Reload(edit);
+            }
+            else
+            {
+                var detail = new SavedVoiceViewModel(edit, RaiseDetailDirty);
+                detail.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(SavedVoiceViewModel.IsDirty))
+                        RaiseDetailDirty();
+                };
+                SelectedVoice = detail;
+            }
+            FailureText = "";
+            IsConflictVisible = false;
+            ConflictText = "";
+            RaiseDetailDirty();
+        }
+        catch (VoicePackageSaveException failure)
+        {
+            FailureText = failure.Message;
+        }
+    }
+
+    private void ReloadSelected()
+    {
+        if (_selected is null)
+            return;
+        try
+        {
+            VoicePackageEdit fresh = _lifecycle.SavedVoiceEditor.Load(_selected.VoiceId);
+            StopPlaybackForReload();
+            _selected.Reload(fresh);
+            RaiseDetailDirty();
+        }
+        catch (VoicePackageSaveException failure)
+        {
+            FailureText = failure.Message;
+        }
+    }
+
+    private void StopPlaybackForReload()
+    {
+        try
+        {
+            _player.Close();
+        }
+        catch (Exception)
+        {
+        }
+        _playingClip = null;
+    }
+
+    private void ToggleRemove(string stem)
+    {
+        if (_selected is null)
+            return;
+        SavedVoiceClipViewModel? clip = _selected.Clips.FirstOrDefault(item => item.Stem == stem);
+        if (clip is null || !clip.CanRemove)
+        {
+            if (clip is not null && !clip.CanRemove)
+                FailureText = $"Keep at least one usable clip: '{stem}' cannot be removed.";
+            return;
+        }
+        bool removing = !clip.IsRemoved;
+        clip.RemoveCommand.Execute(null);
+        if (removing && ReferenceEquals(_playingClip, clip))
+            StopPlayback();
+    }
+
+    private bool CanPlayClip(string stem) =>
+        _selected is not null
+        && _selected.Clips.FirstOrDefault(item => item.Stem == stem) is { } clip
+        && clip.CanPlay;
+
+    private bool CanToggleRemove(string stem)
+    {
+        if (_selected is null)
+            return false;
+        SavedVoiceClipViewModel? clip = _selected.Clips.FirstOrDefault(item => item.Stem == stem);
+        if (clip is null)
+            return false;
+        if (clip.IsRemoved)
+            return true;
+        return clip.CanRemove;
+    }
+
+    private void OpenVoicesFolder()
+    {
+        OpenPath(AreaRoot);
+    }
+
+    private void OpenVoiceFolder()
+    {
+        if (_selected is null)
+            return;
+        OpenPath(_selected.FolderPath);
+    }
+
+    private void OpenPath(string path)
+    {
+        bool opened;
+        try
+        {
+            opened = _openFolder(path);
+        }
+        catch (Exception failure)
+        {
+            FailureText = $"The folder could not be opened: {failure.Message}";
+            return;
+        }
+        if (!opened)
+            FailureText = "The folder could not be opened.";
+    }
+
+    private void CopyVoicePath()
+    {
+        if (_selected is null)
+            return;
+        try
+        {
+            _copyPath(_selected.FolderPath);
+        }
+        catch (Exception failure)
+        {
+            FailureText = $"The path could not be copied: {failure.Message}";
+        }
+    }
+
+    private void StagePending(string text, Action action)
+    {
+        _pendingText = text;
+        _pendingAction = action;
+        Raise(nameof(IsUnsavedPromptVisible));
+        Raise(nameof(UnsavedPromptText));
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void RunPending()
+    {
+        Action? pending = _pendingAction;
+        _pendingAction = null;
+        _pendingText = "";
+        Raise(nameof(IsUnsavedPromptVisible));
+        Raise(nameof(UnsavedPromptText));
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        pending?.Invoke();
+    }
+
+    private void RaiseDetailDirty()
+    {
+        Raise(nameof(SelectedVoice));
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void Raise(string property) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+
+    private static bool OpenInExplorer(string path)
+    {
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+        return true;
+    }
+}

@@ -165,10 +165,10 @@ The acoustic diarization cluster that owns one review group of pieces in a voice
 _Avoid_: character
 
 **Reference clip**:
-A 5–9 second per-speaker assembly of pieces from one voice source, joined with exactly 300 ms of silence, with its exact transcript.
+One WAV file and its exact transcript sidecar that a custom voice offers for synthesis; a generated reference clip is a 5–9 second per-speaker assembly joined with exactly 300 ms of silence.
 
 **Golden clip**:
-The reference clip one custom voice measures loudness from.
+The temporary reference clip selected during voice creation to set loudness matching; it is not saved with the custom voice.
 
 **Voice package**:
 A custom voice's synthesis asset and metadata saved together.

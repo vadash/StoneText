@@ -1261,15 +1261,218 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
-                    <StackPanel Grid.Row="0">
+                    <Grid Grid.RowSpan="2" Visibility="{Binding VoiceLibrary.IsListVisible, Converter={StaticResource BoolToVisibility}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0" Orientation="Horizontal">
+                            <Button Content="Create voice" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceLibrary.CreateCommand}"
+                                    AutomationProperties.AutomationId="VoiceLibraryCreate" />
+                            <Button Content="Refresh" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceLibrary.RefreshCommand}" Margin="8,0,0,0"
+                                    AutomationProperties.AutomationId="VoiceLibraryRefresh" />
+                            <Button Content="Open voices folder" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceLibrary.OpenVoicesFolderCommand}" Margin="8,0,0,0"
+                                    AutomationProperties.AutomationId="VoiceLibraryOpenFolder" />
+                        </StackPanel>
+                        <Border Grid.Row="1" Style="{StaticResource FailureBorder}" Margin="0,8,0,0"
+                                Visibility="{Binding VoiceLibrary.HasFailure, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding VoiceLibrary.FailureText}" Style="{StaticResource FailureText}"
+                                       AutomationProperties.AutomationId="VoiceLibraryFailure" />
+                        </Border>
+                        <Border Grid.Row="2" Margin="0,8,0,0"
+                                AutomationProperties.AutomationId="VoiceLibraryEmpty">
+                            <Border.Style>
+                                <Style TargetType="Border" BasedOn="{StaticResource EmptyStateBorder}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding VoiceLibrary.Voices.Count}" Value="0">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <TextBlock Text="No saved voices yet" Style="{StaticResource EmptyStateTitle}" />
+                                <TextBlock Text="Create a voice, or copy a voice folder into the voices folder and choose Refresh."
+                                           Style="{StaticResource EmptyStateBody}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      AutomationProperties.AutomationId="VoiceLibraryList">
+                            <ItemsControl ItemsSource="{Binding VoiceLibrary.Voices}" HorizontalAlignment="Stretch">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource SecondaryButton}" HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Left" Margin="0,0,0,8"
+                                                Command="{Binding DataContext.VoiceLibrary.SelectVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding VoiceId}"
+                                                AutomationProperties.AutomationId="VoiceLibraryRow">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource ThemeTextBrush}" />
+                                                <TextBlock Text="{Binding CountsText}" Style="{StaticResource MetaText}" />
+                                                <TextBlock Text="{Binding ProblemReason}" Style="{StaticResource MetaText}"
+                                                           TextWrapping="Wrap"
+                                                           Visibility="{Binding HasProblem, Converter={StaticResource BoolToVisibility}}" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                    <Grid Grid.RowSpan="2" Visibility="{Binding VoiceLibrary.IsDetailVisible, Converter={StaticResource BoolToVisibility}}"
+                          AutomationProperties.AutomationId="VoiceDetail">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0" Orientation="Horizontal">
+                            <Button Content="Back to voices" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceLibrary.BackCommand}"
+                                    AutomationProperties.AutomationId="VoiceDetailBack" />
+                            <Button Content="Save" Style="{StaticResource PrimaryButton}"
+                                    Command="{Binding VoiceLibrary.SaveCommand}" Margin="8,0,0,0"
+                                    AutomationProperties.AutomationId="VoiceDetailSave" />
+                            <Button Content="Discard" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceLibrary.DiscardCommand}" Margin="8,0,0,0"
+                                    AutomationProperties.AutomationId="VoiceDetailDiscard" />
+                            <Button Content="Open folder" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceLibrary.OpenVoiceFolderCommand}" Margin="8,0,0,0"
+                                    AutomationProperties.AutomationId="VoiceDetailOpenFolder" />
+                            <Button Content="Copy path" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceLibrary.CopyVoicePathCommand}" Margin="8,0,0,0"
+                                    AutomationProperties.AutomationId="VoiceDetailCopyPath" />
+                        </StackPanel>
+                        <Border Grid.Row="1" Style="{StaticResource FailureBorder}" Margin="0,8,0,0"
+                                Visibility="{Binding VoiceLibrary.IsUnsavedPromptVisible, Converter={StaticResource BoolToVisibility}}"
+                                AutomationProperties.AutomationId="VoiceUnsavedPrompt">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding VoiceLibrary.UnsavedPromptText}" Style="{StaticResource BodyMuted}"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Button Content="Save" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding VoiceLibrary.UnsavedSaveCommand}" Margin="8,0,0,0"
+                                        AutomationProperties.AutomationId="VoiceUnsavedSave" />
+                                <Button Content="Discard" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding VoiceLibrary.UnsavedDiscardCommand}" Margin="8,0,0,0"
+                                        AutomationProperties.AutomationId="VoiceUnsavedDiscard" />
+                                <Button Content="Cancel" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding VoiceLibrary.UnsavedCancelCommand}" Margin="8,0,0,0"
+                                        AutomationProperties.AutomationId="VoiceUnsavedCancel" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Row="2" Style="{StaticResource FailureBorder}" Margin="0,8,0,0"
+                                Visibility="{Binding VoiceLibrary.IsConflictVisible, Converter={StaticResource BoolToVisibility}}"
+                                AutomationProperties.AutomationId="VoiceConflictPrompt">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding VoiceLibrary.ConflictText}" Style="{StaticResource BodyMuted}"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Button Content="Reload" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding VoiceLibrary.ConflictReloadCommand}" Margin="8,0,0,0"
+                                        AutomationProperties.AutomationId="VoiceConflictReload" />
+                                <Button Content="Overwrite" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding VoiceLibrary.ConflictOverwriteCommand}" Margin="8,0,0,0"
+                                        AutomationProperties.AutomationId="VoiceConflictOverwrite" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Row="3" Style="{StaticResource FailureBorder}" Margin="0,8,0,0"
+                                Visibility="{Binding VoiceLibrary.HasFailure, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding VoiceLibrary.FailureText}" Style="{StaticResource FailureText}" />
+                        </Border>
+                        <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                      Margin="0,8,0,0">
+                            <StackPanel>
+                                <TextBlock Text="{Binding VoiceLibrary.SelectedVoice.DisplayName}" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="{Binding VoiceLibrary.SelectedVoice.FolderPath}" Style="{StaticResource MetaText}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding VoiceLibrary.StatusText}" Style="{StaticResource BodyMuted}"
+                                           Visibility="{Binding VoiceLibrary.HasStatus, Converter={StaticResource BoolToVisibility}}" />
+                                <WrapPanel Margin="0,6,0,0">
+                                    <TextBlock Text="Name" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBox Width="180" VerticalAlignment="Center" Margin="6,0,12,0"
+                                             Text="{Binding VoiceLibrary.SelectedVoice.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.AutomationId="VoiceDetailName" />
+                                    <TextBlock Text="Gender" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <ComboBox Width="100" VerticalAlignment="Center" Margin="6,0,12,0"
+                                              ItemsSource="{Binding VoiceLibrary.GenderOptions}"
+                                              SelectedItem="{Binding VoiceLibrary.SelectedVoice.Gender, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="VoiceDetailGender" />
+                                    <TextBlock Text="Accent" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <ComboBox Width="100" VerticalAlignment="Center" Margin="6,0,12,0"
+                                              ItemsSource="{Binding VoiceLibrary.AccentOptions}"
+                                              SelectedItem="{Binding VoiceLibrary.SelectedVoice.Accent, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="VoiceDetailAccent" />
+                                    <TextBlock Text="Note" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                    <TextBox Width="240" VerticalAlignment="Center" Margin="6,0,0,0"
+                                             Text="{Binding VoiceLibrary.SelectedVoice.Note, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.AutomationId="VoiceDetailNote" />
+                                </WrapPanel>
+                                <ItemsControl ItemsSource="{Binding VoiceLibrary.SelectedVoice.Clips}" HorizontalAlignment="Stretch"
+                                              Margin="0,8,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="0,0,0,10" AutomationProperties.AutomationId="VoiceSavedClipRow">
+                                                <Grid HorizontalAlignment="Stretch">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="110" />
+                                                        <ColumnDefinition Width="64" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding Stem}" Style="{StaticResource MetaText}"
+                                                               VerticalAlignment="Center"
+                                                               AutomationProperties.AutomationId="VoiceSavedClipStem" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding DurationText}" Style="{StaticResource MetaText}"
+                                                               VerticalAlignment="Center"
+                                                               AutomationProperties.AutomationId="VoiceSavedClipDuration" />
+                                                    <TextBox Grid.Column="2" Text="{Binding Transcript, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                             VerticalAlignment="Center" TextWrapping="Wrap"
+                                                             AutomationProperties.AutomationId="VoiceSavedClipTranscript" />
+                                                    <Button Grid.Column="3" Content="Play" Style="{StaticResource CompactButton}"
+                                                            Command="{Binding DataContext.VoiceLibrary.PlaySavedClipCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding Stem}" Margin="6,0,0,0"
+                                                            VerticalAlignment="Center"
+                                                            AutomationProperties.AutomationId="VoiceSavedClipPlay" />
+                                                    <Button Grid.Column="4" Content="{Binding RemoveLabel}" Style="{StaticResource CompactButton}"
+                                                            Command="{Binding DataContext.VoiceLibrary.RemoveSavedClipCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding Stem}" Margin="6,0,0,0"
+                                                            VerticalAlignment="Center"
+                                                            AutomationProperties.AutomationId="VoiceSavedClipRemove" />
+                                                </Grid>
+                                                <TextBlock Text="{Binding ProblemReason}" Style="{StaticResource MetaText}"
+                                                           TextWrapping="Wrap"
+                                                           Visibility="{Binding HasProblem, Converter={StaticResource BoolToVisibility}}"
+                                                           AutomationProperties.AutomationId="VoiceSavedClipProblem" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                    <StackPanel Grid.Row="0" Visibility="{Binding VoiceLibrary.IsCreationVisible, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Text="Voice" Style="{StaticResource PageTitle}"
                                    AutomationProperties.AutomationId="VoiceHeader" />
-                        <TextBlock Text="Build custom voices from chapter audio files."
+                        <TextBlock Text="Build new custom voices, or edit saved custom voices."
                                    Style="{StaticResource PagePurpose}" />
-                        <Button Content="Choose audio…" Style="{StaticResource SecondaryButton}"
-                                Command="{Binding VoiceAudioCommand}" HorizontalAlignment="Left"
-                                Margin="0,0,0,8"
-                                AutomationProperties.AutomationId="VoiceBrowseButton" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Choose audio…" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceAudioCommand}" HorizontalAlignment="Left"
+                                    Margin="0,0,0,8"
+                                    AutomationProperties.AutomationId="VoiceBrowseButton" />
+                            <Button Content="Back to voices" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceLibrary.BackCommand}" Margin="8,0,0,8"
+                                    VerticalAlignment="Top"
+                                    AutomationProperties.AutomationId="VoiceCreateBack" />
+                        </StackPanel>
                         <Border>
                             <Border.Style>
                                 <Style TargetType="Border" BasedOn="{StaticResource EmptyStateBorder}">
@@ -1306,6 +1509,7 @@
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
+                                  Visibility="{Binding VoiceLibrary.IsCreationVisible, Converter={StaticResource BoolToVisibility}}"
                                   AutomationProperties.AutomationId="VoiceClipList">
                         <ItemsControl ItemsSource="{Binding Voice.SpeakerGroups}" HorizontalAlignment="Stretch">
                             <ItemsControl.ItemTemplate>

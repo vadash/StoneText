@@ -17,10 +17,11 @@ The active set is a current-state reading surface, not a history. One file per d
 | [0094](0094-carry-over.md) | Optional soft layer over a new analysis | 0045–0046, 0078 |
 | [0095](0095-conversion.md) | Three synthesis groups; settings per provider | 0025–0026 |
 | [0096](0096-audio-export.md) | Frozen chain, chunk gaps, and one encode | 0061, 0064–0067 |
-| [0097](0097-voice-helper.md) | In-app screen for decoded audio and reference clips | 0047–0052 |
-| [0098](0098-custom-voice-package.md) | Files, local work, and 300 ms edges | 0053–0054, 0068–0069 |
+| [0097](0097-voice-helper.md) | In-app screen for creation and saved-voice editing | 0047–0052 |
+| [0098](0098-custom-voice-package.md) | **Retired; superseded by 0101** | 0053–0054, 0068–0069 |
 | [0099](0099-preview.md) | FFmpeg decode, wave device, and a scoped cache | 0008, 0020, 0027 |
 | [0100](0100-ui-and-interaction.md) | In-window failures, dark default, and the casting picker | 0022–0023, 0033–0034, 0036, 0044, 0079 |
+| [0101](0101-custom-voice-folders.md) | Custom-voice folders as storage, identity, and transfer | 0098 |
 
 ## Retired
 

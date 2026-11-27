@@ -263,6 +263,8 @@ section, closed by a hairline. The role list has its own scroll. The page never 
 the 1080p target each provider column is wider than the 180px single-line floor; at the restored
 1140×700 floor each column is about that floor. (ADR-0034)
 
+The Voice screen opens in the saved-voice list and switches to creation or detail without leaving the screen. The list names every immediate custom-voice folder once, with its display metadata, usable-clip counts, and damage reason; entry refreshes the list. Detail edits description and clip transcripts, plays one WAV at a time, removes and restores WAV/transcript pairs, and stages unsaved and conflict decisions inline, never in a dialog. The creation surface keeps its own Keep and Golden controls; saved-voice detail never shows them.
+
 ## Elevation & Depth
 
 There are no shadows. A card is a tonal step above the page; a notice is a 6px-radius outline; a
@@ -349,6 +351,11 @@ the group reads as one stack. The Activity dock is rectangular: a 3px splitter, 
 - **Selected voice:** the accent fill and white bold text, with no outline. The fill stays for as
   long as the row is the current voice, whether or not the picker holds focus; the only edge is the
   keyboard focus ring.
+
+### Saved Voice Editor
+- **Modes:** list, detail, and creation are one screen. List is the entry point; Create switches to the existing creation surface; selecting a voice opens its staged detail; Back returns to the list.
+- **Rows:** a saved clip row shows its stable filename stem, WAV-derived duration, verbatim transcript, damage reason, Play, and Remove/Undo. Removed rows stay visible until Save. No Keep or Golden control appears.
+- **Decisions:** unsaved navigation, Save/Discard/Cancel, external-change Reload/Overwrite, failures, and save status all appear as inline bars on this screen. Only one preview plays at a time; selection never autoplays.
 
 ### Role Row
 - **Content:** role name and provenance on line one; the assignment and the casting-preference chip on

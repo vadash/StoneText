@@ -162,31 +162,34 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         _applyTheme?.Invoke(IsDarkTheme);
     }
 
-    /// <summary>
-    /// Moves the rail and the content to one screen. Switching to Casting runs its open trigger,
-    /// so the background warm-up starts where the user's own work begins; leaving Casting stops
-    /// the one player before the switch, so no preview plays under another screen.
-    /// </summary>
     internal void ShowScreen(AppScreen screen)
     {
         if (ActiveScreen == screen)
             return;
+        if (ActiveScreen == AppScreen.Voice && screen != AppScreen.Voice)
+        {
+            AppScreen target = screen;
+            if (!VoiceLibrary.TryRequestLeave(() => ShowScreen(target)))
+                return;
+            Voice.StopPlayback();
+            VoiceLibrary.StopPlayback();
+            Voice.DiscardSource();
+        }
         AppScreen previous = ActiveScreen;
         if (previous == AppScreen.Casting && screen != AppScreen.Casting)
             Casting.NotifyCastingClosed();
         if (previous == AppScreen.Review && screen != AppScreen.Review)
             ClearMergeStaging();
-        if (previous == AppScreen.Voice && screen != AppScreen.Voice)
-            Voice.DiscardSource();
         ActiveScreen = screen;
         RaiseActiveScreen();
         if (screen == AppScreen.Casting)
             Casting.NotifyCastingOpened();
         if (screen == AppScreen.CarryOver)
             RefreshCarryOverScreen();
+        if (screen == AppScreen.Voice)
+            VoiceLibrary.EnterVoice();
         SyncShellStatus();
     }
-
     /// <summary>
     /// Appends the failure's one error row to the Activity dock. A caller must not also emit the
     /// same failure through the sink, because one failure is one row.

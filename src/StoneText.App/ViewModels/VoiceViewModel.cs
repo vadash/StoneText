@@ -470,6 +470,28 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         PublishGroups();
     }
 
+    /// <summary>Clears the saved-voice highlight before a creation preview starts; set by the shell.</summary>
+    internal Action? StopSavedPreview { get; set; }
+
+    /// <summary>Raised after a creation preview starts, so the saved list can clear its highlight.</summary>
+    internal event Action? CreationPreviewStarted;
+
+    /// <summary>Stops creation playback and clears the highlight; safe to call twice.</summary>
+    internal void StopPlayback()
+    {
+        try
+        {
+            _player.Close();
+        }
+        catch (Exception)
+        {
+        }
+        ClearPlayingHighlight();
+    }
+
+    /// <summary>Clears the creation highlight when a saved preview starts; keeps playback open.</summary>
+    internal void ClearPlayingHighlight() => ClearPlayingRow();
+
     private void PlayRow(int index)
     {
         if (!ValidRow(index) || VoiceSourcePath is null)
@@ -481,12 +503,16 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
             var spans = new PreviewSpan[pieces.Count];
             for (int piece = 0; piece < pieces.Count; piece++)
                 spans[piece] = new PreviewSpan(pieces[piece].Start, pieces[piece].Duration);
+            _player.Close();
+            StopSavedPreview?.Invoke();
+            ClearPlayingRow();
             _player.Open(VoiceSourcePath, spans);
             _player.Play();
             if (_playingRow is not null)
                 _playingRow.IsPlaying = false;
             _playingRow = _clipRows[index];
             _playingRow.IsPlaying = true;
+            CreationPreviewStarted?.Invoke();
         }
         catch (Exception failure)
         {

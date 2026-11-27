@@ -1,5 +1,5 @@
 # Voice helper
 
-The custom-voice helper ships lightly tested: unit coverage for slicing, normalization, and package merge only. No UI-simulation or full end-to-end proofs for helper flows; helper failures surface as in-window lines, never dialogs.
+The Voice screen has creation and saved-voice modes. Creation keeps its decoded-audio intake, transcription, piece packing, golden loudness measurement, and per-speaker save. The saved-voice list opens by default, edits name, gender, accent, note, transcripts, and clip retention, plays WAV references directly, and saves metadata/text changes without rewriting audio. Damaged folders stay visible; missing transcripts are repairable; unreadable or transcript-only entries are removable. Save uses staged edits, conflict Reload/Overwrite, and inline failure lines, never dialogs. Helper failures surface as in-window lines, never dialogs.
 
-The helper is an in-app Voice screen. It takes decoded audio only and never strips DRM. See [ADR 0097](../adr/0097-voice-helper.md) and [ADR 0098](../adr/0098-custom-voice-package.md).
+Creation and the editor have deterministic unit coverage: slicing, normalization, package assembly, filesystem package discovery and editing, save/refresh behavior, and the list/detail view models. There is no UI simulation or full end-to-end proof. See [ADR 0097](../adr/0097-voice-helper.md) and [ADR 0101](../adr/0101-custom-voice-folders.md).

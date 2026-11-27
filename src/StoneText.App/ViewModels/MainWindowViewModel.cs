@@ -73,7 +73,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Func<int?>? llmEntryCount = null,
         Func<OnlineAnalysisRunner>? createOnlineRunner = null,
         Func<int, WorkerLoadSample?>? workerLoadProbe = null,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        Func<string, bool>? voiceOpenFolder = null,
+        Action<string>? voiceCopyPath = null)
     {
         _workflow = workflow;
         _marshal = marshal;
@@ -104,11 +106,26 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             save ?? StoneText.App.Voice.VoiceLifecycle.SaverFor(sttLaunch, workflow.DataRoot),
             merge ?? (sttLaunch is null ? null : StoneText.App.Voice.VoiceLifecycle.PoolFor(sttLaunch)),
             packing ?? StoneText.App.Voice.VoicePackingSettings.FromConfig(document.Current));
+        VoiceLibrary = new VoiceLibraryViewModel(
+            voiceLifecycle,
+            player,
+            refreshCatalogAsync: () => Casting.StartupRefreshAsync(),
+            openFolder: voiceOpenFolder,
+            copyPath: voiceCopyPath);
+        Voice.StopSavedPreview = VoiceLibrary.ClearPlayingHighlight;
+        Voice.CreationPreviewStarted += VoiceLibrary.ClearPlayingHighlight;
+        VoiceLibrary.StopCreationPreview = Voice.ClearPlayingHighlight;
+        VoiceLibrary.SavedPreviewStarted += Voice.ClearPlayingHighlight;
         Voice.SaveCompleted += voiceLifecycle.SeedSavedVoiceNote;
         Voice.SaveCompleted += (result, _) => Activity.Note(
             StoneText.App.Activity.ActivityKind.Note,
             StoneText.App.Activity.ActivityScope.Voice,
             $"Voice package saved: {result.ClipFiles.Count} clips.");
+        Voice.SaveCompleted += (_, _) =>
+        {
+            VoiceLibrary.RefreshList();
+            _ = Casting.StartupRefreshAsync();
+        };
         Voice.FailureRecorded += message => NoteFailure(AppScreen.Voice, message);
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
         Casting.WarningRecorded += message => NoteWarning(AppScreen.Casting, message);
@@ -233,6 +250,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>The Voice screen; this slice owns only its empty state, never the live book.</summary>
     public VoiceViewModel Voice { get; }
+
+    /// <summary>The saved-voice list/detail over the custom voice area; entry refreshes it.</summary>
+    public VoiceLibraryViewModel VoiceLibrary { get; }
 
     /// <summary>
     /// The window has loaded: run the one automatic catalog read, after the provider availability
