@@ -1309,13 +1309,13 @@
                                         <Button Style="{StaticResource SecondaryButton}" HorizontalAlignment="Stretch"
                                                 HorizontalContentAlignment="Left" Margin="0,0,0,8"
                                                 Command="{Binding DataContext.VoiceLibrary.SelectVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                CommandParameter="{Binding VoiceId}"
+                                                CommandParameter="{Binding}"
                                                 AutomationProperties.AutomationId="VoiceLibraryRow"
-                                                AutomationProperties.Name="{Binding DisplayName}">
+                                                AutomationProperties.Name="{Binding TitleText}">
                                             <StackPanel>
-                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
+                                                <TextBlock Text="{Binding TitleText}" FontWeight="SemiBold"
                                                            Foreground="{DynamicResource ThemeTextBrush}" />
-                                                <TextBlock Text="{Binding CountsText}" Style="{StaticResource MetaText}" />
+                                                <TextBlock Text="{Binding SecondLineText}" Style="{StaticResource MetaText}" />
                                                 <TextBlock Text="{Binding ProblemReason}" Style="{StaticResource MetaText}"
                                                            TextWrapping="Wrap"
                                                            Visibility="{Binding HasProblem, Converter={StaticResource BoolToVisibility}}" />
@@ -1345,6 +1345,10 @@
                             <Button Content="Discard" Style="{StaticResource SecondaryButton}"
                                     Command="{Binding VoiceLibrary.DiscardCommand}" Margin="8,0,0,0"
                                     AutomationProperties.AutomationId="VoiceDetailDiscard" />
+                            <Button Content="{Binding VoiceLibrary.PreviewButtonLabel}" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding VoiceLibrary.PreviewVoiceCommand}" Margin="8,0,0,0"
+                                    Visibility="{Binding VoiceLibrary.SelectedVoice.IsPhonon, Converter={StaticResource BoolToVisibility}}"
+                                    AutomationProperties.AutomationId="VoiceDetailPreview" />
                             <Button Content="Open folder" Style="{StaticResource SecondaryButton}"
                                     Command="{Binding VoiceLibrary.OpenVoiceFolderCommand}" Margin="8,0,0,0"
                                     AutomationProperties.AutomationId="VoiceDetailOpenFolder" />
@@ -1395,7 +1399,8 @@
                                            TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding VoiceLibrary.StatusText}" Style="{StaticResource BodyMuted}"
                                            Visibility="{Binding VoiceLibrary.HasStatus, Converter={StaticResource BoolToVisibility}}" />
-                                <WrapPanel Margin="0,6,0,0">
+                                <WrapPanel Margin="0,6,0,0"
+                                           Visibility="{Binding VoiceLibrary.SelectedVoice.IsOmniVoice, Converter={StaticResource BoolToVisibility}}">
                                     <TextBlock Text="Name" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
                                     <TextBox Width="180" VerticalAlignment="Center" Margin="6,0,12,0"
                                              Text="{Binding VoiceLibrary.SelectedVoice.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -1416,7 +1421,8 @@
                                              AutomationProperties.AutomationId="VoiceDetailNote" />
                                 </WrapPanel>
                                 <ItemsControl ItemsSource="{Binding VoiceLibrary.SelectedVoice.Clips}" HorizontalAlignment="Stretch"
-                                              Margin="0,8,0,0">
+                                              Margin="0,8,0,0"
+                                              Visibility="{Binding VoiceLibrary.SelectedVoice.IsOmniVoice, Converter={StaticResource BoolToVisibility}}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <StackPanel Margin="0,0,0,10" AutomationProperties.AutomationId="VoiceSavedClipRow">
@@ -1456,6 +1462,33 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+                                <StackPanel Margin="0,6,0,0"
+                                            Visibility="{Binding VoiceLibrary.SelectedVoice.IsPhonon, Converter={StaticResource BoolToVisibility}}"
+                                            AutomationProperties.AutomationId="VoiceDetailPhonon">
+                                    <WrapPanel>
+                                        <TextBlock Text="Name" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                        <TextBox Width="180" VerticalAlignment="Center" Margin="6,0,12,0"
+                                                 Text="{Binding VoiceLibrary.SelectedVoice.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 AutomationProperties.AutomationId="VoiceDetailPhononName" />
+                                        <TextBlock Text="Gender" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                        <ComboBox Width="100" VerticalAlignment="Center" Margin="6,0,12,0"
+                                                  ItemsSource="{Binding VoiceLibrary.GenderOptions}"
+                                                  SelectedItem="{Binding VoiceLibrary.SelectedVoice.Gender, Mode=TwoWay}"
+                                                  AutomationProperties.AutomationId="VoiceDetailPhononGender" />
+                                        <TextBlock Text="Accent" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" />
+                                        <TextBox Width="48" MaxLength="2" VerticalAlignment="Center" Margin="6,0,12,0"
+                                                 Text="{Binding VoiceLibrary.SelectedVoice.AccentCodeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 AutomationProperties.AutomationId="VoiceDetailPhononAccent" />
+                                    </WrapPanel>
+                                    <TextBlock Text="Note" Style="{StaticResource FieldLabel}" Margin="0,8,0,0" />
+                                    <TextBox Height="120" AcceptsReturn="True" TextWrapping="Wrap"
+                                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                             Text="{Binding VoiceLibrary.SelectedVoice.Note, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.AutomationId="VoiceDetailPhononNote" />
+                                    <TextBlock Text="{Binding VoiceLibrary.PreviewStateText}" Style="{StaticResource BodyMuted}"
+                                               Margin="0,8,0,0"
+                                               AutomationProperties.AutomationId="VoiceDetailPreviewState" />
+                                </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>

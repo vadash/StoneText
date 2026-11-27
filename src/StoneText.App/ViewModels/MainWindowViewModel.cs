@@ -109,6 +109,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         VoiceLibrary = new VoiceLibraryViewModel(
             voiceLifecycle,
             player,
+            audition: Casting.Audition,
             refreshCatalogAsync: () => Casting.StartupRefreshAsync(),
             openFolder: voiceOpenFolder,
             copyPath: voiceCopyPath);

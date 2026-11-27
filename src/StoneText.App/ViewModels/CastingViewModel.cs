@@ -66,6 +66,10 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// <summary>The exact sentence every preview synthesizes; never book text.</summary>
     public const string PreviewSentence = "The quick brown fox jumps over the lazy dog.";
 
+    /// <summary>The screen's one preview player semantics owner; the Voice library's Phonon detail
+    /// borrows it so both screens share the fixed sentence, the cache, and the one-at-a-time rule.</summary>
+    internal PreviewAudition Audition => _audition;
+
     private readonly BookWorkflow _workflow;
     private readonly TtsProviderRegistry _providers;
     private readonly ConfigDocument _document;

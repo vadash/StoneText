@@ -5,7 +5,10 @@ using StoneText.App.Speech;
 
 namespace StoneText.App.Voice;
 
-/// <summary>One saved voice row for the saved-voice list: identity, display metadata, clip counts, and damage text.</summary>
+/// <summary>One saved voice row for the saved-voice list: provider identity, display metadata, clip
+/// counts, and damage text. CatalogVoiceId is the provider's internal voice id (the Phonon tensor
+/// basename without <c>.safetensors</c> and <c>@epoch</c>); the folder-name VoiceId stays the list
+/// selection key for both providers. AccentCode is the raw two-letter code a Phonon voice carries.</summary>
 internal sealed record VoicePackageSummary(
     string VoiceId,
     string FolderPath,
@@ -15,7 +18,10 @@ internal sealed record VoicePackageSummary(
     string Note,
     int TotalClips,
     int UsableClips,
-    string? ProblemReason);
+    string? ProblemReason,
+    string Provider,
+    string? CatalogVoiceId = null,
+    string? AccentCode = null);
 
 internal sealed class VoicePackageClipEdit
 {
@@ -90,9 +96,14 @@ internal sealed class VoicePackageEdit
 
     public string Note { get; set; }
 
+    /// <summary>The raw two-letter accent code a Phonon voice carries (FR); empty clears it. Null for OmniVoice.</summary>
+    public string? AccentCode { get; set; }
+
     public IList<VoicePackageClipEdit> Clips { get; }
 
     internal string Provider { get; }
+
+    internal string? CatalogVoiceId { get; set; }
 
     internal Dictionary<string, FileState> Baseline { get; }
 }
@@ -116,19 +127,44 @@ internal sealed record FileState(bool Exists, long Length, long Ticks)
 internal sealed class VoicePackageConflictException(string message)
     : Exception(message);
 
-/// <summary>Edits saved custom voices in place through the shared folder reader: list, load, stage, save.</summary>
+/// <summary>Edits saved custom voices in place through the shared folder reader: list, load, stage, save.
+/// One editor instance serves one provider area: OmniVoice folders carry clip rows, Phonon folders carry
+/// only voice.json and their tensor, which this editor never reads, rewrites, or deletes.</summary>
 internal sealed class VoicePackageEditor
 {
     private readonly string _areaRoot;
+    private readonly string _provider;
 
-    public VoicePackageEditor(string areaRoot)
+    public VoicePackageEditor(string areaRoot, string provider = OmniVoice.OmniVoiceProvider.ProviderId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(areaRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
         _areaRoot = Path.GetFullPath(areaRoot);
+        _provider = provider;
     }
 
     public IReadOnlyList<VoicePackageSummary> List()
     {
+        if (_provider == Phonon.PhononProvider.ProviderId)
+        {
+            return Phonon.PhononCustomVoiceCatalog
+                .ReadFolders(_areaRoot)
+                .Select(folder => new VoicePackageSummary(
+                    folder.FolderName,
+                    Path.Combine(_areaRoot, folder.FolderName),
+                    folder.Metadata?.Name ?? folder.FolderName,
+                    folder.Metadata?.Gender ?? VoiceGender.Unknown,
+                    folder.Metadata?.Accent ?? VoiceAccent.Unknown,
+                    folder.Metadata?.Note ?? "",
+                    0,
+                    0,
+                    folder.ProblemReason,
+                    _provider,
+                    folder.VoiceId,
+                    folder.Metadata?.AccentCode))
+                .ToArray();
+        }
+
         if (!Directory.Exists(_areaRoot))
             return [];
         string[] folders;
@@ -156,7 +192,8 @@ internal sealed class VoicePackageEditor
                     voiceId, folder, voiceId,
                     VoiceGender.Unknown, VoiceAccent.Unknown, "",
                     0, 0,
-                    $"The voice folder could not be read: {failure.Message}"));
+                    $"The voice folder could not be read: {failure.Message}",
+                    _provider, voiceId));
                 continue;
             }
 
@@ -172,7 +209,9 @@ internal sealed class VoicePackageEditor
                 package.Metadata?.Note ?? "",
                 package.Clips.Count,
                 package.Clips.Count(clip => clip.IsUsable),
-                damage.Length == 0 ? null : damage));
+                damage.Length == 0 ? null : damage,
+                _provider,
+                voiceId));
         }
 
         return summaries;
@@ -184,6 +223,39 @@ internal sealed class VoicePackageEditor
         if (!Directory.Exists(folder))
             throw new VoicePackageSaveException(
                 $"The voice '{voiceId}' is no longer on disk. Reload the saved-voice list.");
+        if (_provider == Phonon.PhononProvider.ProviderId)
+            return LoadPhonon(folder);
+        return LoadOmniVoice(folder);
+    }
+
+    /// <summary>A Phonon load stages only the metadata file: there are no clip rows to track, and the
+    /// tensor is never parsed, so its identity comes from the catalog's folder inspection.</summary>
+    private static VoicePackageEdit LoadPhonon(string folder)
+    {
+        string name = Path.GetFileName(folder);
+        Phonon.PhononCustomVoiceFolder inspected = Phonon.PhononCustomVoiceCatalog.InspectFolder(folder, name);
+        var baseline = new Dictionary<string, FileState>(StringComparer.OrdinalIgnoreCase)
+        {
+            [MetadataPath(folder)] = FileState.Capture(MetadataPath(folder)),
+        };
+        return new VoicePackageEdit(
+            name,
+            folder,
+            Phonon.PhononProvider.ProviderId,
+            inspected.Metadata?.Name ?? name,
+            inspected.Metadata?.Gender ?? VoiceGender.Unknown,
+            inspected.Metadata?.Accent ?? VoiceAccent.Unknown,
+            inspected.Metadata?.Note ?? "",
+            [],
+            baseline)
+        {
+            CatalogVoiceId = inspected.VoiceId,
+            AccentCode = inspected.Metadata?.AccentCode,
+        };
+    }
+
+    private VoicePackageEdit LoadOmniVoice(string folder)
+    {
         VoicePackageReadResult package = VoicePackageClips.Read(folder);
         var clips = new List<VoicePackageClipEdit>(package.Clips.Count);
         var baseline = new Dictionary<string, FileState>(StringComparer.OrdinalIgnoreCase)
@@ -209,13 +281,17 @@ internal sealed class VoicePackageEditor
         return new VoicePackageEdit(
             Path.GetFileName(folder),
             folder,
-            package.Metadata?.Provider ?? OmniVoice.OmniVoiceProvider.ProviderId,
+            _provider,
             package.Metadata?.Name ?? Path.GetFileName(folder),
             package.Metadata?.Gender ?? VoiceGender.Unknown,
             package.Metadata?.Accent ?? VoiceAccent.Unknown,
             package.Metadata?.Note ?? "",
             clips,
-            baseline);
+            baseline)
+        {
+            CatalogVoiceId = Path.GetFileName(folder),
+            AccentCode = package.Metadata?.AccentCode,
+        };
     }
 
     public VoicePackageSaveResult Save(VoicePackageEdit edit, bool overwriteExternalChanges = false)
@@ -234,14 +310,44 @@ internal sealed class VoicePackageEditor
             CheckExternalChanges(edit);
 
         string metadataPath = MetadataPath(folder);
+        bool phonon = edit.Provider == Phonon.PhononProvider.ProviderId;
         var metadata = new VoicePackageMetadata(
             2,
             edit.Provider,
             edit.Name,
             edit.Gender,
             edit.Accent,
-            edit.Note ?? "");
-        byte[] metadataBytes = ConversionJson.SerializeToUtf8(metadata);
+            edit.Note ?? "",
+            phonon ? edit.AccentCode : null);
+        // The folder schema has one codec: the accent is the raw code when set (FR), the enum word
+        // otherwise — never the stock conversion shape, which would split the accent in two keys.
+        byte[] metadataBytes = VoicePackageMetadataJson.Serialize(metadata);
+        if (phonon)
+        {
+            // A Phonon save is voice.json and nothing else: the tensor is never rewritten or deleted,
+            // and there are no clip rows to track.
+            try
+            {
+                WriteIfChanged(edit, metadataPath, metadataBytes);
+            }
+            catch (VoicePackageSaveException)
+            {
+                throw;
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                throw new VoicePackageSaveException(
+                    $"The voice '{edit.VoiceId}' could not be saved: {failure.Message} Retry the save or reload the voice.", failure);
+            }
+
+            return new VoicePackageSaveResult(
+                folder,
+                metadataPath,
+                [],
+                edit.Provider,
+                edit.CatalogVoiceId ?? edit.VoiceId);
+        }
+
         var retained = edit.Clips.Where(clip => !clip.IsRemoved).ToList();
         try
         {
@@ -267,7 +373,9 @@ internal sealed class VoicePackageEditor
         return new VoicePackageSaveResult(
             folder,
             metadataPath,
-            retained.Select(clip => clip.WavPath!).ToList());
+            retained.Select(clip => clip.WavPath!).ToList(),
+            edit.Provider,
+            edit.CatalogVoiceId);
     }
 
     private static string MetadataPath(string folder) => Path.Combine(folder, "voice.json");
@@ -289,6 +397,15 @@ internal sealed class VoicePackageEditor
     {
         if (string.IsNullOrWhiteSpace(edit.Name))
             throw new VoicePackageSaveException("Name the voice before saving.");
+        if (edit.Provider == Phonon.PhononProvider.ProviderId)
+        {
+            if (edit.AccentCode is { } code
+                && (code.Length != 2 || !char.IsAsciiLetterUpper(code[0]) || !char.IsAsciiLetterUpper(code[1])))
+                throw new VoicePackageSaveException(
+                    "The accent must be two uppercase letters, like FR, or empty for no accent.");
+            return;
+        }
+
         List<VoicePackageClipEdit> retained = edit.Clips.Where(clip => !clip.IsRemoved).ToList();
         if (retained.Count == 0)
             throw new VoicePackageSaveException("Keep at least one clip before saving.");

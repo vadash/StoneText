@@ -54,7 +54,7 @@ public sealed class VoiceSaveNoteSeedTests
         var document = TestSettings.Document(caseDirectory);
         var model = Shell(workflow, document, (_, _) => Task.FromResult(new VoicePackageSaveResult(
             Path.Combine(caseDirectory, "area", "test-voice"),
-            Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), [])));
+            Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), [], "omnivoice", "test-voice")));
         VoiceSpeakerGroupViewModel group = await ReviewedAsync(model, caseDirectory);
         group.Name = "Test Voice";
         group.Note = "Warm and steady.";
@@ -78,7 +78,7 @@ public sealed class VoiceSaveNoteSeedTests
         var document = TestSettings.Document(caseDirectory);
         var model = Shell(workflow, document, (_, _) => Task.FromResult(new VoicePackageSaveResult(
             Path.Combine(caseDirectory, "area", "test-voice"),
-            Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), [])));
+            Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), [], "omnivoice", "test-voice")));
         VoiceSpeakerGroupViewModel group = await ReviewedAsync(model, caseDirectory);
         group.Name = "Test Voice";
         group.Note = "   ";
@@ -100,7 +100,7 @@ public sealed class VoiceSaveNoteSeedTests
         var document = TestSettings.Document(caseDirectory);
         var model = Shell(workflow, document, (_, _) => Task.FromResult(new VoicePackageSaveResult(
             Path.Combine(caseDirectory, "area", "test-voice"),
-            Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), [])));
+            Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), [], "omnivoice", "test-voice")));
         VoiceSpeakerGroupViewModel group = await ReviewedAsync(model, caseDirectory);
         group.Name = "Test Voice";
         group.Note = "Warm and steady.";
@@ -135,7 +135,7 @@ public sealed class VoiceSaveNoteSeedTests
             group!.Note = "Edited mid-save.";
             return Task.FromResult(new VoicePackageSaveResult(
                 Path.Combine(caseDirectory, "area", "test-voice"),
-                Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), []));
+                Path.Combine(caseDirectory, "area", "test-voice", "voice.json"), [], "omnivoice", "test-voice"));
         });
         group = await ReviewedAsync(model, caseDirectory);
         group.Name = "Test Voice";

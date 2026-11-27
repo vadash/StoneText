@@ -266,4 +266,109 @@ public sealed class VoicePackageEditorTests
         Assert.Equal("Seven updated.", File.ReadAllText(second));
         Assert.Equal(folder, result.PackageDirectory);
     }
+
+    private static string PhononFolder(string area, string folderName = "cherie") =>
+        PhononFolder(area, folderName, "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors", [1, 2, 3, 4]);
+
+    private static string PhononFolder(string area, string folderName, string tensorName, byte[] tensorBytes)
+    {
+        string folder = Path.Combine(area, folderName);
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, tensorName), tensorBytes);
+        File.WriteAllText(
+            Path.Combine(folder, "voice.json"),
+            "{\"schema_version\": 2, \"provider\": \"phonon\", \"name\": \"Cherie (French seductress)\","
+            + " \"gender\": \"female\", \"accent\": \"FR\", \"note\": \"A low, breathy voice.\"}");
+        return folder;
+    }
+
+    [Fact]
+    public void Phonon_list_reports_the_folder_key_the_internal_id_and_zero_clips()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-edit-phonon-list");
+        PhononFolder(area);
+        var editor = new VoicePackageEditor(area, StoneText.App.Phonon.PhononProvider.ProviderId);
+
+        VoicePackageSummary listed = Assert.Single(editor.List());
+
+        Assert.Equal("cherie", listed.VoiceId);
+        Assert.Equal("phonon", listed.Provider);
+        Assert.Equal("ZjWxok9oqU7f1lio.ba7a5a45", listed.CatalogVoiceId);
+        Assert.Equal("Cherie (French seductress)", listed.DisplayName);
+        Assert.Equal("FR", listed.AccentCode);
+        Assert.Equal(0, listed.TotalClips);
+        Assert.Null(listed.ProblemReason);
+    }
+
+    [Fact]
+    public void Phonon_load_and_save_round_trip_the_json_and_never_touch_the_tensor()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-edit-phonon-save");
+        string folder = PhononFolder(area);
+        byte[] tensorBefore = File.ReadAllBytes(Path.Combine(folder, "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors"));
+        var editor = new VoicePackageEditor(area, StoneText.App.Phonon.PhononProvider.ProviderId);
+
+        VoicePackageEdit edit = editor.Load("cherie");
+        Assert.Equal("phonon", edit.Provider);
+        Assert.Equal("ZjWxok9oqU7f1lio.ba7a5a45", edit.CatalogVoiceId);
+        Assert.Equal("FR", edit.AccentCode);
+        Assert.Empty(edit.Clips);
+        edit.Name = "Cherie";
+        edit.Note = "Updated note.";
+
+        editor.Save(edit);
+
+        Assert.Equal(tensorBefore, File.ReadAllBytes(Path.Combine(folder, "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors")));
+        Assert.Equal(
+            ["ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors", "voice.json"],
+            Directory.GetFiles(folder).Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal));
+        using var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "voice.json")));
+        Assert.Equal(2, saved.RootElement.GetProperty("schema_version").GetInt32());
+        Assert.Equal("phonon", saved.RootElement.GetProperty("provider").GetString());
+        Assert.Equal("Cherie", saved.RootElement.GetProperty("name").GetString());
+        Assert.Equal("FR", saved.RootElement.GetProperty("accent").GetString());
+        Assert.Equal("Updated note.", saved.RootElement.GetProperty("note").GetString());
+        VoicePackageEdit reloaded = editor.Load("cherie");
+        Assert.Equal("Cherie", reloaded.Name);
+        Assert.Equal("FR", reloaded.AccentCode);
+        Assert.Equal("Updated note.", reloaded.Note);
+    }
+
+    [Fact]
+    public void Phonon_save_refuses_an_accent_that_is_not_two_uppercase_letters()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-edit-phonon-accent");
+        string folder = PhononFolder(area);
+        var editor = new VoicePackageEditor(area, StoneText.App.Phonon.PhononProvider.ProviderId);
+        VoicePackageEdit edit = editor.Load("cherie");
+        edit.Name = "Cherie";
+        edit.AccentCode = "fr";
+
+        Assert.Throws<VoicePackageSaveException>(() => editor.Save(edit));
+
+        using var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "voice.json")));
+        Assert.Equal("Cherie (French seductress)", saved.RootElement.GetProperty("name").GetString());
+        Assert.Equal("FR", saved.RootElement.GetProperty("accent").GetString());
+    }
+
+    [Fact]
+    public void Phonon_damaged_and_duplicate_folders_stay_listed_with_reasons()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-edit-phonon-damage");
+        string broken = Path.Combine(area, "broken");
+        Directory.CreateDirectory(broken);
+        File.WriteAllBytes(Path.Combine(broken, "IdOne.ba7a5a45@300.safetensors"), [1]);
+        File.WriteAllText(Path.Combine(broken, "voice.json"), "{oops");
+        PhononFolder(area, "twin-one", "Shared.ba7a5a45@300.safetensors", [1]);
+        PhononFolder(area, "twin-two", "Shared.ba7a5a45@300.safetensors", [1]);
+        var editor = new VoicePackageEditor(area, StoneText.App.Phonon.PhononProvider.ProviderId);
+
+        IReadOnlyList<VoicePackageSummary> listed = editor.List();
+
+        Assert.Equal(3, listed.Count);
+        VoicePackageSummary damage = Assert.Single(listed, row => row.VoiceId == "broken");
+        Assert.Contains("voice.json", damage.ProblemReason, StringComparison.OrdinalIgnoreCase);
+        foreach (VoicePackageSummary twin in listed.Where(row => row.VoiceId.StartsWith("twin", StringComparison.Ordinal)))
+            Assert.Contains("duplicated", twin.ProblemReason, StringComparison.OrdinalIgnoreCase);
+    }
 }

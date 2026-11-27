@@ -101,7 +101,7 @@ internal sealed class BundledVoicePackageWriter(
             string staging = metadataPath + ".tmp";
             File.WriteAllBytes(staging, payload);
             File.Move(staging, metadataPath, overwrite: true);
-            return new VoicePackageSaveResult(packageDirectory, metadataPath, clipFiles);
+            return new VoicePackageSaveResult(packageDirectory, metadataPath, clipFiles, request.Provider, null);
         }
         catch (VoicePackageSaveException)
         {

@@ -7,19 +7,25 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using StoneText.App.Conversion;
+using StoneText.App.Phonon;
+using StoneText.App.Previews;
 using StoneText.App.Speech;
 using StoneText.App.Voice;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The saved-voice list/detail over the shared folder reader: every immediate folder stays
-/// visible with its damage, one voice opens as staged metadata plus clip rows, and edits run
-/// through the lifecycle save with inline unsaved and conflict bars instead of dialogs.
+/// The saved-voice list/detail over the shared folder reader: every immediate folder of both
+/// provider areas stays visible with its damage, one voice opens as staged metadata plus clip
+/// rows (OmniVoice) or metadata only (Phonon), and edits run through the lifecycle save with
+/// inline unsaved and conflict bars instead of dialogs. A Phonon detail previews through the
+/// shared casting audition; OmniVoice saved clips still play directly on the same player.
 /// </summary>
 internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
 {
     private readonly VoiceLifecycle _lifecycle;
     private readonly IPreviewPlayer _player;
+    private readonly PreviewAudition? _audition;
     private readonly Func<Task> _refreshCatalogAsync;
     private readonly Func<string, bool> _openFolder;
     private readonly Action<string> _copyPath;
@@ -38,6 +44,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
     public VoiceLibraryViewModel(
         VoiceLifecycle lifecycle,
         IPreviewPlayer player,
+        PreviewAudition? audition = null,
         Func<Task>? refreshCatalogAsync = null,
         Func<string, bool>? openFolder = null,
         Action<string>? copyPath = null)
@@ -46,10 +53,16 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         ArgumentNullException.ThrowIfNull(player);
         _lifecycle = lifecycle;
         _player = player;
+        _audition = audition;
         _refreshCatalogAsync = refreshCatalogAsync ?? (() => Task.CompletedTask);
         _openFolder = openFolder ?? OpenInExplorer;
         _copyPath = copyPath ?? (text => System.Windows.Clipboard.SetText(text));
         _player.PlaybackFinished += ClearPlayingHighlight;
+        if (_audition is not null)
+        {
+            _audition.StateChanged += SyncPreviewState;
+            _audition.Failed += message => FailureText = message;
+        }
         RefreshCommand = new RelayCommand(RequestRefresh);
         CreateCommand = new RelayCommand(RequestCreate);
         BackCommand = new RelayCommand(RequestBack);
@@ -63,9 +76,10 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         OpenVoicesFolderCommand = new RelayCommand(OpenVoicesFolder);
         OpenVoiceFolderCommand = new RelayCommand(OpenVoiceFolder, () => _selected is not null);
         CopyVoicePathCommand = new RelayCommand(CopyVoicePath, () => _selected is not null);
+        PreviewVoiceCommand = new RelayCommand(() => _ = TogglePreviewAsync(), () => CurrentPreviewReference is not null);
         SelectVoiceCommand = new RelayCommand(
-            parameter => { if (parameter is string voiceId) SelectVoice(voiceId); },
-            parameter => parameter is string);
+            parameter => { if (parameter is SavedVoiceSummaryViewModel row) SelectVoice(row.Provider, row.VoiceId); },
+            parameter => parameter is SavedVoiceSummaryViewModel);
         PlaySavedClipCommand = new RelayCommand(
             parameter => { if (parameter is string stem) PlayClip(stem); },
             parameter => parameter is string stem && CanPlayClip(stem));
@@ -215,16 +229,85 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
 
     public ICommand CopyVoicePathCommand { get; }
 
+    public ICommand PreviewVoiceCommand { get; }
+
     public ICommand SelectVoiceCommand { get; }
 
     public ICommand PlaySavedClipCommand { get; }
 
     public ICommand RemoveSavedClipCommand { get; }
 
-    /// <summary>Reloads every immediate folder; damaged folders stay listed with reasons.</summary>
+    /// <summary>The Phonon custom voice area, for tests and the shell's manual-copy hint.</summary>
+    public string PhononAreaRoot => _lifecycle.PhononAreaRoot;
+
+    /// <summary>True while this screen's shared-audition preview is recording, so the action-bar
+    /// button can flip to Stop.</summary>
+    public bool IsPreviewPreparing => CurrentPreviewReference is { } voice && _audition?.IsPreparing(voice) == true;
+
+    /// <summary>True while the shared audition plays the open detail's voice.</summary>
+    public bool IsPreviewPlaying => _audition?.Playing == CurrentPreviewReference;
+
+    /// <summary>The inline preview line for a Phonon detail; empty for OmniVoice and when idle.</summary>
+    public string PreviewStateText
+    {
+        get
+        {
+            if (_audition is null || _selected?.IsPhonon != true)
+                return "";
+            VoiceReference? reference = CurrentPreviewReference;
+            if (reference is null)
+                return "";
+            if (_audition.IsPreparing(reference))
+                return "Preparing voice preview...";
+            if (_audition.Playing == reference)
+                return "Playing voice preview.";
+            return "";
+        }
+    }
+
+    /// <summary>The action-bar button label: Stop while the detail's voice plays, otherwise Preview.</summary>
+    public string PreviewButtonLabel => IsPreviewPlaying || IsPreviewPreparing ? "Stop" : "Preview voice";
+
+    private VoiceReference? CurrentPreviewReference =>
+        _selected is { IsPhonon: true } detail && detail.CatalogVoiceId is { Length: > 0 } id
+            ? new VoiceReference(Phonon.PhononProvider.ProviderId, id)
+            : null;
+
+    private void SyncPreviewState()
+    {
+        Raise(nameof(IsPreviewPlaying));
+        Raise(nameof(IsPreviewPreparing));
+        Raise(nameof(PreviewStateText));
+        Raise(nameof(PreviewButtonLabel));
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+    }
+
+    /// <summary>Previews the open Phonon voice through the shared audition: the fixed sentence,
+    /// the normal cache, one press to stop. OmniVoice details have no synth preview.</summary>
+    public async Task PreviewVoiceAsync()
+    {
+        if (_selected?.IsPhonon != true)
+            return;
+        await TogglePreviewAsync().ConfigureAwait(true);
+    }
+
+    private async Task TogglePreviewAsync()
+    {
+        if (_audition is null || CurrentPreviewReference is not { } reference)
+            return;
+        if (_audition.Playing == reference || _audition.IsPreparing(reference))
+        {
+            _audition.Stop();
+            return;
+        }
+        FailureText = "";
+        await _audition.PlayAsync(reference).ConfigureAwait(true);
+    }
+
+    /// <summary>Reloads every immediate folder of both provider areas; damaged folders stay listed with reasons.</summary>
     public void RefreshList()
     {
-        IReadOnlyList<VoicePackageSummary> summaries = _lifecycle.SavedVoiceEditor.List();
+        IReadOnlyList<VoicePackageSummary> summaries = _lifecycle.ListSavedVoices();
         _voices.Clear();
         foreach (VoicePackageSummary summary in summaries)
             _voices.Add(new SavedVoiceSummaryViewModel(summary));
@@ -239,22 +322,27 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         RefreshList();
     }
 
-    /// <summary>Opens one voice for staged editing; a dirty detail stages a pending select.</summary>
-    public void SelectVoice(string voiceId)
+    /// <summary>Opens one OmniVoice saved voice for staged editing; a dirty detail stages a pending select.</summary>
+    public void SelectVoice(string voiceId) => SelectVoice(OmniVoice.OmniVoiceProvider.ProviderId, voiceId);
+
+    /// <summary>Opens one saved voice of the given provider; the folder name is the selection key,
+    /// the provider picks the area editor that loads it.</summary>
+    public void SelectVoice(string provider, string voiceId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(voiceId);
-        if (_selected?.VoiceId == voiceId && !IsCreationMode)
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
+        if (_selected?.VoiceId == voiceId && _selected.Provider == provider && !IsCreationMode)
             return;
         if (IsDirty)
         {
             StagePending(
                 $"Unsaved edits to '{_selected?.VoiceId ?? voiceId}' are waiting.",
-                () => SelectVoice(voiceId));
+                () => SelectVoice(provider, voiceId));
             return;
         }
         StopPlayback();
         IsCreationMode = false;
-        LoadVoice(voiceId);
+        LoadVoice(provider, voiceId);
     }
 
     /// <summary>Switches to the creation surface; a dirty detail stages a pending create.</summary>
@@ -379,9 +467,10 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         RunPending();
     }
 
-    /// <summary>Stops saved playback and clears the highlight; safe to call twice.</summary>
+    /// <summary>Stops saved playback and the shared Phonon preview, and clears the highlight; safe to call twice.</summary>
     public void StopPlayback()
     {
+        _audition?.Stop();
         try
         {
             _player.Close();
@@ -390,6 +479,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         {
         }
         ClearPlayingHighlight();
+        SyncPreviewState();
     }
 
     /// <summary>Clears the saved highlight when a creation preview starts; keeps playback open.</summary>
@@ -405,7 +495,8 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
                 clip.IsPlaying = false;
     }
 
-    /// <summary>Plays one saved WAV directly; starting it stops any creation preview first.</summary>
+    /// <summary>Plays one saved WAV directly; starting it stops any creation preview and the shared
+    /// Phonon preview first, so one audio source runs at a time.</summary>
     public void PlayClip(string stem)
     {
         if (_selected is null || !CanPlayClip(stem))
@@ -415,6 +506,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
             return;
         try
         {
+            _audition?.Stop();
             _player.Close();
             StopCreationPreview?.Invoke();
             ClearPlayingHighlight();
@@ -525,16 +617,18 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
             RunPending();
             return;
         }
-        StatusText = $"Saved {_selected.VoiceId}: {_selected.UsableClips} of {_selected.TotalClips} clips usable.";
+        StatusText = _selected.IsPhonon
+            ? $"Saved {_selected.VoiceId}."
+            : $"Saved {_selected.VoiceId}: {_selected.UsableClips} of {_selected.TotalClips} clips usable.";
         RunPending();
     }
 
-    private void LoadVoice(string voiceId)
+    private void LoadVoice(string provider, string voiceId)
     {
         try
         {
-            VoicePackageEdit edit = _lifecycle.SavedVoiceEditor.Load(voiceId);
-            if (_selected is not null && _selected.VoiceId == voiceId)
+            VoicePackageEdit edit = _lifecycle.LoadSavedVoice(provider, voiceId);
+            if (_selected is not null && _selected.VoiceId == voiceId && _selected.Provider == provider)
             {
                 _selected.Reload(edit);
             }
@@ -565,7 +659,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
             return;
         try
         {
-            VoicePackageEdit fresh = _lifecycle.SavedVoiceEditor.Load(_selected.VoiceId);
+            VoicePackageEdit fresh = _lifecycle.LoadSavedVoice(_selected.Provider, _selected.VoiceId);
             StopPlaybackForReload();
             _selected.Reload(fresh);
             RaiseDetailDirty();
@@ -578,6 +672,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
 
     private void StopPlaybackForReload()
     {
+        _audition?.Stop();
         try
         {
             _player.Close();
@@ -624,7 +719,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
 
     private void OpenVoicesFolder()
     {
-        OpenPath(AreaRoot);
+        OpenPath(_lifecycle.VoicesRoot);
     }
 
     private void OpenVoiceFolder()

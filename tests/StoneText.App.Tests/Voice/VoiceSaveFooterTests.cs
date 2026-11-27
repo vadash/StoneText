@@ -209,5 +209,5 @@ public sealed class VoiceSaveFooterTests
     }
 
     private static VoicePackageSaveResult Result() =>
-        new(Path.Combine(Path.GetTempPath(), "voice-package"), "", []);
+        new(Path.Combine(Path.GetTempPath(), "voice-package"), "", [], "omnivoice", null);
 }

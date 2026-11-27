@@ -157,7 +157,7 @@ public sealed class VoiceSettingsLoggingTests
     public async Task Saving_a_group_logs_named_start_and_completion_events_with_the_package()
     {
         string package = Path.Combine(WorkPaths.NewCaseDirectory("voice-save-logging"), "001");
-        var saved = new VoicePackageSaveResult(package, Path.Combine(package, "voice.json"), []);
+        var saved = new VoicePackageSaveResult(package, Path.Combine(package, "voice.json"), [], "omnivoice", null);
         using var logs = new LogCapture();
         VoiceViewModel model = Model(save: (_, _) => Task.FromResult(saved));
         await model.AcceptForReviewAsync("chapter.mp3");

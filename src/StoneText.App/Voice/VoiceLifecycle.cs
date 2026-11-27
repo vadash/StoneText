@@ -45,6 +45,16 @@ internal sealed class VoiceLifecycle
     public static string AreaRootFor(string dataRoot) =>
         Path.Combine(Path.GetFullPath(dataRoot), "voices", OmniVoice.OmniVoiceProvider.ProviderId);
 
+    /// <summary>The Phonon custom voice area whose folders hold one tensor and voice.json each.</summary>
+    public string PhononAreaRoot => PhononAreaRootFor(_dataRoot);
+
+    /// <summary>Computes the Phonon custom voice area under one DATA root.</summary>
+    public static string PhononAreaRootFor(string dataRoot) =>
+        Path.Combine(Path.GetFullPath(dataRoot), "voices", Phonon.PhononProvider.ProviderId);
+
+    /// <summary>The shared voices folder both provider areas live under; the library's open-folder target.</summary>
+    public string VoicesRoot => Path.Combine(Path.GetFullPath(_dataRoot), "voices");
+
 
     /// <summary>
     /// The production transcription delegate for one launch, for the Voice screen to transcribe
@@ -116,20 +126,34 @@ internal sealed class VoiceLifecycle
     /// <summary>The saved-voice editor over the OmniVoice custom voice area.</summary>
     public VoicePackageEditor SavedVoiceEditor => new(AreaRoot);
 
+    /// <summary>The saved-voice editor over the Phonon custom voice area: it saves voice.json only.</summary>
+    public VoicePackageEditor PhononVoiceEditor => new(PhononAreaRoot, Phonon.PhononProvider.ProviderId);
+
+    /// <summary>Every saved voice of both provider areas, OmniVoice block first, ordinal by folder.</summary>
+    public IReadOnlyList<VoicePackageSummary> ListSavedVoices() =>
+        [.. SavedVoiceEditor.List(), .. PhononVoiceEditor.List()];
+
+    /// <summary>Loads one saved voice through the editor that owns its provider area.</summary>
+    public VoicePackageEdit LoadSavedVoice(string provider, string voiceId) => EditorFor(provider).Load(voiceId);
+
     /// <summary>
     /// Saves one staged voice edit, then seeds the configuration note from the edited package,
     /// so casting note overlays cannot restore stale text.
     /// </summary>
     public VoicePackageSaveResult SaveVoicePackage(VoicePackageEdit edit, bool overwriteExternalChanges = false)
     {
-        VoicePackageSaveResult result = SavedVoiceEditor.Save(edit, overwriteExternalChanges);
+        VoicePackageSaveResult result = EditorFor(edit.Provider).Save(edit, overwriteExternalChanges);
         SeedSavedVoiceNote(result, edit.Note);
         return result;
     }
 
-    /// Records the packaged note in the configuration under the saved package folder, so the
-    /// picker row the merged catalog offers shows the note. A cleared note removes it, which
-    /// matches the picker's note semantics of showing none.
+    private VoicePackageEditor EditorFor(string provider) =>
+        provider == Phonon.PhononProvider.ProviderId ? PhononVoiceEditor : SavedVoiceEditor;
+
+    /// Records the packaged note in the configuration under the provider plus internal voice id
+    /// (the Phonon tensor-derived id, otherwise the saved package folder), so the picker row the
+    /// merged catalog offers shows the note. A cleared note removes it, which matches the picker's
+    /// note semantics of showing none.
     /// </summary>
     public void SeedSavedVoiceNote(VoicePackageSaveResult result, string note)
     {
@@ -138,7 +162,7 @@ internal sealed class VoiceLifecycle
             return;
         try
         {
-            _document.SetNote(new VoiceReference(OmniVoice.OmniVoiceProvider.ProviderId, slug), note);
+            _document.SetNote(new VoiceReference(result.Provider, result.CatalogVoiceId ?? slug), note);
         }
         catch (BootstrapFailedException failure)
         {

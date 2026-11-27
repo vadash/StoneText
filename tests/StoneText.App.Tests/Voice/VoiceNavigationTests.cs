@@ -123,4 +123,25 @@ public sealed class VoiceNavigationTests
 
         Assert.Equal(before + 1, model.VoiceLibrary.Voices.Count);
     }
+
+    [Fact]
+    public void Entering_voice_lists_both_provider_areas()
+    {
+        var workflow = BookWorkflowFixture.Open(NewDataRoot());
+        var model = Model(workflow);
+        WriteNarrator(model);
+        string phonon = Path.Combine(model.VoiceLibrary.PhononAreaRoot, "cherie");
+        Directory.CreateDirectory(phonon);
+        File.WriteAllBytes(Path.Combine(phonon, "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors"), [1, 2, 3]);
+        File.WriteAllText(
+            Path.Combine(phonon, "voice.json"),
+            "{\"schema_version\": 2, \"provider\": \"phonon\", \"name\": \"Cherie\", \"accent\": \"FR\"}");
+
+        model.ShowVoiceCommand.Execute(null);
+
+        Assert.Equal(2, model.VoiceLibrary.Voices.Count);
+        Assert.Equal(
+            ["narrator", "cherie"],
+            model.VoiceLibrary.Voices.Select(row => row.VoiceId).ToArray());
+    }
 }

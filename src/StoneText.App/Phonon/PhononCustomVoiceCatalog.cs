@@ -103,12 +103,18 @@ internal sealed class PhononCustomVoiceCatalog
         }
     }
 
-    private List<PhononCustomVoiceFolder> ReadFolders()
+    private List<PhononCustomVoiceFolder> ReadFolders() => ReadFolders(_areaRoot);
+
+    /// <summary>
+    /// The static folder-read seam the saved-voice editor shares with this catalog: every immediate
+    /// folder with its damage and duplicate marks, no staging and no tensor parsing.
+    /// </summary>
+    internal static List<PhononCustomVoiceFolder> ReadFolders(string areaRoot)
     {
         string[] folders;
         try
         {
-            folders = Directory.Exists(_areaRoot) ? Directory.GetDirectories(_areaRoot) : [];
+            folders = Directory.Exists(areaRoot) ? Directory.GetDirectories(areaRoot) : [];
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
@@ -154,7 +160,7 @@ internal sealed class PhononCustomVoiceCatalog
         }
     }
 
-    private static PhononCustomVoiceFolder InspectFolder(string folder, string name)
+    internal static PhononCustomVoiceFolder InspectFolder(string folder, string name)
     {
         VoicePackageReadResult package;
         try

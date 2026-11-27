@@ -4,12 +4,15 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Windows.Input;
+using StoneText.App.Phonon;
 using StoneText.App.Speech;
 using StoneText.App.Voice;
 
 namespace StoneText.App.ViewModels;
 
-/// <summary>One saved-voice row for the list: identity, display metadata, counts, damage.</summary>
+/// <summary>One saved-voice row for the list: provider identity, display metadata, counts, damage.
+/// TitleText and SecondLineText serve both providers: OmniVoice keeps the display name and clip
+/// counts, a Phonon row shows provider plus display name and its raw accent code plus gender.</summary>
 internal sealed class SavedVoiceSummaryViewModel
 {
     internal SavedVoiceSummaryViewModel(VoicePackageSummary summary)
@@ -23,6 +26,9 @@ internal sealed class SavedVoiceSummaryViewModel
         TotalClips = summary.TotalClips;
         UsableClips = summary.UsableClips;
         ProblemReason = summary.ProblemReason;
+        Provider = summary.Provider;
+        CatalogVoiceId = summary.CatalogVoiceId ?? summary.VoiceId;
+        AccentCode = summary.AccentCode;
     }
 
     public string VoiceId { get; }
@@ -43,9 +49,37 @@ internal sealed class SavedVoiceSummaryViewModel
 
     public string? ProblemReason { get; }
 
+    public string Provider { get; }
+
+    public string CatalogVoiceId { get; }
+
+    public string? AccentCode { get; }
+
     public bool HasProblem => !string.IsNullOrWhiteSpace(ProblemReason);
 
     public string CountsText => $"{UsableClips} of {TotalClips} clips usable";
+
+    public string TitleText =>
+        IsPhonon ? $"{VoiceDisplay.ProviderLabel(Provider)} — {DisplayName}" : DisplayName;
+
+    public string SecondLineText =>
+        IsPhonon ? $"{AccentCode ?? AccentWord(Accent)} · {GenderWord}" : CountsText;
+
+    private bool IsPhonon => Provider == Phonon.PhononProvider.ProviderId;
+
+    private string GenderWord => Gender switch
+    {
+        VoiceGender.Female => "female",
+        VoiceGender.Male => "male",
+        _ => "unknown",
+    };
+
+    private static string AccentWord(VoiceAccent accent) => accent switch
+    {
+        VoiceAccent.Us => "US",
+        VoiceAccent.Uk => "UK",
+        _ => "??",
+    };
 }
 
 /// <summary>One staged saved-voice clip over a load baseline: stem, WAV duration, transcript, problem.</summary>
@@ -150,7 +184,8 @@ internal sealed class SavedVoiceClipViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
 }
 
-/// <summary>One staged saved-voice detail over a load baseline: mutable fields plus ordered clip rows.</summary>
+/// <summary>One staged saved-voice detail over a load baseline: mutable fields plus ordered clip rows.
+/// A Phonon detail has no clip rows; its edits are name, gender, the raw accent code, and the note.</summary>
 internal sealed class SavedVoiceViewModel : INotifyPropertyChanged
 {
     private VoicePackageEdit _edit;
@@ -158,6 +193,7 @@ internal sealed class SavedVoiceViewModel : INotifyPropertyChanged
     private VoiceGender _cleanGender;
     private VoiceAccent _cleanAccent;
     private string _cleanNote;
+    private string? _cleanAccentCode;
     private readonly Dictionary<SavedVoiceClipViewModel, (string Transcript, bool IsRemoved)> _cleanClips = new();
     private readonly Action _notifyEdited;
 
@@ -169,6 +205,7 @@ internal sealed class SavedVoiceViewModel : INotifyPropertyChanged
         _cleanGender = edit.Gender;
         _cleanAccent = edit.Accent;
         _cleanNote = edit.Note;
+        _cleanAccentCode = edit.AccentCode;
         Clips = new ObservableCollection<SavedVoiceClipViewModel>();
         RebuildClips();
         SnapshotClips();
@@ -179,6 +216,14 @@ internal sealed class SavedVoiceViewModel : INotifyPropertyChanged
     public string VoiceId => _edit.VoiceId;
 
     public string FolderPath => _edit.FolderPath;
+
+    public string Provider => _edit.Provider;
+
+    public string CatalogVoiceId => _edit.CatalogVoiceId ?? _edit.VoiceId;
+
+    public bool IsPhonon => Provider == Phonon.PhononProvider.ProviderId;
+
+    public bool IsOmniVoice => !IsPhonon;
 
     public string Name
     {
@@ -232,6 +277,22 @@ internal sealed class SavedVoiceViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>The raw two-letter accent code a Phonon voice carries. Typed text normalizes to
+    /// uppercase; empty clears the accent. OmniVoice details never bind it.</summary>
+    public string AccentCodeText
+    {
+        get => _edit.AccentCode ?? "";
+        set
+        {
+            string normalized = value.Trim().ToUpperInvariant();
+            if (string.Equals(_edit.AccentCode ?? "", normalized, StringComparison.Ordinal))
+                return;
+            _edit.AccentCode = normalized.Length == 0 ? null : normalized;
+            Raise(nameof(AccentCodeText));
+            _notifyEdited();
+        }
+    }
+
     public ObservableCollection<SavedVoiceClipViewModel> Clips { get; }
 
     public bool IsDirty =>
@@ -239,6 +300,7 @@ internal sealed class SavedVoiceViewModel : INotifyPropertyChanged
         || _edit.Gender != _cleanGender
         || _edit.Accent != _cleanAccent
         || !string.Equals(_edit.Note, _cleanNote, StringComparison.Ordinal)
+        || !string.Equals(_edit.AccentCode ?? "", _cleanAccentCode ?? "", StringComparison.Ordinal)
         || Clips.Any(clip => !_cleanClips.TryGetValue(clip, out var clean)
             || !string.Equals(clip.Transcript, clean.Transcript, StringComparison.Ordinal)
             || clip.IsRemoved != clean.IsRemoved);
@@ -266,6 +328,7 @@ internal sealed class SavedVoiceViewModel : INotifyPropertyChanged
         _cleanGender = _edit.Gender;
         _cleanAccent = _edit.Accent;
         _cleanNote = _edit.Note;
+        _cleanAccentCode = _edit.AccentCode;
         SnapshotClips();
         Raise(nameof(IsDirty));
     }
@@ -277,6 +340,7 @@ internal sealed class SavedVoiceViewModel : INotifyPropertyChanged
         _cleanGender = fresh.Gender;
         _cleanAccent = fresh.Accent;
         _cleanNote = fresh.Note;
+        _cleanAccentCode = fresh.AccentCode;
         RebuildClips();
         SnapshotClips();
         Raise(nameof(VoiceId));
@@ -285,6 +349,7 @@ internal sealed class SavedVoiceViewModel : INotifyPropertyChanged
         Raise(nameof(Gender));
         Raise(nameof(Accent));
         Raise(nameof(Note));
+        Raise(nameof(AccentCodeText));
         Raise(nameof(TotalClips));
         Raise(nameof(UsableClips));
         Raise(nameof(DamageText));

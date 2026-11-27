@@ -354,8 +354,10 @@ the group reads as one stack. The Activity dock is rectangular: a 3px splitter, 
 
 ### Saved Voice Editor
 - **Modes:** list, detail, and creation are one screen. List is the entry point; Create switches to the existing creation surface; selecting a voice opens its staged detail; Back returns to the list.
-- **Rows:** a saved clip row shows its stable filename stem, WAV-derived duration, verbatim transcript, damage reason, Play, and Remove/Undo. Removed rows stay visible until Save. No Keep or Golden control appears.
-- **Decisions:** unsaved navigation, Save/Discard/Cancel, external-change Reload/Overwrite, failures, and save status all appear as inline bars on this screen. Only one preview plays at a time; selection never autoplays.
+- **Rows:** every immediate folder of both provider areas stays listed, damaged or duplicated rows with their reasons. An OmniVoice row shows the display name and clip counts; a Phonon row shows `Phonon — <display name>` and its raw accent code plus gender. The folder name is the selection key; creation remains OmniVoice-only.
+- **Detail:** an OmniVoice detail edits name, gender, enum accent, note, and its clip rows (stable stem, WAV duration, verbatim transcript, damage reason, Play, Remove/Undo). A Phonon detail has no clip list and no asset controls: name, gender, a two-letter uppercase accent box, a full-width multiline note, `Preview voice` in the action bar playing the fixed sentence through the shared casting audition, plus Open folder and Copy path. The save writes voice.json only; the tensor is never rewritten or deleted.
+- **Identity:** the folder name selects in the library; the config note and carry-over identity use the provider plus the internal voice id (the Phonon tensor basename without `.safetensors` and `@epoch`).
+- **Decisions:** unsaved navigation, Save/Discard/Cancel, external-change Reload/Overwrite, failures, preview state, and save status all appear as inline bars on this screen. Only one preview plays at a time; selection never autoplays; leaving the screen stops the shared audition. Open voices folder opens `<data>/voices`, where a manual Phonon copy is discovered on the next refresh or startup.
 
 ### Role Row
 - **Content:** role name and provenance on line one; the assignment and the casting-preference chip on

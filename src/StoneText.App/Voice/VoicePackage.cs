@@ -32,11 +32,14 @@ internal sealed record VoicePackageRequest(
     string? PackageId = null,
     string? AccentCode = null);
 
-/// <summary>One committed voice package: its folder, its metadata file, and its pool audio in clip order.</summary>
+/// <summary>One committed voice package: its folder, its metadata file, its pool audio in clip order,
+/// and the provider identity the config note seeds under.</summary>
 internal sealed record VoicePackageSaveResult(
     string PackageDirectory,
     string MetadataPath,
-    IReadOnlyList<string> ClipFiles);
+    IReadOnlyList<string> ClipFiles,
+    string Provider,
+    string? CatalogVoiceId = null);
 
 /// <summary>One voice save refusal with the user-visible line slice 2 shows; never a dialog.</summary>
 internal sealed class VoicePackageSaveException(string message, Exception? innerException = null)

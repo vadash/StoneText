@@ -75,7 +75,7 @@ public sealed class VoiceLifecycleTests
         string package = Path.Combine(caseDirectory, "area", "test-voice");
 
         lifecycle.SeedSavedVoiceNote(
-            new VoicePackageSaveResult(package, Path.Combine(package, "voice.json"), []),
+            new VoicePackageSaveResult(package, Path.Combine(package, "voice.json"), [], "omnivoice", "test-voice"),
             "Warm and steady.");
 
         Assert.Equal(
@@ -91,7 +91,7 @@ public sealed class VoiceLifecycleTests
         var failures = new List<string>();
         (VoiceLifecycle lifecycle, ConfigDocument document) = Harness(caseDirectory, failures);
         string package = Path.Combine(caseDirectory, "area", "test-voice");
-        var saved = new VoicePackageSaveResult(package, Path.Combine(package, "voice.json"), []);
+        var saved = new VoicePackageSaveResult(package, Path.Combine(package, "voice.json"), [], "omnivoice", "test-voice");
 
         lifecycle.SeedSavedVoiceNote(saved, "Warm and steady.");
         lifecycle.SeedSavedVoiceNote(saved, "   ");
@@ -107,7 +107,7 @@ public sealed class VoiceLifecycleTests
         var failures = new List<string>();
         (VoiceLifecycle lifecycle, _) = Harness(caseDirectory, failures);
 
-        lifecycle.SeedSavedVoiceNote(new VoicePackageSaveResult("", "", []), "Warm and steady.");
+        lifecycle.SeedSavedVoiceNote(new VoicePackageSaveResult("", "", [], "omnivoice", null), "Warm and steady.");
 
         Assert.Empty(failures);
     }
@@ -161,6 +161,96 @@ public sealed class VoiceLifecycleTests
         lifecycle.SaveVoicePackage(cleared);
 
         Assert.Null(document.NoteFor(new VoiceReference("omnivoice", "narrator")));
+        Assert.Empty(failures);
+    }
+
+    private static string WritePhononVoice(string area)
+    {
+        string folder = Path.Combine(area, "cherie");
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors"), [1, 2, 3]);
+        File.WriteAllText(
+            Path.Combine(folder, "voice.json"),
+            "{\"schema_version\": 2, \"provider\": \"phonon\", \"name\": \"Cherie (French seductress)\","
+            + " \"gender\": \"female\", \"accent\": \"FR\", \"note\": \"A low, breathy voice.\"}");
+        return folder;
+    }
+
+    [Fact]
+    public void PhononAreaRootFor_nests_the_phonon_area_under_the_data_root()
+    {
+        string work = WorkPaths.NewCaseDirectory("voice-lifecycle-phonon-area");
+        string dataRoot = Path.Combine(work, "data");
+
+        Assert.Equal(
+            Path.Combine(Path.GetFullPath(dataRoot), "voices", "phonon"),
+            VoiceLifecycle.PhononAreaRootFor(dataRoot));
+    }
+
+    [Fact]
+    public void VoicesRoot_names_the_shared_voices_folder_both_areas_live_under()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("voice-lifecycle-voices-root");
+        var failures = new List<string>();
+        (VoiceLifecycle lifecycle, _) = Harness(caseDirectory, failures);
+
+        Assert.Equal(Path.Combine(Path.GetFullPath(Path.Combine(caseDirectory, "data")), "voices"), lifecycle.VoicesRoot);
+    }
+
+    [Fact]
+    public void ListSavedVoices_combines_both_provider_areas()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("voice-lifecycle-list-both");
+        var failures = new List<string>();
+        (VoiceLifecycle lifecycle, _) = Harness(caseDirectory, failures);
+        string omni = Path.Combine(lifecycle.AreaRoot, "narrator");
+        Directory.CreateDirectory(omni);
+        File.WriteAllText(
+            Path.Combine(omni, "voice.json"),
+            "{\"schema_version\": 2, \"provider\": \"omnivoice\", \"name\": \"Narrator\"}");
+        WritePhononVoice(lifecycle.PhononAreaRoot);
+
+        IReadOnlyList<VoicePackageSummary> listed = lifecycle.ListSavedVoices();
+
+        Assert.Equal(
+            [("narrator", "omnivoice", "narrator"), ("cherie", "phonon", "ZjWxok9oqU7f1lio.ba7a5a45")],
+            listed.Select(row => (row.VoiceId, row.Provider, row.CatalogVoiceId)).ToArray());
+    }
+
+    [Fact]
+    public void LoadSavedVoice_routes_by_provider_to_the_matching_editor()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("voice-lifecycle-load-route");
+        var failures = new List<string>();
+        (VoiceLifecycle lifecycle, _) = Harness(caseDirectory, failures);
+        WritePhononVoice(lifecycle.PhononAreaRoot);
+
+        VoicePackageEdit edit = lifecycle.LoadSavedVoice("phonon", "cherie");
+
+        Assert.Equal("phonon", edit.Provider);
+        Assert.Equal("ZjWxok9oqU7f1lio.ba7a5a45", edit.CatalogVoiceId);
+        Assert.Equal("FR", edit.AccentCode);
+    }
+
+    [Fact]
+    public void SaveVoicePackage_seeds_the_phonon_note_under_the_internal_voice_id()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("voice-lifecycle-phonon-seed");
+        var failures = new List<string>();
+        (VoiceLifecycle lifecycle, ConfigDocument document) = Harness(caseDirectory, failures);
+        WritePhononVoice(lifecycle.PhononAreaRoot);
+        byte[] tensorBefore = File.ReadAllBytes(
+            Path.Combine(lifecycle.PhononAreaRoot, "cherie", "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors"));
+        VoicePackageEdit edit = lifecycle.LoadSavedVoice("phonon", "cherie");
+        edit.Note = "Breathy and low.";
+
+        lifecycle.SaveVoicePackage(edit);
+
+        Assert.Equal("Breathy and low.", document.NoteFor(new VoiceReference("phonon", "ZjWxok9oqU7f1lio.ba7a5a45")));
+        Assert.Null(document.NoteFor(new VoiceReference("phonon", "cherie")));
+        Assert.Equal(
+            tensorBefore,
+            File.ReadAllBytes(Path.Combine(lifecycle.PhononAreaRoot, "cherie", "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors")));
         Assert.Empty(failures);
     }
 }
