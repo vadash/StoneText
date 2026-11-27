@@ -399,6 +399,7 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
                 result.PackageDirectory,
                 kept.Count,
                 saveStarted.Elapsed.TotalSeconds);
+            VoiceFailureText = "";
             VoiceStageText = $"Saved {arguments.Name}: {kept.Count} clips.";
             SaveCompleted?.Invoke(result, arguments.Note);
         }
