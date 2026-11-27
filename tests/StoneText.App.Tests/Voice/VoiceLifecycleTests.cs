@@ -111,4 +111,56 @@ public sealed class VoiceLifecycleTests
 
         Assert.Empty(failures);
     }
+
+    [Fact]
+    public void SaveVoicePackage_saves_through_the_area_editor_and_seeds_the_note()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("voice-lifecycle-edit-save");
+        var failures = new List<string>();
+        (VoiceLifecycle lifecycle, ConfigDocument document) = Harness(caseDirectory, failures);
+        string folder = Path.Combine(lifecycle.AreaRoot, "narrator");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "voice.json"), """
+            {"schema_version": 2, "provider": "omnivoice", "name": "Narrator"}
+            """);
+        File.WriteAllBytes(Path.Combine(folder, "clip-000001.wav"), Pcm16Wav.Encode(new short[4800]));
+        File.WriteAllText(Path.Combine(folder, "clip-000001.txt"), "Hello.");
+        VoicePackageEdit edit = lifecycle.SavedVoiceEditor.Load("narrator");
+        edit.Note = "Warm and steady.";
+        edit.Clips[0].Transcript = "Hello there.";
+
+        VoicePackageSaveResult result = lifecycle.SaveVoicePackage(edit);
+
+        Assert.Equal(folder, result.PackageDirectory);
+        Assert.Equal("Hello there.", File.ReadAllText(Path.Combine(folder, "clip-000001.txt")));
+        Assert.Equal(
+            "Warm and steady.",
+            document.NoteFor(new VoiceReference("omnivoice", "narrator")));
+        Assert.Empty(failures);
+    }
+
+    [Fact]
+    public void SaveVoicePackage_with_a_cleared_note_removes_the_config_note()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("voice-lifecycle-edit-clear");
+        var failures = new List<string>();
+        (VoiceLifecycle lifecycle, ConfigDocument document) = Harness(caseDirectory, failures);
+        string folder = Path.Combine(lifecycle.AreaRoot, "narrator");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "voice.json"), """
+            {"schema_version": 2, "provider": "omnivoice", "name": "Narrator"}
+            """);
+        File.WriteAllBytes(Path.Combine(folder, "clip-000001.wav"), Pcm16Wav.Encode(new short[4800]));
+        File.WriteAllText(Path.Combine(folder, "clip-000001.txt"), "Hello.");
+        VoicePackageEdit edit = lifecycle.SavedVoiceEditor.Load("narrator");
+        edit.Note = "Warm and steady.";
+        lifecycle.SaveVoicePackage(edit);
+        VoicePackageEdit cleared = lifecycle.SavedVoiceEditor.Load("narrator");
+        cleared.Note = "   ";
+
+        lifecycle.SaveVoicePackage(cleared);
+
+        Assert.Null(document.NoteFor(new VoiceReference("omnivoice", "narrator")));
+        Assert.Empty(failures);
+    }
 }

@@ -113,8 +113,20 @@ internal sealed class VoiceLifecycle
             areaRoot);
     }
 
+    /// <summary>The saved-voice editor over the OmniVoice custom voice area.</summary>
+    public VoicePackageEditor SavedVoiceEditor => new(AreaRoot);
 
     /// <summary>
+    /// Saves one staged voice edit, then seeds the configuration note from the edited package,
+    /// so casting note overlays cannot restore stale text.
+    /// </summary>
+    public VoicePackageSaveResult SaveVoicePackage(VoicePackageEdit edit, bool overwriteExternalChanges = false)
+    {
+        VoicePackageSaveResult result = SavedVoiceEditor.Save(edit, overwriteExternalChanges);
+        SeedSavedVoiceNote(result, edit.Note);
+        return result;
+    }
+
     /// Records the packaged note in the configuration under the saved package folder, so the
     /// picker row the merged catalog offers shows the note. A cleared note removes it, which
     /// matches the picker's note semantics of showing none.
