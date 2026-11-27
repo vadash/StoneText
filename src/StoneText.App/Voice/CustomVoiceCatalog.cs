@@ -69,7 +69,8 @@ internal static class CustomVoiceCatalog
                 folderName,
                 folderName,
                 $"Package '{folderName}' has malformed voice.json: provider '{package.Metadata.Provider}' does not match '{providerId}'.",
-                revision);
+                revision,
+                package.Metadata.AccentCode);
         }
         VoicePackageFolderClip[] unusable = package.Clips
             .Where(clip => !clip.IsUsable)
@@ -86,7 +87,8 @@ internal static class CustomVoiceCatalog
                 unusable.Length == 0
                     ? $"Package '{folderName}' has no usable clips."
                     : $"Package '{folderName}' has no usable clips: {damage}",
-                revision);
+                revision,
+                package.Metadata.AccentCode);
         }
         return new VoiceCatalogRecord(
             new VoiceReference(providerId, folderName),
@@ -97,10 +99,17 @@ internal static class CustomVoiceCatalog
             Accent: package.Metadata.Accent,
             SourceRevision: revision,
             Available: true,
-            ProblemReason: damage.Length == 0 ? null : damage);
+            ProblemReason: damage.Length == 0 ? null : damage,
+            AccentCode: package.Metadata.AccentCode);
     }
 
-    private static VoiceCatalogRecord Unavailable(string providerId, string voiceId, string displayName, string reason, string revision) =>
+    private static VoiceCatalogRecord Unavailable(
+        string providerId,
+        string voiceId,
+        string displayName,
+        string reason,
+        string revision,
+        string? accentCode = null) =>
         new(
             new VoiceReference(providerId, voiceId),
             BuiltIn: false,
@@ -110,5 +119,6 @@ internal static class CustomVoiceCatalog
             Accent: VoiceAccent.Unknown,
             SourceRevision: revision,
             Available: false,
-            ProblemReason: reason);
+            ProblemReason: reason,
+            AccentCode: accentCode);
 }

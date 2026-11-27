@@ -222,4 +222,75 @@ public sealed partial class CastingEligibilityTests
             narratorVoice,
             AutomaticCasting.Offer(catalog, Pass(AllAccents))[CastingPreference.Unrestricted]);
     }
+
+    private static readonly VoiceReference CustomFr = new("phonon", "custom-cherie");
+    private static readonly VoiceReference CustomUnknown = new("phonon", "custom-noir");
+
+    private static VoiceCatalogRecord CustomRecord(
+        VoiceReference voice,
+        VoiceGender gender,
+        VoiceAccent accent,
+        string? accentCode = null) => new(
+            voice,
+            BuiltIn: false,
+            voice.VoiceId,
+            Description: "a custom voice",
+            gender,
+            accent,
+            SourceRevision: "fixture-custom-catalog",
+            Available: true,
+            ProblemReason: null,
+            AccentCode: accentCode);
+
+    private static readonly AccentSelection NoAccents = new(false, false, false);
+
+    [Fact]
+    public void Custom_voices_stay_in_every_pool_when_every_accent_box_is_off()
+    {
+        TtsCatalogResult catalog = Catalog(
+            CustomRecord(CustomFr, VoiceGender.Female, VoiceAccent.Unknown, "FR"),
+            CustomRecord(CustomUnknown, VoiceGender.Male, VoiceAccent.Unknown));
+
+        IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> pools =
+            Pools(catalog, Pass(NoAccents));
+
+        Assert.Contains(CustomFr, pools[CastingPreference.Unrestricted]);
+        Assert.Contains(CustomUnknown, pools[CastingPreference.Unrestricted]);
+        Assert.Contains(CustomFr, pools[CastingPreference.Female]);
+        // Built-in rows still obey the selection: an unknown-accent built-in voice leaves.
+        Assert.DoesNotContain(UnknownUs, pools[CastingPreference.Unrestricted]);
+        Assert.DoesNotContain(FemaleUs, pools[CastingPreference.Unrestricted]);
+    }
+
+    [Fact]
+    public void A_custom_voice_skips_only_the_accent_check_in_its_drop_reason()
+    {
+        Assert.Null(CastingEligibility.IneligibleVoiceReason(
+            CustomRecord(CustomFr, VoiceGender.Female, VoiceAccent.Unknown, "FR"),
+            CastingPreference.Unrestricted,
+            NoAccents,
+            NoVoices()));
+        Assert.Contains(
+            "outside the accent selection",
+            CastingEligibility.IneligibleVoiceReason(
+                Record(UnknownUs, VoiceGender.Female, VoiceAccent.Unknown),
+                CastingPreference.Unrestricted,
+                NoAccents,
+                NoVoices()));
+        // The accent rule is the only one a custom voice bypasses; ban and gender still read.
+        Assert.Contains(
+            "banned",
+            CastingEligibility.IneligibleVoiceReason(
+                CustomRecord(CustomFr, VoiceGender.Female, VoiceAccent.Unknown, "FR"),
+                CastingPreference.Unrestricted,
+                NoAccents,
+                new HashSet<VoiceReference> { CustomFr }));
+        Assert.Contains(
+            "casting preference",
+            CastingEligibility.IneligibleVoiceReason(
+                CustomRecord(CustomUnknown, VoiceGender.Male, VoiceAccent.Unknown),
+                CastingPreference.Female,
+                NoAccents,
+                NoVoices()));
+    }
 }

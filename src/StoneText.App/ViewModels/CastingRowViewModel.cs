@@ -21,6 +21,7 @@ internal sealed class CastingRowViewModel(
     string displayName,
     VoiceGender gender,
     VoiceAccent accent,
+    string? accentCode,
     bool isAvailable,
     string? problemReason,
     bool isMultilingual,
@@ -60,12 +61,25 @@ internal sealed class CastingRowViewModel(
 
     public string DisplayName { get; } = displayName;
 
-    public string AccentLabel => Accent switch
-    {
-        VoiceAccent.Us => "US accent",
-        VoiceAccent.Uk => "UK accent",
-        _ => "unknown accent",
-    };
+    /// <summary>
+    /// The raw two-letter code a custom voice's JSON carries (FR), or null for a normalized
+    /// voice. Display only: the accent selection reads <see cref="Accent"/>, never this.
+    /// </summary>
+    public string? AccentCode { get; } = accentCode;
+
+    /// <summary>
+    /// The picker's accent line: a custom voice's raw code verbatim, otherwise the US, UK, or
+    /// unknown label of the normalized accent. The name filter and the accessible name read
+    /// this, so the raw code is searchable and spoken.
+    /// </summary>
+    public string AccentLabel => AccentCode is { Length: > 0 }
+        ? $"{AccentCode} accent"
+        : Accent switch
+        {
+            VoiceAccent.Us => "US accent",
+            VoiceAccent.Uk => "UK accent",
+            _ => "unknown accent",
+        };
 
     /// <summary>
     /// The provider's multilingual mark. Automatic casting never chooses the voice, while a manual

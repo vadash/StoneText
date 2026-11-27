@@ -99,6 +99,15 @@ internal static class CastingEligibility
     };
 
     /// <summary>
+    /// The one accent decision for a catalog record: a built-in voice obeys the selection, while
+    /// a custom voice always passes it, because the accent buckets exist to filter the built-in
+    /// catalogs and a custom voice's own JSON accent is never screen state. Every accent read:
+    /// pool membership, the drop reason, and the picker's display filter goes through here.
+    /// </summary>
+    internal static bool AccentAllows(AccentSelection accents, VoiceCatalogRecord record) =>
+        !record.BuiltIn || accents.Allows(record.Accent);
+
+    /// <summary>
     /// Why this catalog voice does not enter the eligible pool for a role with this casting
     /// preference, or null when it does. The module owns the record-level eligibility rules, so
     /// the carry-over drop reason reads this answer instead of restating the multilingual, ban,
@@ -115,7 +124,7 @@ internal static class CastingEligibility
             return $"{record.Reference.VoiceId} is multilingual.";
         if (banned.Contains(record.Reference))
             return $"{record.Reference.VoiceId} is banned for this book.";
-        if (!accents.Allows(record.Accent))
+        if (!AccentAllows(accents, record))
             return $"{record.Reference.VoiceId} is outside the accent selection.";
         if (!GenderMatches(record.Gender, preference))
             return $"{record.Reference.VoiceId} does not match the {preference} casting preference.";
@@ -147,7 +156,7 @@ internal static class CastingEligibility
         HashSet<string> excludedProviders)
     {
         return catalog.Records
-            .Where(record => accents.Allows(record.Accent))
+            .Where(record => AccentAllows(accents, record))
             .Where(record => GenderMatches(record.Gender, preference))
             .Where(record => !record.Multilingual)
             .Where(record => !banned.Contains(record.Reference))

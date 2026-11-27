@@ -3,20 +3,11 @@ using StoneText.App.Speech;
 namespace StoneText.App.Previews;
 
 /// <summary>
-/// The one place that routes a preview voice to a custom pool: it owns the resolve plus
-/// IsCustomVoice fork and the reference-clip draw, so the audition and the warm-up agree on
-/// what counts as custom. The audition draws through it; the warm-up skips through its
-/// IsCustomVoice half, because a drawn clip needs no recording.
+/// The one place that routes a preview voice to a custom reference pool. The audition draws
+/// through it; voices without a pool, including Phonon custom voices, continue to synthesis.
 /// </summary>
 internal static class CustomPreview
 {
-    /// <summary>
-    /// True when the voice's provider holds a custom pool for the voice id, even when the pool
-    /// inside is unreadable.
-    /// </summary>
-    public static bool IsCustomVoice(TtsProviderRegistry providers, VoiceReference voice) =>
-        PoolFor(providers, voice) is not null;
-
     /// <summary>
     /// Resolves the voice's custom pool and draws one reference clip: true when the voice is
     /// custom, with the clip path set on success and the user-visible empty-pool reason set on

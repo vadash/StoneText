@@ -51,6 +51,29 @@ public sealed class PreviewAuditionTests
     }
 
     [Fact]
+    public async Task A_custom_voice_without_a_reference_clip_pool_synthesizes_the_sentence()
+    {
+        string dataRoot = DataRoot("audition-custom");
+        var provider = new ScriptedProvider(
+            EmptyCatalog(),
+            ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10),
+            ScriptedProviderDescriptions.Wav);
+        var player = new ScriptedPreviewPlayer();
+        PreviewAudition audition = Audition(dataRoot, provider, player);
+        var custom = new VoiceReference(ScriptedProviderDescriptions.WavProviderId, "custom-cherie");
+
+        await audition.PlayAsync(custom);
+
+        // A custom row with no clip pool is not reference-clip work: the audition records the
+        // sentence through the provider like any built-in voice.
+        TtsSynthesisRequest request = Assert.Single(provider.Requests);
+        Assert.Equal(custom, request.Voice);
+        string entry = EntryPath(dataRoot, provider, custom);
+        Assert.Equal(entry, Assert.Single(player.OpenedPaths));
+        Assert.True(File.Exists(entry));
+    }
+
+    [Fact]
     public async Task A_second_identical_click_is_a_hit_and_synthesizes_nothing()
     {
         string dataRoot = DataRoot("audition-hit");

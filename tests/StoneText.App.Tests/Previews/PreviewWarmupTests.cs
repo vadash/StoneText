@@ -292,6 +292,57 @@ public sealed partial class PreviewWarmupTests
         Assert.Equal(2, warmup.Completed);
     }
 
+    [Fact]
+    public async Task A_custom_voice_never_warms_up_while_a_built_in_voice_on_its_provider_still_does()
+    {
+        string dataRoot = DataRoot("warmup-custom");
+        ScriptedProvider edge = EdgeProvider();
+        TtsProviderRegistry providers = Registry(edge);
+        PreviewWarmup warmup = Warmup(Store(dataRoot, providers), providers, new PreviewWorkPriority());
+        VoiceReference customCherie = new("edge", "custom-cherie");
+        VoiceReference customNoir = new("edge", "custom-noir");
+
+        warmup.Start(
+            CatalogWithCustom(),
+            ["edge"],
+            Revisions("edge"),
+            new AccentSelection(Us: false, Uk: false, Other: false),
+            [Aria, customCherie]);
+
+        await warmup.WaitForIdleAsync();
+
+        // The held built-in voice warms although its accent box is off; a custom voice is never
+        // work, not even one a cast role holds, because its preview synthesizes on demand.
+        Assert.Equal(1, warmup.Total);
+        Assert.Equal(1, warmup.Completed);
+        Assert.Equal([Aria], edge.Requests.Select(request => request.Voice).ToArray());
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Aria)));
+        Assert.False(File.Exists(EntryPath(dataRoot, edge, customCherie)));
+        Assert.False(File.Exists(EntryPath(dataRoot, edge, customNoir)));
+    }
+
+    private static TtsCatalogResult CatalogWithCustom() => new(
+        [
+            CustomBuiltinRecord(Aria, VoiceAccent.Us),
+            CustomBuiltinRecord(new VoiceReference("edge", "custom-cherie"), VoiceAccent.Unknown, builtIn: false, accentCode: "FR"),
+            CustomBuiltinRecord(new VoiceReference("edge", "custom-noir"), VoiceAccent.Unknown, builtIn: false),
+        ],
+        "fixture-catalog-1",
+        DateTimeOffset.UnixEpoch);
+
+    private static VoiceCatalogRecord CustomBuiltinRecord(
+        VoiceReference voice, VoiceAccent accent, bool builtIn = true, string? accentCode = null) => new(
+            voice,
+            BuiltIn: builtIn,
+            voice.VoiceId,
+            Description: null,
+            VoiceGender.Female,
+            accent,
+            SourceRevision: PackageRevision,
+            Available: true,
+            ProblemReason: null,
+            AccentCode: accentCode);
+
     private static string DataRoot(string label)
     {
         string dataRoot = Path.Combine(WorkPaths.NewCaseDirectory(label), "data");

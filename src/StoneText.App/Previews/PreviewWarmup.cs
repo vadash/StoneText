@@ -447,9 +447,10 @@ internal sealed partial class PreviewWarmup(
                 continue;
             if (providers.Description(providerId) is not { Available: true })
                 continue;
-            // A custom pool voice plays its drawn reference clip as-is, so no recording is
-            // ever work for the warm-up.
-            if (CustomPreview.IsCustomVoice(providers, record.Reference))
+            // A custom voice never warms up: a reference-clip pool plays its drawn clip as-is,
+            // and a Phonon custom row synthesizes on demand, so no recording is ever work here.
+            // Built-in rows on the same provider are unaffected.
+            if (!record.BuiltIn)
                 continue;
             if (!accents.Allows(record.Accent) && !held.Contains(record.Reference))
                 continue;

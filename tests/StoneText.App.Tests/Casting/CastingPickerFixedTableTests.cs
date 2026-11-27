@@ -232,6 +232,120 @@ public sealed class CastingPickerFixedTableTests
         Assert.DoesNotContain("reserved for", casting.AssignmentProblemText, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Custom_voices_survive_every_accent_box_turned_off_while_built_ins_still_filter()
+    {
+        (CastingViewModel casting, _) = await ReadyCustomScreen("picker-custom-accents");
+
+        casting.IsUsAccentEnabled = false;
+        casting.IsUkAccentEnabled = false;
+        casting.IsOtherAccentsEnabled = false;
+
+        // Custom rows bypass the accent selection; every built-in row on both providers leaves.
+        Assert.Equal(["custom-cherie", "custom-noir"], casting.Rows.Select(row => row.VoiceId).ToArray());
+        Assert.DoesNotContain(casting.Rows, row => row.Reference == Aria);
+        Assert.DoesNotContain(casting.Rows, row => row.Reference == Sonia);
+        Assert.DoesNotContain(casting.Rows, row => row.VoiceId == "phonon-native");
+    }
+
+    [Fact]
+    public async Task A_custom_row_labels_its_raw_accent_code_and_falls_back_to_the_description()
+    {
+        CastingViewModel casting = (await ReadyCustomScreen("picker-custom-label")).Casting;
+
+        CastingRowViewModel row = Row(casting, "custom-cherie");
+        Assert.Equal("FR accent", row.AccentLabel);
+        Assert.Equal("French seductress.", row.NoteText);
+        Assert.Contains("FR accent", row.AccessibleName);
+        // A custom row without a raw code keeps the unknown label.
+        Assert.Equal("unknown accent", Row(casting, "custom-noir").AccentLabel);
+    }
+
+    [Fact]
+    public async Task A_config_note_overrides_the_description_and_the_raw_code_answers_the_name_filter()
+    {
+        (string caseDirectory, TtsProviderRegistry providers) = CustomProviders("picker-custom-note");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = BookWorkflowFixture.Analyzed(
+            AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
+            providers);
+        var document = TestSettings.Document(workflow.DataRoot);
+        document.SetNote(new VoiceReference(ScriptedProviderDescriptions.WavProviderId, "custom-cherie"), "config note");
+        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), document);
+        await casting.RefreshAsync();
+        casting.StopWarmup();
+
+        CastingRowViewModel row = Row(casting, "custom-cherie");
+        Assert.Equal("config note", row.NoteText);
+
+        casting.NameFilter = "FR";
+
+        Assert.Equal(["custom-cherie"], casting.Rows.Select(row => row.VoiceId).ToArray());
+    }
+
+    private static TtsCatalogResult CustomPhononCatalog() => new(
+        [
+            CustomRow("custom-cherie", VoiceGender.Female, "FR", "French seductress."),
+            CustomRow("custom-noir", VoiceGender.Male, null, null),
+            BuiltinRow("phonon-native", VoiceGender.Female),
+        ],
+        "fixture-custom-catalog",
+        DateTimeOffset.UnixEpoch);
+
+    private static VoiceCatalogRecord CustomRow(
+        string voiceId, VoiceGender gender, string? accentCode, string? description) => new(
+            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, voiceId),
+            BuiltIn: false,
+            voiceId,
+            description,
+            gender,
+            VoiceAccent.Unknown,
+            SourceRevision: "fixture-custom-catalog",
+            Available: true,
+            ProblemReason: null,
+            AccentCode: accentCode);
+
+    private static VoiceCatalogRecord BuiltinRow(string voiceId, VoiceGender gender) => new(
+        new VoiceReference(ScriptedProviderDescriptions.WavProviderId, voiceId),
+        BuiltIn: true,
+        voiceId,
+        Description: null,
+        gender,
+        VoiceAccent.Us,
+        SourceRevision: "fixture-custom-catalog",
+        Available: true,
+        ProblemReason: null);
+
+    private static (string CaseDirectory, TtsProviderRegistry Providers) CustomProviders(string name)
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory(name);
+        var phonon = ScriptedProviderDescriptions.OfflineCastingProvider(CustomPhononCatalog());
+        var providers = new TtsProviderRegistry(
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")), phonon);
+        return (caseDirectory, providers);
+    }
+
+    private static async Task<(CastingViewModel Casting, BookWorkflow Workflow)> ReadyCustomScreen(string name)
+    {
+        (string caseDirectory, TtsProviderRegistry providers) = CustomProviders(name);
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = BookWorkflowFixture.Analyzed(
+            AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
+            providers);
+        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        await casting.RefreshAsync();
+        casting.StopWarmup();
+        return (casting, workflow);
+    }
+
     /// <summary>
     /// An offline provider whose catalog the test can change between reads, so a voice one role
     /// already holds can become unusable at the service without a new import.

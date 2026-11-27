@@ -101,7 +101,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             {
                 if (ColumnOf(record.Reference.Provider) is not { } index || !available[index])
                     continue;
-                if (!accentSelection.Allows(record.Accent))
+                if (!CastingEligibility.AccentAllows(accentSelection, record))
                     continue;
                 CastingRowViewModel row = CreateRow(record);
                 if (!NameMatches(row))
@@ -258,13 +258,16 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         CastingRowViewModel row = null!;
         row = new CastingRowViewModel(
             record.Reference, record.DisplayName, record.Gender, record.Accent,
+            record.AccentCode,
             record.Available,
             record.Gender == VoiceGender.Unknown
                 ? UnknownGenderProblem(record.ProblemReason)
                 : record.ProblemReason,
             record.Multilingual,
             _document.IsBanned(record.Reference),
-            _document.NoteFor(record.Reference),
+            // The row's seed note is the user's config note; the catalog description fills in
+            // until one is written, and an edit then overlays the description like any note.
+            _document.NoteFor(record.Reference) ?? record.Description,
             toggleBan: () => ToggleBan(row),
             saveNote: note => SaveNote(row, note),
             play: () => _ = TogglePreviewAsync(row),
