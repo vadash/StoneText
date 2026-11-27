@@ -1,3 +1,5 @@
+using StoneText.App.Conversion;
+using StoneText.App.Previews;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
@@ -38,19 +40,25 @@ public sealed class VoiceLibraryViewModelTests
         File.WriteAllBytes(Path.Combine(folder, "clip-000007.wav"), Pcm16Wav.Encode(new short[9600]));
     }
 
-    private static (VoiceLifecycle Lifecycle, VoiceLibraryViewModel Library, ScriptedPreviewPlayer Player, List<string> Refreshed)
-        CreateLibrary(string dataRoot, Func<string, bool>? openFolder = null, Action<string>? copyPath = null)
+    private static (VoiceLifecycle Lifecycle, VoiceLibraryViewModel Library, ScriptedPreviewPlayer Player, List<string> Refreshed, StoneText.App.Persistence.ConfigDocument Document)
+        CreateLibrary(
+            string dataRoot,
+            Func<string, bool>? openFolder = null,
+            Action<string>? copyPath = null,
+            PreviewAudition? audition = null)
     {
-        var lifecycle = new VoiceLifecycle(dataRoot, TestSettings.Document(dataRoot), _ => { });
+        var document = TestSettings.Document(dataRoot);
+        var lifecycle = new VoiceLifecycle(dataRoot, document, _ => { });
         var player = new ScriptedPreviewPlayer();
         var refreshed = new List<string>();
         var library = new VoiceLibraryViewModel(
             lifecycle,
             player,
+            audition: audition,
             refreshCatalogAsync: () => { refreshed.Add("refresh"); return Task.CompletedTask; },
             openFolder: openFolder,
             copyPath: copyPath);
-        return (lifecycle, library, player, refreshed);
+        return (lifecycle, library, player, refreshed, document);
     }
 
     private static SavedVoiceViewModel Selected(VoiceLibraryViewModel library)
@@ -63,7 +71,7 @@ public sealed class VoiceLibraryViewModelTests
     public void Worked_example_lists_identifies_rows_and_saves_end_to_end()
     {
         string dataRoot = NewDataRoot();
-        var (lifecycle, library, _, refreshed) = CreateLibrary(dataRoot);
+        var (lifecycle, library, _, refreshed, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(lifecycle.AreaRoot);
         string folder = Path.Combine(lifecycle.AreaRoot, "narrator");
         byte[] wavBefore = File.ReadAllBytes(Path.Combine(folder, "clip-000002.wav"));
@@ -110,12 +118,13 @@ public sealed class VoiceLibraryViewModelTests
     public void SelectVoiceCommand_opens_detail_for_listed_voice()
     {
         string dataRoot = NewDataRoot();
-        var (lifecycle, library, _, _) = CreateLibrary(dataRoot);
+        var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(lifecycle.AreaRoot);
         library.RefreshList();
+        SavedVoiceSummaryViewModel row = library.Voices.Single(voice => voice.VoiceId == "narrator");
 
-        Assert.True(library.SelectVoiceCommand.CanExecute("narrator"));
-        library.SelectVoiceCommand.Execute("narrator");
+        Assert.True(library.SelectVoiceCommand.CanExecute(row));
+        library.SelectVoiceCommand.Execute(row);
 
         SavedVoiceViewModel detail = Selected(library);
         Assert.Equal("narrator", detail.VoiceId);
@@ -127,7 +136,7 @@ public sealed class VoiceLibraryViewModelTests
     public void Metadata_edits_are_staged_with_dirty_and_save()
     {
         string dataRoot = NewDataRoot();
-        var (lifecycle, library, _, _) = CreateLibrary(dataRoot);
+        var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(lifecycle.AreaRoot);
         library.RefreshList();
         library.SelectVoice("narrator");
@@ -152,7 +161,7 @@ public sealed class VoiceLibraryViewModelTests
     public void Transcript_remove_undo_and_last_usable_block()
     {
         string dataRoot = NewDataRoot();
-        var (lifecycle, library, _, _) = CreateLibrary(dataRoot);
+        var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(lifecycle.AreaRoot);
         library.RefreshList();
         library.SelectVoice("narrator");
@@ -176,7 +185,7 @@ public sealed class VoiceLibraryViewModelTests
     public void Damaged_folders_stay_visible_with_reasons()
     {
         string dataRoot = NewDataRoot();
-        var (lifecycle, library, _, _) = CreateLibrary(dataRoot);
+        var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         string folder = Path.Combine(lifecycle.AreaRoot, "broken");
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "voice.json"), "{oops");
@@ -193,7 +202,7 @@ public sealed class VoiceLibraryViewModelTests
     public void Conflict_shows_reload_overwrite_bar()
     {
         string dataRoot = NewDataRoot();
-        var (lifecycle, library, _, _) = CreateLibrary(dataRoot);
+        var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(lifecycle.AreaRoot);
         library.RefreshList();
         library.SelectVoice("narrator");
@@ -227,7 +236,7 @@ public sealed class VoiceLibraryViewModelTests
     public void Unsaved_selection_refresh_back_create_and_leave_run_after_save_or_discard()
     {
         string dataRoot = NewDataRoot();
-        var (_, library, _, _) = CreateLibrary(dataRoot);
+        var (_, library, _, _, _) = CreateLibrary(dataRoot);
         WriteNarratorAndOther(library);
         library.RefreshList();
         library.SelectVoice("narrator");
@@ -280,7 +289,7 @@ public sealed class VoiceLibraryViewModelTests
     public void Leave_with_dirty_shows_prompt_and_runs_after_discard()
     {
         string dataRoot = NewDataRoot();
-        var (_, library, _, _) = CreateLibrary(dataRoot);
+        var (_, library, _, _, _) = CreateLibrary(dataRoot);
         WriteNarratorAndOther(library);
         library.RefreshList();
         library.SelectVoice("narrator");
@@ -302,7 +311,7 @@ public sealed class VoiceLibraryViewModelTests
         string dataRoot = NewDataRoot();
         var opened = new List<string>();
         var copied = new List<string>();
-        var (_, library, _, _) = CreateLibrary(
+        var (_, library, _, _, _) = CreateLibrary(
             dataRoot,
             openFolder: path => { opened.Add(path); return true; },
             copyPath: path => copied.Add(path));
@@ -318,7 +327,7 @@ public sealed class VoiceLibraryViewModelTests
         library.CopyVoicePathCommand.Execute(null);
         Assert.Single(copied);
 
-        var (_, failing, _, _) = CreateLibrary(
+        var (_, failing, _, _, _) = CreateLibrary(
             NewDataRoot(),
             openFolder: _ => false,
             copyPath: _ => throw new IOException("clipboard busy"));
@@ -335,7 +344,7 @@ public sealed class VoiceLibraryViewModelTests
     public void Only_one_preview_plays_and_loading_never_autoplays()
     {
         string dataRoot = NewDataRoot();
-        var (_, library, player, _) = CreateLibrary(dataRoot);
+        var (_, library, player, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(GetArea(library));
         library.RefreshList();
         Assert.Empty(player.OpenedPaths);
@@ -363,7 +372,7 @@ public sealed class VoiceLibraryViewModelTests
     public void Back_from_creation_stops_creation_playback_and_clears_its_highlight()
     {
         string dataRoot = NewDataRoot();
-        var (_, library, player, _) = CreateLibrary(dataRoot);
+        var (_, library, player, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(GetArea(library));
         library.RefreshList();
         library.RequestCreate();
@@ -395,7 +404,7 @@ public sealed class VoiceLibraryViewModelTests
     public void Save_reloads_the_detail_removed_clips_stay_gone_and_pending_still_runs()
     {
         string dataRoot = NewDataRoot();
-        var (lifecycle, library, _, _) = CreateLibrary(dataRoot);
+        var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         WriteNarratorAndOther(library);
         library.RefreshList();
         library.SelectVoice("narrator");
@@ -443,4 +452,222 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     private static string GetArea(VoiceLibraryViewModel library) => library.AreaRoot;
+
+    private static string WritePhononVoice(string area) => WritePhononVoice(area, "cherie");
+
+    private static string WritePhononVoice(string area, string folderName)
+    {
+        string folder = Path.Combine(area, folderName);
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors"), [1, 2, 3]);
+        File.WriteAllText(
+            Path.Combine(folder, "voice.json"),
+            "{\"schema_version\": 2, \"provider\": \"phonon\", \"name\": \"Cherie (French seductress)\","
+            + " \"gender\": \"female\", \"accent\": \"FR\", \"note\": \"A low, breathy voice.\"}");
+        return folder;
+    }
+
+    private static PreviewAudition PhononAudition(string dataRoot, ScriptedPreviewPlayer player)
+    {
+        var providers = new TtsProviderRegistry(new ScriptedProvider(
+            new TtsCatalogResult([], "fixture-catalog-1", DateTimeOffset.UnixEpoch),
+            ScriptedProvider.WavWriting(Pcm16Wav.Encode(new short[4800]), 4800),
+            ScriptedProviderDescriptions.Local("phonon")));
+        return new PreviewAudition(
+            new PreviewStore(
+                new PreviewCache(dataRoot), providers, CastingViewModel.PreviewSentence),
+            providers,
+            () => null,
+            _ => SynthesisIdentity.UnpublishedRevision,
+            new PreviewWorkPriority(),
+            player,
+            action => action());
+    }
+
+    [Fact]
+    public void List_combines_both_providers_with_the_phonon_title_and_accent_line()
+    {
+        string dataRoot = NewDataRoot();
+        var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
+        WriteWorkedNarrator(lifecycle.AreaRoot);
+        WritePhononVoice(lifecycle.PhononAreaRoot);
+
+        library.RefreshList();
+
+        Assert.Equal(2, library.Voices.Count);
+        SavedVoiceSummaryViewModel omni = library.Voices.Single(row => row.Provider == "omnivoice");
+        Assert.Equal("Narrator", omni.TitleText);
+        Assert.Equal("1 of 2 clips usable", omni.SecondLineText);
+        SavedVoiceSummaryViewModel phonon = library.Voices.Single(row => row.Provider == "phonon");
+        Assert.Equal("Phonon — Cherie (French seductress)", phonon.TitleText);
+        Assert.Equal("FR · female", phonon.SecondLineText);
+        Assert.Equal("ZjWxok9oqU7f1lio.ba7a5a45", phonon.CatalogVoiceId);
+    }
+
+    [Fact]
+    public void Phonon_detail_saves_the_json_and_seeds_the_note_under_the_internal_id()
+    {
+        string dataRoot = NewDataRoot();
+        var (lifecycle, library, _, _, document) = CreateLibrary(dataRoot);
+        string folder = WritePhononVoice(lifecycle.PhononAreaRoot);
+        byte[] tensorBefore = File.ReadAllBytes(
+            Path.Combine(folder, "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors"));
+
+        library.RefreshList();
+        library.SelectVoice("phonon", "cherie");
+        SavedVoiceViewModel detail = Selected(library);
+        Assert.Equal("phonon", detail.Provider);
+        Assert.True(detail.IsPhonon);
+        Assert.False(detail.IsOmniVoice);
+        Assert.Equal("ZjWxok9oqU7f1lio.ba7a5a45", detail.CatalogVoiceId);
+        Assert.Equal("FR", detail.AccentCodeText);
+        Assert.Empty(detail.Clips);
+        detail.Name = "Cherie";
+        detail.Note = "Breathy and low.";
+
+        library.SaveCommand.Execute(null);
+
+        Assert.Equal(
+            tensorBefore,
+            File.ReadAllBytes(Path.Combine(folder, "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors")));
+        Assert.Equal(
+            ["ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors", "voice.json"],
+            Directory.GetFiles(folder).Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal));
+        using var saved = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "voice.json")));
+        Assert.Equal("Cherie", saved.RootElement.GetProperty("name").GetString());
+        Assert.Equal("FR", saved.RootElement.GetProperty("accent").GetString());
+        Assert.Equal("Breathy and low.", saved.RootElement.GetProperty("note").GetString());
+        Assert.Equal("Breathy and low.", document.NoteFor(new VoiceReference("phonon", "ZjWxok9oqU7f1lio.ba7a5a45")));
+    }
+
+    [Fact]
+    public void Damaged_and_duplicate_phonon_folders_stay_listed_with_reasons()
+    {
+        string dataRoot = NewDataRoot();
+        var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
+        string broken = Path.Combine(lifecycle.PhononAreaRoot, "broken");
+        Directory.CreateDirectory(broken);
+        File.WriteAllBytes(Path.Combine(broken, "IdOne.ba7a5a45@300.safetensors"), [1]);
+        File.WriteAllText(Path.Combine(broken, "voice.json"), "{oops");
+        WritePhononVoice(lifecycle.PhononAreaRoot);
+        WritePhononVoice(lifecycle.PhononAreaRoot, "twin");
+
+        library.RefreshList();
+
+        Assert.Equal(3, library.Voices.Count);
+        Assert.Contains("voice.json", library.Voices.Single(row => row.VoiceId == "broken").ProblemReason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("duplicated", library.Voices.Single(row => row.VoiceId == "cherie").ProblemReason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("duplicated", library.Voices.Single(row => row.VoiceId == "twin").ProblemReason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void OpenVoicesFolder_opens_the_shared_voices_root()
+    {
+        string dataRoot = NewDataRoot();
+        var opened = new List<string>();
+        var (_, library, _, _, _) = CreateLibrary(
+            dataRoot,
+            openFolder: path =>
+            {
+                opened.Add(path);
+                return true;
+            });
+
+        library.OpenVoicesFolderCommand.Execute(null);
+
+        Assert.Equal([Path.Combine(Path.GetFullPath(dataRoot), "voices")], opened);
+    }
+
+    [Fact]
+    public async Task Phonon_detail_preview_plays_through_the_shared_audition_and_stop_stops_it()
+    {
+        string dataRoot = NewDataRoot();
+        var lifecycle = new VoiceLifecycle(dataRoot, TestSettings.Document(dataRoot), _ => { });
+        WritePhononVoice(lifecycle.PhononAreaRoot);
+        var player = new ScriptedPreviewPlayer();
+        PreviewAudition audition = PhononAudition(dataRoot, player);
+        var library = new VoiceLibraryViewModel(
+            lifecycle,
+            player,
+            audition: audition,
+            refreshCatalogAsync: () => Task.CompletedTask);
+
+        library.SelectVoice("phonon", "cherie");
+        await library.PreviewVoiceAsync();
+
+        VoiceReference reference = new("phonon", "ZjWxok9oqU7f1lio.ba7a5a45");
+        Assert.Equal(reference, audition.Playing);
+        Assert.True(library.IsPreviewPlaying);
+        string entry = Assert.Single(player.OpenedPaths);
+        Assert.StartsWith(
+            Path.Combine(dataRoot, "previews", "phonon") + Path.DirectorySeparatorChar,
+            entry,
+            StringComparison.Ordinal);
+
+        library.PreviewVoiceCommand.Execute(null);
+
+        Assert.Null(audition.Playing);
+        Assert.False(library.IsPreviewPlaying);
+        Assert.True(player.CloseCount >= 1);
+    }
+
+    [Fact]
+    public async Task Leaving_the_detail_stops_the_shared_audition_preview()
+    {
+        string dataRoot = NewDataRoot();
+        var lifecycle = new VoiceLifecycle(dataRoot, TestSettings.Document(dataRoot), _ => { });
+        WritePhononVoice(lifecycle.PhononAreaRoot);
+        var player = new ScriptedPreviewPlayer();
+        PreviewAudition audition = PhononAudition(dataRoot, player);
+        var library = new VoiceLibraryViewModel(
+            lifecycle,
+            player,
+            audition: audition,
+            refreshCatalogAsync: () => Task.CompletedTask);
+        library.SelectVoice("phonon", "cherie");
+        await library.PreviewVoiceAsync();
+        bool left = false;
+
+        // The shell runs the leave action itself after a true return; the library runs it later
+        // only when a dirty guard staged it.
+        if (library.TryRequestLeave(() => left = true))
+            left = true;
+
+        Assert.True(left);
+        Assert.Null(audition.Playing);
+        Assert.True(player.CloseCount >= 1);
+    }
+
+    [Fact]
+    public async Task Phonon_detail_preview_failure_lands_on_the_inline_failure_line()
+    {
+        string dataRoot = NewDataRoot();
+        var lifecycle = new VoiceLifecycle(dataRoot, TestSettings.Document(dataRoot), _ => { });
+        WritePhononVoice(lifecycle.PhononAreaRoot);
+        var player = new ScriptedPreviewPlayer();
+        var providers = new TtsProviderRegistry(new ScriptedProvider(
+            new TtsCatalogResult([], "fixture-catalog-1", DateTimeOffset.UnixEpoch),
+            (_, _, _) => throw new TtsFailedException("The worker refused.", TtsFailureKind.WorkerReported, null),
+            ScriptedProviderDescriptions.Local("phonon")));
+        var audition = new PreviewAudition(
+            new PreviewStore(
+                new PreviewCache(dataRoot), providers, CastingViewModel.PreviewSentence),
+            providers,
+            () => null,
+            _ => SynthesisIdentity.UnpublishedRevision,
+            new PreviewWorkPriority(),
+            player,
+            action => action());
+        var library = new VoiceLibraryViewModel(
+            lifecycle,
+            player,
+            audition: audition,
+            refreshCatalogAsync: () => Task.CompletedTask);
+
+        library.SelectVoice("phonon", "cherie");
+        await library.PreviewVoiceAsync();
+
+        Assert.Contains("Voice preview failed", library.FailureText, StringComparison.Ordinal);
+        Assert.Null(audition.Playing);
+    }
 }
