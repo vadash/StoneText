@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
@@ -52,6 +53,77 @@ public sealed class PhononProductionWorkerTests
         // duration, because the commit path measures the file itself.
         Assert.True(File.Exists(destination));
         Assert.Equal(result.DurationSeconds, MeasureDuration(destination), precision: 6);
+    }
+
+    /// <summary>
+    /// The full custom-voice path over the pinned bundle: a folder holding the pinned weights under
+    /// a custom identity is discovered, staged into the derived catalog, exposed there by its
+    /// stripped ID with the raw accent carried and the pinned revision kept, and synthesized
+    /// through the staged copy. Slow because it runs a real child.
+    /// </summary>
+    [Fact]
+    public void A_custom_voice_folder_synthesizes_through_its_staged_copy()
+    {
+        string runtime = PhononRuntimeFixture.RuntimeDirectory;
+        string area = WorkPaths.NewCaseDirectory("phonon-custom-production");
+        string stage = Path.Combine(area, "..", "catalog-phonon");
+        string sourceTensor = Directory.GetFiles(Path.Combine(runtime, "voices"), "*.safetensors")[0];
+        string tensorName = "custom.ba7a5a45@300.safetensors";
+        WriteCustomVoice(area, "Pinned Copy", tensorName, sourceTensor);
+        PhononProvider provider = new(Options(runtime) with
+        {
+            CustomVoiceAreaRoot = area,
+            CustomCatalogRoot = stage,
+        });
+
+        TtsCatalogResult catalog = provider.Catalog(CancellationToken.None);
+        VoiceCatalogRecord custom = Assert.Single(
+            catalog.Records, record => record.Reference.VoiceId == "custom.ba7a5a45");
+        Assert.False(custom.BuiltIn);
+        Assert.True(custom.Available);
+        Assert.Null(custom.ProblemReason);
+        Assert.Equal("FR", custom.AccentCode);
+        Assert.Equal(catalog.SourceRevision, custom.SourceRevision);
+
+        string destination = Destination("phonon-custom-production", "chunk.wav");
+        TtsSynthesisResult result = provider.Synthesize(
+            new TtsSynthesisRequest(new VoiceReference("phonon", "custom.ba7a5a45"),
+                "The quick brown fox jumps over the lazy dog.", destination),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+
+        Assert.Equal(destination, result.OutputPath);
+        Assert.Equal("wav", result.Format.Container);
+        Assert.Equal(24000, result.Format.SampleRateHz);
+        Assert.Equal(1, result.Format.Channels);
+        Assert.Equal(16, result.Format.BitsPerSample);
+        Assert.True(result.DurationSeconds > 0);
+        Assert.True(File.Exists(destination));
+        // The child ran on the staged copy, and the folder's tensor kept its bytes and its name.
+        Assert.True(File.Exists(Path.Combine(stage, "voices", "custom.ba7a5a45.safetensors")));
+        Assert.Equal(
+            File.ReadAllBytes(Path.Combine(area, "Pinned Copy", tensorName)),
+            File.ReadAllBytes(Path.Combine(stage, "voices", "custom.ba7a5a45.safetensors")));
+    }
+
+    private static void WriteCustomVoice(string area, string folderName, string tensorName, string sourceTensor)
+    {
+        string folder = Path.Combine(area, folderName);
+        Directory.CreateDirectory(folder);
+        File.Copy(sourceTensor, Path.Combine(folder, tensorName));
+        File.WriteAllText(
+            Path.Combine(folder, "voice.json"),
+            """
+            {
+              "schema_version": 2,
+              "provider": "phonon",
+              "name": "Pinned Copy",
+              "gender": "female",
+              "accent": "FR",
+              "note": "The pinned weights wearing a custom identity."
+            }
+            """,
+            new UTF8Encoding(false));
     }
 
     [Fact]

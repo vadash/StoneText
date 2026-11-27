@@ -27,6 +27,7 @@ internal sealed class PhononProvider : ITtsProvider
 
     private readonly PhononProviderOptions _options;
     private readonly PhononChild _child;
+    private readonly PhononCustomVoiceCatalog? _custom;
     private readonly Lazy<ComputeCapabilityProbeResult> _capability;
 
     public PhononProvider(PhononProviderOptions options)
@@ -45,6 +46,10 @@ internal sealed class PhononProvider : ITtsProvider
         }
         _options = options;
         _child = new PhononChild(options);
+        _custom = string.IsNullOrWhiteSpace(options.CustomVoiceAreaRoot)
+            || string.IsNullOrWhiteSpace(options.CustomCatalogRoot)
+            ? null
+            : new PhononCustomVoiceCatalog(options.CustomVoiceAreaRoot, options.CustomCatalogRoot);
         // At most one question per provider, and only when the CUDA asset check reaches it.
         _capability = new Lazy<ComputeCapabilityProbeResult>(
             () => capabilityProbe.Probe(NvidiaSmiComputeCapabilityProbe.ProbeDeadline),
@@ -76,8 +81,10 @@ internal sealed class PhononProvider : ITtsProvider
 
     /// <summary>
     /// The pinned catalogue, read from disk on every call: it is a local file of a few hundred
-    /// rows, so a re-read costs nothing and a runtime replaced under the app is picked up. It never
-    /// reports staleness, because there is no upstream that could have moved.
+    /// rows, so a re-read costs nothing and a runtime replaced under the app is picked up. When a
+    /// custom voice area is wired, every catalog read refreshes its staged copy and appends the
+    /// custom rows after the built-in ones, marked BuiltIn false and carrying the pinned revision.
+    /// It never reports staleness, because there is no upstream that could have moved.
     /// </summary>
     public TtsCatalogResult Catalog(CancellationToken cancellation)
     {
@@ -89,7 +96,21 @@ internal sealed class PhononProvider : ITtsProvider
                 $"The pinned Phonon catalogue is missing: {path}.",
                 TtsFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable);
         }
-        return PhononCatalog.Read(path, _options.SourceRevision);
+        TtsCatalogResult shipped = PhononCatalog.Read(path, _options.SourceRevision);
+        if (_custom is not { } custom)
+            return shipped;
+        try
+        {
+            PhononCustomVoiceStage stage = custom.Refresh(shipped.SourceRevision);
+            return new TtsCatalogResult(
+                [.. shipped.Records, .. stage.Records], shipped.SourceRevision, shipped.RetrievedAt);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            throw new TtsFailedException(
+                $"The custom Phonon voice catalog could not be staged: {failure.Message}",
+                TtsFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable);
+        }
     }
 
     /// <summary>
@@ -130,7 +151,36 @@ internal sealed class PhononProvider : ITtsProvider
         {
             throw new TtsFailedException(missing, TtsFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable);
         }
-        if (!File.Exists(_options.VoiceAssetPath(request.Voice.VoiceId)) && CatalogNames(request.Voice.VoiceId))
+
+        // A custom voice runs against the staged catalog: ptts resolves a JSONL row's filename
+        // inside the catalog folder it is given, so the staged copy is the only path it accepts.
+        // A known custom ID that failed its folder read is named with that reason instead of
+        // reaching ptts; an unknown ID falls through to the built-in checks and ptts's own
+        // rejection, because ptts is the authority on what a voice ID means.
+        string? voiceCatalog = null;
+        if (_custom is { } custom)
+        {
+            PhononCustomVoiceStage stage = Stage(custom, _options.SourceRevision);
+            if (stage.StagedAssets.TryGetValue(request.Voice.VoiceId, out string? staged))
+            {
+                voiceCatalog = stage.CatalogDirectory;
+            }
+            else
+            {
+                PhononCustomVoiceFolder? damaged = custom.Read().FirstOrDefault(
+                    folder => folder.VoiceId == request.Voice.VoiceId && !folder.IsUsable);
+                if (damaged is not null)
+                {
+                    throw new TtsFailedException(
+                        $"The custom Phonon voice '{request.Voice.VoiceId}' is unavailable: {damaged.ProblemReason}",
+                        TtsFailureKind.WorkerReported, TtsFailureCategory.VoiceUnusable);
+                }
+            }
+        }
+
+        if (voiceCatalog is null
+            && !File.Exists(_options.VoiceAssetPath(request.Voice.VoiceId))
+            && CatalogNames(request.Voice.VoiceId))
         {
             throw new TtsFailedException(
                 $"The catalogue names Phonon voice '{request.Voice.VoiceId}' but its asset is missing: "
@@ -139,8 +189,22 @@ internal sealed class PhononProvider : ITtsProvider
         }
 
         cancellation.ThrowIfCancellationRequested();
-        _child.Run(request.Voice.VoiceId, request.Text, request.DestinationPath, cancellation);
+        _child.Run(request.Voice.VoiceId, request.Text, request.DestinationPath, cancellation, voiceCatalog);
         return Complete(request, request.DestinationPath);
+    }
+
+    private static PhononCustomVoiceStage Stage(PhononCustomVoiceCatalog custom, string sourceRevision)
+    {
+        try
+        {
+            return custom.Refresh(sourceRevision);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            throw new TtsFailedException(
+                $"The custom Phonon voice catalog could not be staged: {failure.Message}",
+                TtsFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable);
+        }
     }
 
     /// <summary>

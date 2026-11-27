@@ -94,8 +94,9 @@ internal sealed class BundledVoicePackageWriter(
                 Name: request.Name,
                 Gender: request.Gender,
                 Accent: request.Accent,
-                Note: request.Note ?? "");
-            byte[] payload = ConversionJson.SerializeToUtf8(metadata);
+                Note: request.Note ?? "",
+                AccentCode: request.AccentCode);
+            byte[] payload = VoicePackageMetadataJson.Serialize(metadata);
             string metadataPath = Path.Combine(packageDirectory, "voice.json");
             string staging = metadataPath + ".tmp";
             File.WriteAllBytes(staging, payload);

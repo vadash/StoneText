@@ -91,6 +91,12 @@ public partial class App : Application
                     ? ChildLaunchPlan.ForGpuRequests(_bootstrap.Topology, _bootstrap.Config.PhononGpuRequests)
                     : ChildLaunchPlan.ForSynthesis(_bootstrap.Topology, _bootstrap.Config.PhononCpuThreads),
                 Deadline = TimeSpan.FromMinutes(10),
+                // Custom voices are folders under DATA/voices/phonon; their tensors are staged into
+                // a derived catalog because ptts reads only paths inside the catalog folder it gets.
+                CustomVoiceAreaRoot = Path.Combine(
+                    Path.GetFullPath(_bootstrap.Config.DataRoot), "voices", PhononProvider.ProviderId),
+                CustomCatalogRoot = Path.Combine(
+                    Path.GetFullPath(_bootstrap.Config.DataRoot), "catalog", PhononProvider.ProviderId),
             }),
             omniVoiceProvider);
 

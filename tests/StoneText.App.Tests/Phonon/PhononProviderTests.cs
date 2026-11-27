@@ -320,6 +320,140 @@ public sealed class PhononProviderTests
         Assert.Equal(TtsFailureCategory.LocalOutput, failure.Category);
     }
 
+    [Fact]
+    public void Catalog_merges_custom_voices_as_non_builtin_rows_with_their_raw_accent()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-custom-catalog");
+        PhononCustomVoiceCatalogTests.WriteVoice(
+            area, "Cherie", "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors",
+            provider: "phonon", name: "Cherie (French seductress)", accent: "FR",
+            note: "The full description.");
+        PhononProvider provider = new(Options(Runtime()) with
+        {
+            CustomVoiceAreaRoot = area,
+            CustomCatalogRoot = Path.Combine(area, "..", "catalog-phonon"),
+        });
+
+        TtsCatalogResult catalog = provider.Catalog(CancellationToken.None);
+
+        VoiceCatalogRecord custom = Assert.Single(
+            catalog.Records, record => record.Reference.VoiceId == "ZjWxok9oqU7f1lio.ba7a5a45");
+        Assert.False(custom.BuiltIn);
+        Assert.True(custom.Available);
+        Assert.Equal("Cherie (French seductress)", custom.DisplayName);
+        Assert.Equal("The full description.", custom.Description);
+        Assert.Equal(VoiceAccent.Unknown, custom.Accent);
+        Assert.Equal("FR", custom.AccentCode);
+        Assert.Equal(catalog.SourceRevision, custom.SourceRevision);
+        Assert.Contains(catalog.Records, record => record.Reference.VoiceId == "us-female" && record.BuiltIn);
+    }
+
+    [Fact]
+    public void Catalog_keeps_the_pinned_revision_when_a_custom_tensor_is_replaced()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-custom-replace");
+        PhononCustomVoiceCatalogTests.WriteVoice(area, "Kept", "kept-id@1.safetensors", provider: "phonon");
+        string source = Path.Combine(area, "Kept", "kept-id@1.safetensors");
+        PhononProviderOptions options = Options(Runtime()) with
+        {
+            CustomVoiceAreaRoot = area,
+            CustomCatalogRoot = Path.Combine(area, "..", "catalog-phonon"),
+        };
+        PhononProvider provider = new(options);
+
+        TtsCatalogResult first = provider.Catalog(CancellationToken.None);
+        File.WriteAllBytes(source, [0xDE, 0xAD, 0xBE, 0xEF]);
+        TtsCatalogResult second = provider.Catalog(CancellationToken.None);
+
+        Assert.Equal(first.SourceRevision, second.SourceRevision);
+        VoiceCatalogRecord custom = Assert.Single(
+            second.Records, record => record.Reference.VoiceId == "kept-id");
+        Assert.Equal(first.Records.Single(record => record.Reference.VoiceId == "kept-id"), custom);
+    }
+
+    [Fact]
+    public void Catalog_lists_a_damaged_custom_voice_as_visible_but_unavailable()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-custom-damaged");
+        PhononCustomVoiceCatalogTests.WriteVoice(area, "Torn", "torn-id@2.safetensors", provider: "phonon");
+        File.WriteAllText(
+            Path.Combine(area, "Torn", "voice.json"), "{ broken", new UTF8Encoding(false));
+        PhononProvider provider = new(Options(Runtime()) with
+        {
+            CustomVoiceAreaRoot = area,
+            CustomCatalogRoot = Path.Combine(area, "..", "catalog-phonon"),
+        });
+
+        TtsCatalogResult catalog = provider.Catalog(CancellationToken.None);
+
+        VoiceCatalogRecord torn = Assert.Single(
+            catalog.Records, record => record.Reference.VoiceId == "torn-id");
+        Assert.False(torn.Available);
+        Assert.False(torn.BuiltIn);
+        Assert.False(string.IsNullOrWhiteSpace(torn.ProblemReason));
+    }
+
+    [Fact]
+    public void Synthesize_stages_a_custom_voice_and_runs_its_child_against_the_staged_catalog()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-custom-route");
+        PhononCustomVoiceCatalogTests.WriteVoice(
+            area, "Cherie", "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors",
+            provider: "phonon", name: "Cherie", accent: "FR");
+        string runtime = Runtime();
+        PhononProvider provider = new(Options(runtime) with
+        {
+            CustomVoiceAreaRoot = area,
+            CustomCatalogRoot = Path.Combine(area, "..", "catalog-phonon"),
+        });
+        string destination = Destination();
+
+        // The stand-in executable is not a Windows program, so reaching a spawn failure proves
+        // every provider check passed, including custom resolution.
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(
+                new VoiceReference("phonon", "ZjWxok9oqU7f1lio.ba7a5a45"), "Hello.", destination),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureKind.SpawnFailed, failure.Kind);
+        Assert.False(File.Exists(destination));
+        string stage = Path.Combine(area, "..", "catalog-phonon");
+        Assert.True(File.Exists(Path.Combine(stage, "voices.jsonl")));
+        Assert.True(File.Exists(Path.Combine(stage, "voices", "ZjWxok9oqU7f1lio.ba7a5a45.safetensors")));
+        Assert.False(File.Exists(Path.Combine(runtime, "voices", "ZjWxok9oqU7f1lio.ba7a5a45.safetensors")));
+
+        // A configured custom area leaves the built-in route alone.
+        TtsFailedException builtin = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(UsVoice, "Hello.", Destination()),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+        Assert.Equal(TtsFailureKind.SpawnFailed, builtin.Kind);
+    }
+
+    [Fact]
+    public void Synthesize_names_a_damaged_custom_voice_instead_of_running_ptts()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-custom-damaged-route");
+        PhononCustomVoiceCatalogTests.WriteVoice(area, "Torn", "torn-id@2.safetensors", provider: "phonon");
+        File.WriteAllText(
+            Path.Combine(area, "Torn", "voice.json"), "{ broken", new UTF8Encoding(false));
+        PhononProvider provider = new(Options(Runtime()) with
+        {
+            CustomVoiceAreaRoot = area,
+            CustomCatalogRoot = Path.Combine(area, "..", "catalog-phonon"),
+        });
+        string destination = Destination();
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(new VoiceReference("phonon", "torn-id"), "Hello.", destination),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.VoiceUnusable, failure.Category);
+        Assert.False(File.Exists(destination));
+    }
+
     private static readonly VoiceReference UsVoice = new("phonon", "us-female");
 
     private static PhononProvider Provider() => new(Options(Runtime()));

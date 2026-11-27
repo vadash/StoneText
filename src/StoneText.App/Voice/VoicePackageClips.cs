@@ -94,53 +94,7 @@ internal static class VoicePackageClips
             problems.Count == 0 ? null : string.Join(" ", problems));
     }
 
-    private static VoicePackageMetadata ParseMetadata(byte[] bytes)
-    {
-        using JsonDocument document = JsonDocument.Parse(bytes);
-        JsonElement root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-            throw new JsonException("The root is not an object.");
-        if (!root.TryGetProperty("schema_version", out JsonElement schema)
-            || !schema.TryGetInt32(out int version)
-            || version is not (1 or 2))
-            throw new JsonException("schema_version must be 1 or 2.");
-        string provider = RequiredString(root, "provider");
-        string name = RequiredString(root, "name");
-        return new VoicePackageMetadata(
-            version,
-            provider,
-            name,
-            MapGender(OptionalString(root, "gender")),
-            MapAccent(OptionalString(root, "accent")),
-            OptionalString(root, "note") ?? "");
-    }
-
-    private static string RequiredString(JsonElement root, string property)
-    {
-        string? value = OptionalString(root, property);
-        if (string.IsNullOrWhiteSpace(value))
-            throw new JsonException($"{property} is missing.");
-        return value;
-    }
-
-    private static string? OptionalString(JsonElement root, string property) =>
-        root.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-
-    private static VoiceGender MapGender(string? gender) => gender?.ToLowerInvariant() switch
-    {
-        "male" => VoiceGender.Male,
-        "female" => VoiceGender.Female,
-        _ => VoiceGender.Unknown,
-    };
-
-    private static VoiceAccent MapAccent(string? accent) => accent?.ToLowerInvariant() switch
-    {
-        "us" => VoiceAccent.Us,
-        "uk" => VoiceAccent.Uk,
-        _ => VoiceAccent.Unknown,
-    };
+    private static VoicePackageMetadata ParseMetadata(byte[] bytes) => VoicePackageMetadataJson.Parse(bytes);
 
     private static double? TryReadDuration(string path, out string? reason)
     {
@@ -259,4 +213,102 @@ internal static class VoicePackageClips
             return length != 0 ? length : StringComparer.OrdinalIgnoreCase.Compare(left, right);
         }
     }
+}
+
+/// <summary>
+/// The one schema-2 voice.json codec, shared by the reader and the writer so a folder round-trips
+/// through exactly one shape. The accent is written as the voice's raw two-letter code when it
+/// has one (FR) and as the OmniVoice enum word otherwise (us, uk, unknown), so one schema serves
+/// both providers' folders and no provider grows a second one.
+/// </summary>
+internal static class VoicePackageMetadataJson
+{
+    public static VoicePackageMetadata Parse(byte[] bytes)
+    {
+        using JsonDocument document = JsonDocument.Parse(bytes);
+        JsonElement root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new JsonException("The root is not an object.");
+        if (!root.TryGetProperty("schema_version", out JsonElement schema)
+            || !schema.TryGetInt32(out int version)
+            || version is not (1 or 2))
+            throw new JsonException("schema_version must be 1 or 2.");
+        string provider = RequiredString(root, "provider");
+        string name = RequiredString(root, "name");
+        string? accent = OptionalString(root, "accent");
+        VoiceAccent normalized = MapAccent(accent);
+        return new VoicePackageMetadata(
+            version,
+            provider,
+            name,
+            MapGender(OptionalString(root, "gender")),
+            normalized,
+            OptionalString(root, "note") ?? "",
+            // A raw two-letter code that the OmniVoice words (us, uk) do not already cover is
+            // kept verbatim, so a custom voice's own accent survives the round trip.
+            accent is { Length: 2 } code
+                && normalized == VoiceAccent.Unknown
+                && char.IsAsciiLetterUpper(code[0])
+                && char.IsAsciiLetterUpper(code[1])
+                ? code
+                : null);
+    }
+
+    public static byte[] Serialize(VoicePackageMetadata metadata)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schema_version", metadata.SchemaVersion);
+            writer.WriteString("provider", metadata.Provider);
+            writer.WriteString("name", metadata.Name);
+            writer.WriteString("gender", GenderWord(metadata.Gender));
+            writer.WriteString("accent", metadata.AccentCode ?? AccentWord(metadata.Accent));
+            writer.WriteString("note", metadata.Note);
+            writer.WriteEndObject();
+        }
+        return stream.ToArray();
+    }
+
+    private static string GenderWord(VoiceGender gender) => gender switch
+    {
+        VoiceGender.Male => "male",
+        VoiceGender.Female => "female",
+        _ => "unknown",
+    };
+
+    private static string AccentWord(VoiceAccent accent) => accent switch
+    {
+        VoiceAccent.Us => "us",
+        VoiceAccent.Uk => "uk",
+        _ => "unknown",
+    };
+
+    private static string RequiredString(JsonElement root, string property)
+    {
+        string? value = OptionalString(root, property);
+        if (string.IsNullOrWhiteSpace(value))
+            throw new JsonException($"{property} is missing.");
+        return value;
+    }
+
+    private static string? OptionalString(JsonElement root, string property) =>
+        root.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static VoiceGender MapGender(string? gender) => gender?.ToLowerInvariant() switch
+    {
+        "male" => VoiceGender.Male,
+        "female" => VoiceGender.Female,
+        _ => VoiceGender.Unknown,
+    };
+
+    private static VoiceAccent MapAccent(string? accent) => accent?.ToLowerInvariant() switch
+    {
+        "us" => VoiceAccent.Us,
+        "uk" => VoiceAccent.Uk,
+        _ => VoiceAccent.Unknown,
+    };
 }

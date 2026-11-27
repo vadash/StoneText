@@ -35,14 +35,18 @@ internal sealed class PhononChild
     private PhononProviderOptions Options { get; }
 
     /// <summary>
-    /// Synthesizes one chunk into <paramref name="destinationPath"/>, which the caller owns. Returns
-    /// once the child exited cleanly and left a non-empty file; every other outcome throws, so a
-    /// return is always a written chunk.
+    /// Synthesizes one chunk into <paramref name="destinationPath"/>, which the caller owns. A
+    /// custom voice passes <paramref name="voiceCatalog"/>, the staged catalog directory the child
+    /// reads its tensor through. Returns once the child exited cleanly and left a non-empty file;
+    /// every other outcome throws, so a return is always a written chunk.
     /// </summary>
-    public void Run(string voiceId, string text, string destinationPath, CancellationToken cancellation)
+    public void Run(
+        string voiceId, string text, string destinationPath, CancellationToken cancellation,
+        string? voiceCatalog = null)
     {
         ChildLaunchSlot slot = NextSlot();
-        string commandLine = PhononCommandLine.Arguments(Options, slot, voiceId, destinationPath, text);
+        string commandLine = PhononCommandLine.Arguments(
+            Options, slot, voiceId, destinationPath, text, voiceCatalog);
 
         using var job = JobObject.CreateKillOnClose();
         WinProcess.StartedChild child;

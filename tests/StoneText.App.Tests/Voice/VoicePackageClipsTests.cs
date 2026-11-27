@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Voice;
 using Xunit;
@@ -122,5 +124,61 @@ public sealed class VoicePackageClipsTests
         Assert.Null(clip.DurationSeconds);
         Assert.False(clip.IsUsable);
         Assert.Contains("clip-000002.wav", clip.ProblemReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_two_letter_accent_is_kept_verbatim_while_us_and_uk_still_normalize()
+    {
+        VoicePackageMetadata french = Parse("FR");
+        VoicePackageMetadata american = Parse("us");
+        VoicePackageMetadata british = Parse("UK");
+        VoicePackageMetadata unmarked = Parse("zz");
+
+        Assert.Equal("FR", french.AccentCode);
+        Assert.Equal(VoiceAccent.Unknown, french.Accent);
+        Assert.Null(american.AccentCode);
+        Assert.Equal(VoiceAccent.Us, american.Accent);
+        Assert.Equal(VoiceAccent.Uk, british.Accent);
+        Assert.Null(unmarked.AccentCode);
+        Assert.Equal(VoiceAccent.Unknown, unmarked.Accent);
+    }
+
+    [Fact]
+    public void Serialization_writes_the_raw_code_or_the_enum_word_and_no_other_keys()
+    {
+        byte[] french = VoicePackageMetadataJson.Serialize(
+            new VoicePackageMetadata(2, "phonon", "Cherie", VoiceGender.Female, VoiceAccent.Unknown, "Note.", "FR"));
+        byte[] american = VoicePackageMetadataJson.Serialize(
+            new VoicePackageMetadata(2, "edge", "Narrator", VoiceGender.Female, VoiceAccent.Us, "Note."));
+
+        using JsonDocument frenchJson = JsonDocument.Parse(french);
+        Assert.Equal("FR", frenchJson.RootElement.GetProperty("accent").GetString());
+        Assert.Equal(
+            ["accent", "gender", "name", "note", "provider", "schema_version"],
+            frenchJson.RootElement.EnumerateObject().Select(property => property.Name)
+                .OrderBy(name => name, StringComparer.Ordinal));
+
+        using JsonDocument americanJson = JsonDocument.Parse(american);
+        Assert.Equal("us", americanJson.RootElement.GetProperty("accent").GetString());
+
+        // The codec round-trips: what it writes, it reads back the same.
+        VoicePackageMetadata reread = VoicePackageMetadataJson.Parse(french);
+        Assert.Equal("FR", reread.AccentCode);
+        Assert.Equal(VoiceAccent.Unknown, reread.Accent);
+    }
+
+    private static VoicePackageMetadata Parse(string accent)
+    {
+        string json = $$"""
+            {
+              "schema_version": 2,
+              "provider": "phonon",
+              "name": "A voice",
+              "gender": "female",
+              "accent": "{{accent}}",
+              "note": "A note."
+            }
+            """;
+        return VoicePackageMetadataJson.Parse(Encoding.UTF8.GetBytes(json));
     }
 }

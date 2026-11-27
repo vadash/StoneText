@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using StoneText.App.Speech;
 
 namespace StoneText.App.Voice;
@@ -28,7 +29,8 @@ internal sealed record VoicePackageRequest(
     string Note,
     string Provider,
     string DestinationRoot,
-    string? PackageId = null);
+    string? PackageId = null,
+    string? AccentCode = null);
 
 /// <summary>One committed voice package: its folder, its metadata file, and its pool audio in clip order.</summary>
 internal sealed record VoicePackageSaveResult(
@@ -62,11 +64,17 @@ internal sealed record VoicePackageReadResult(
     IReadOnlyList<VoicePackageFolderClip> Clips,
     string? MetadataProblem);
 
-/// <summary>Schema 2 descriptive metadata. The folder name supplies voice identity.</summary>
+/// <summary>
+/// Schema 2 descriptive metadata. The folder name supplies voice identity. AccentCode is the raw
+/// two-letter code a custom voice carries (FR); it is null when the accent is one of the
+/// OmniVoice enum words (us, uk), which the Accent field alone describes. It is ignored by the
+/// stock enum serialization so only the accent codec writes it.
+/// </summary>
 internal sealed record VoicePackageMetadata(
     int SchemaVersion,
     string Provider,
     string Name,
     VoiceGender Gender,
     VoiceAccent Accent,
-    string Note);
+    string Note,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccentCode = null);

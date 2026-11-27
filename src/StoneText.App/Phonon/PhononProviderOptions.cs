@@ -34,6 +34,18 @@ internal sealed record PhononProviderOptions
     /// <summary>The voices directory inside the runtime, relative to the runtime folder.</summary>
     private const string VoicesDirectory = "voices";
 
+    /// <summary>
+    /// The custom voice area under <c>&lt;data&gt;/voices/phonon</c>, or null when custom voices
+    /// are not wired. Folders there are descriptive metadata plus one safetensors each.
+    /// </summary>
+    public string? CustomVoiceAreaRoot { get; init; }
+
+    /// <summary>
+    /// The derived catalog directory custom tensors are staged into so ptts, which reads only
+    /// paths inside its catalog, can synthesize them.
+    /// </summary>
+    public string? CustomCatalogRoot { get; init; }
+
     public string CatalogPath => Path.IsPathRooted(CatalogFileName)
         ? CatalogFileName
         : Path.Combine(Variant.RuntimeDirectory, CatalogFileName);

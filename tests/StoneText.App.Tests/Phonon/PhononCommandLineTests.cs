@@ -80,6 +80,22 @@ public sealed class PhononCommandLineTests
         Assert.Contains("--lang fr", line, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_custom_voice_catalog_override_names_the_staged_catalog_instead()
+    {
+        // ptts resolves a JSONL row's filename against the catalog folder it is given, so a custom
+        // voice runs against the staged directory while everything else on the line stays pinned.
+        PhononProviderOptions options = Options(@"C:\runtime\phonon");
+
+        string line = PhononCommandLine.Arguments(
+            options, new ChildLaunchSlot(0xCL, 2), "custom-id", @"C:\tmp\chunk.wav", "Hello.",
+            voiceCatalog: @"C:\data\catalog\phonon");
+
+        Assert.Contains("--voice-catalog C:\\data\\catalog\\phonon", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("--voice-catalog C:\\runtime\\phonon", line, StringComparison.Ordinal);
+        Assert.Contains("-v custom-id", line, StringComparison.Ordinal);
+    }
+
     private static PhononProviderOptions Options(string runtimeDirectory) => new()
     {
         Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cpu, runtimeDirectory),

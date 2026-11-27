@@ -15,10 +15,17 @@ internal static class PhononCommandLine
     /// <summary>
     /// Everything after the executable, which the child launcher supplies itself: passing the
     /// executable here as well would hand ptts a second positional argument and make it reject the
-    /// text as unexpected.
+    /// text as unexpected. A custom voice passes <paramref name="voiceCatalog"/>, the staged
+    /// directory its JSONL row's filename resolves against, because ptts reads only paths inside
+    /// the catalog folder it is given; built-in voices leave it null for the runtime catalog.
     /// </summary>
     public static string Arguments(
-        PhononProviderOptions options, ChildLaunchSlot slot, string voiceId, string destinationPath, string text)
+        PhononProviderOptions options,
+        ChildLaunchSlot slot,
+        string voiceId,
+        string destinationPath,
+        string text,
+        string? voiceCatalog = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(slot);
@@ -31,7 +38,7 @@ internal static class PhononCommandLine
         {
             ToolProcess.QuoteArgument(text),
             "-m", ToolProcess.QuoteArgument(options.Variant.ModelPath),
-            "--voice-catalog", ToolProcess.QuoteArgument(options.VoiceCatalogArgument),
+            "--voice-catalog", ToolProcess.QuoteArgument(voiceCatalog ?? options.VoiceCatalogArgument),
             "--lang", options.Language,
             "--device", options.Variant.Device,
             "-v", ToolProcess.QuoteArgument(voiceId),

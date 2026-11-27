@@ -98,6 +98,24 @@ public sealed class VoicePackageWriterTests
 
 
     [Fact]
+    public void Save_writes_a_raw_two_letter_accent_into_the_accent_field()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-package-accent");
+        Fixture fixture = Fixture.Create(area);
+        VoicePackageRequest request = fixture.Request("Cherie", "A note.") with { AccentCode = "FR" };
+
+        VoicePackageSaveResult result = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+            .Save(request, CancellationToken.None);
+
+        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllBytes(result.MetadataPath));
+        Assert.Equal("FR", metadata.RootElement.GetProperty("accent").GetString());
+        Assert.Equal(
+            ["accent", "gender", "name", "note", "provider", "schema_version"],
+            metadata.RootElement.EnumerateObject().Select(property => property.Name)
+                .OrderBy(name => name, StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void Save_uses_no_eq_denoise_reverb_or_wrapper_tool()
     {
         string area = WorkPaths.NewCaseDirectory("voice-policy");
