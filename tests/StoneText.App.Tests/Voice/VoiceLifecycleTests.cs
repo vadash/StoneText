@@ -10,7 +10,7 @@ namespace StoneText.App.Tests.Voice;
 /// <summary>
 /// The voice lifecycle module at the unit seam: the save request build carries every voice
 /// identity field into the provider area, and the note seed records the packaged note under the
-/// saved package slug while tracking the most recent package for export.
+/// saved voice folder.
 /// </summary>
 public sealed class VoiceLifecycleTests
 {
@@ -67,7 +67,7 @@ public sealed class VoiceLifecycleTests
     }
 
     [Fact]
-    public void SeedSavedVoiceNote_records_the_packaged_note_and_tracks_the_package()
+    public void SeedSavedVoiceNote_records_the_packaged_note_under_the_voice_folder()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("voice-lifecycle-seed");
         var failures = new List<string>();
@@ -78,7 +78,6 @@ public sealed class VoiceLifecycleTests
             new VoicePackageSaveResult(package, Path.Combine(package, "voice.json"), []),
             "Warm and steady.");
 
-        Assert.Equal(package, lifecycle.LastSavedVoicePackage);
         Assert.Equal(
             "Warm and steady.",
             document.NoteFor(new VoiceReference("omnivoice", "test-voice")));
@@ -97,13 +96,12 @@ public sealed class VoiceLifecycleTests
         lifecycle.SeedSavedVoiceNote(saved, "Warm and steady.");
         lifecycle.SeedSavedVoiceNote(saved, "   ");
 
-        Assert.Equal(package, lifecycle.LastSavedVoicePackage);
         Assert.Null(document.NoteFor(new VoiceReference("omnivoice", "test-voice")));
         Assert.Empty(failures);
     }
 
     [Fact]
-    public void SeedSavedVoiceNote_with_an_empty_slug_tracks_nothing()
+    public void SeedSavedVoiceNote_with_an_empty_slug_writes_nothing()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("voice-lifecycle-empty-slug");
         var failures = new List<string>();
@@ -111,7 +109,6 @@ public sealed class VoiceLifecycleTests
 
         lifecycle.SeedSavedVoiceNote(new VoicePackageSaveResult("", "", []), "Warm and steady.");
 
-        Assert.Null(lifecycle.LastSavedVoicePackage);
         Assert.Empty(failures);
     }
 }

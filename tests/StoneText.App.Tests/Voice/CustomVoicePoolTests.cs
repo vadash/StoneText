@@ -29,4 +29,51 @@ public sealed class CustomVoicePoolTests
         Assert.False(new CustomVoicePool(area).TryDraw(new VoiceReference("omnivoice", "my-voice"), out CustomVoiceReferenceClip? clip));
         Assert.Null(clip);
     }
+
+    [Fact]
+    public void Schema_1_pool_draws_filesystem_audio_with_sidecar_text()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-pool-sidecar");
+        string directory = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "voice.json"), """
+            {
+              "schema_version": 1,
+              "id": "legacy-id",
+              "provider": "omnivoice",
+              "name": "Narrator",
+              "clips": [{"file": "clip-000007.wav", "transcript": "ignored"}]
+            }
+            """);
+        string audio = Path.Combine(directory, "clip-000002.wav");
+        File.WriteAllBytes(audio, Pcm16Wav.Encode(new short[240]));
+        File.WriteAllText(Path.Combine(directory, "clip-000002.txt"), "Hello.");
+        File.WriteAllBytes(Path.Combine(directory, "clip-000007.wav"), [1, 2, 3]);
+
+        Assert.True(new CustomVoicePool(area).TryDraw(new VoiceReference("omnivoice", "narrator"), out CustomVoiceReferenceClip? clip));
+        Assert.Equal(audio, clip!.AudioPath);
+        Assert.Equal("Hello.", clip.Transcript);
+    }
+
+    [Fact]
+    public void Schema_2_pool_draws_filesystem_audio_with_sidecar_text()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-pool-schema-two");
+        string directory = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "voice.json"), """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator"
+            }
+            """);
+        string audio = Path.Combine(directory, "clip-000002.wav");
+        File.WriteAllBytes(audio, Pcm16Wav.Encode(new short[240]));
+        File.WriteAllText(Path.Combine(directory, "clip-000002.txt"), "Hello.");
+
+        Assert.True(new CustomVoicePool(area).TryDraw(new VoiceReference("omnivoice", "narrator"), out CustomVoiceReferenceClip? clip));
+        Assert.Equal(audio, clip!.AudioPath);
+        Assert.Equal("Hello.", clip.Transcript);
+    }
 }

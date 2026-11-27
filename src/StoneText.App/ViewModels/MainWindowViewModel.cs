@@ -93,7 +93,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
         Activity = new ActivityDockViewModel(marshal, workflow.DataRoot, _clock);
         Casting = new CastingViewModel(workflow, providers, marshal, player, document, Activity);
-        _voiceLifecycle = new StoneText.App.Voice.VoiceLifecycle(
+        var voiceLifecycle = new StoneText.App.Voice.VoiceLifecycle(
             workflow.DataRoot,
             document,
             message => NoteFailure(AppScreen.Voice, message));
@@ -104,7 +104,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             save ?? StoneText.App.Voice.VoiceLifecycle.SaverFor(sttLaunch, workflow.DataRoot),
             merge ?? (sttLaunch is null ? null : StoneText.App.Voice.VoiceLifecycle.PoolFor(sttLaunch)),
             packing ?? StoneText.App.Voice.VoicePackingSettings.FromConfig(document.Current));
-        Voice.SaveCompleted += _voiceLifecycle.SeedSavedVoiceNote;
+        Voice.SaveCompleted += voiceLifecycle.SeedSavedVoiceNote;
         Voice.SaveCompleted += (result, _) => Activity.Note(
             StoneText.App.Activity.ActivityKind.Note,
             StoneText.App.Activity.ActivityScope.Voice,
@@ -124,8 +124,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 $"{VoiceDisplay.ProviderLabel(description.ProviderId)} is unavailable: {description.AvailabilityReason ?? "no reason given"}");
         Casting.PropertyChanged += OnCastingPropertyChanged;
         VoiceAudioCommand = new RelayCommand(() => RequestVoiceAudio(), () => PickVoiceAudioPath is not null);
-        VoiceExportCommand = new RelayCommand(() => ExportVoice(), () => _voiceLifecycle.LastSavedVoicePackage is not null && PickVoiceExportPath is not null);
-        VoiceImportCommand = new RelayCommand(() => ImportVoice(), () => PickVoiceImportPath is not null);
         ShowBookCommand = new RelayCommand(() => ShowScreen(AppScreen.Book));
         ShowReviewCommand = new RelayCommand(() => ShowScreen(AppScreen.Review));
         _activityPhase = _workflow.ReadSnapshot().Conversion.Phase;

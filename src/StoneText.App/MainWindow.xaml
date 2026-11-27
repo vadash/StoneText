@@ -1260,7 +1260,6 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <StackPanel Grid.Row="0">
                         <TextBlock Text="Voice" Style="{StaticResource PageTitle}"
@@ -1422,20 +1421,6 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-                    <!-- The file exchange row: Save lives in each speaker header, so this row
-                         only moves saved packages between machines. -->
-                    <Border Grid.Row="2" BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0"
-                            Padding="8,8,8,4">
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="Export voice…" Style="{StaticResource SecondaryButton}"
-                                    Command="{Binding VoiceExportCommand}"
-                                    AutomationProperties.AutomationId="VoiceExportButton" />
-                            <Button Content="Import voice…" Style="{StaticResource SecondaryButton}"
-                                    Command="{Binding VoiceImportCommand}"
-                                    Margin="8,0,0,0"
-                                    AutomationProperties.AutomationId="VoiceImportButton" />
-                        </StackPanel>
-                    </Border>
                 </Grid>
             </Grid>
             <!-- The splitter owns the dock's expanded height; a collapsed dock hides it so no

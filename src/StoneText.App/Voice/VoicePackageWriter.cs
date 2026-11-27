@@ -53,8 +53,12 @@ internal sealed class BundledVoicePackageWriter(
         }
         EnsureToolsReadable();
 
-        string slug = string.IsNullOrWhiteSpace(request.PackageId) ? ToSlug(request.Name) : ToSlug(request.PackageId);
-        string packageDirectory = Path.Combine(request.DestinationRoot, slug);
+        string folderName = string.IsNullOrWhiteSpace(request.PackageId) ? ToSlug(request.Name) : request.PackageId;
+        if (!string.Equals(Path.GetFileName(folderName), folderName, StringComparison.Ordinal)
+            || folderName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || folderName.Contains(':'))
+            throw new VoicePackageSaveException($"The saved voice folder name is unusable: {folderName}.");
+        string packageDirectory = Path.Combine(request.DestinationRoot, folderName);
         try
         {
             Directory.CreateDirectory(packageDirectory);
@@ -63,7 +67,6 @@ internal sealed class BundledVoicePackageWriter(
             LoudnessTarget? target = MeasureGolden(golden, request, packageDirectory, cancellation);
             List<VoicePackageClip> ordered = request.KeptClips.OrderBy(clip => clip.Index).ToList();
             var clipFiles = new List<string>(ordered.Count);
-            var metadataClips = new List<VoicePackageClipMetadata>(ordered.Count);
             foreach (VoicePackageClip clip in ordered)
             {
                 string fileName = $"clip-{clip.Index:D6}.wav";
@@ -80,23 +83,18 @@ internal sealed class BundledVoicePackageWriter(
                 {
                     TryDelete(assembled);
                 }
-                double duration = NormalizeClipEdges(destination, clip.Duration);
+                NormalizeClipEdges(destination, clip.Duration);
                 File.WriteAllText(Path.Combine(packageDirectory, $"clip-{clip.Index:D6}.txt"), clip.Transcript);
                 clipFiles.Add(destination);
-                metadataClips.Add(new VoicePackageClipMetadata(
-                    clip.Index, clip.Start, duration, clip.Transcript, clip.IsGolden, fileName));
             }
             PruneStaleClips(packageDirectory, ordered);
             var metadata = new VoicePackageMetadata(
-                SchemaVersion: 1,
-                Id: slug,
+                SchemaVersion: 2,
                 Provider: request.Provider,
                 Name: request.Name,
                 Gender: request.Gender,
                 Accent: request.Accent,
-                Note: request.Note ?? "",
-                BuiltIn: false,
-                Clips: metadataClips);
+                Note: request.Note ?? "");
             byte[] payload = ConversionJson.SerializeToUtf8(metadata);
             string metadataPath = Path.Combine(packageDirectory, "voice.json");
             string staging = metadataPath + ".tmp";

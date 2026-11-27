@@ -1,110 +1,126 @@
-using System.Text.Json;
+using System.Text;
+using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Voice;
 using Xunit;
 
 namespace StoneText.App.Tests.Voice;
 
-/// <summary>
-/// The shared voice-package clips reader at its own seam: hand-written voice.json roots,
-/// valid arrays with lenient numerics, malformed entries as null.
-/// </summary>
+/// <summary>The shared filesystem voice folder reader through real folders.</summary>
 public sealed class VoicePackageClipsTests
 {
     [Fact]
-    public void Valid_clips_parse_with_lenient_defaults_for_missing_numerics()
+    public void Worked_folder_reads_two_rows_with_header_durations_and_one_missing_transcript()
     {
-        JsonElement root = Root("""
+        string area = WorkPaths.NewCaseDirectory("voice-clips-worked");
+        string folder = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "voice.json"), """
             {
               "schema_version": 1,
-              "clips": [
-                {"index": 0, "start": 0.0, "duration": 6.0, "transcript": "hello world.", "golden": true, "file": "clip-000000.wav"},
-                {"transcript": "the second clip.", "file": "clip-000001.wav"}
-              ]
+              "id": "narrator-v2",
+              "provider": "edge",
+              "name": "Narrator",
+              "gender": "female",
+              "accent": "us",
+              "note": "A warm voice.",
+              "clips": [{"file": "clip-000000.wav", "transcript": "ignored"}]
             }
             """);
+        File.WriteAllBytes(Path.Combine(folder, "clip-000002.wav"), Pcm16Wav.Encode(new short[4800]));
+        File.WriteAllText(Path.Combine(folder, "clip-000002.txt"), "Hello.");
+        File.WriteAllBytes(Path.Combine(folder, "clip-000007.wav"), Pcm16Wav.Encode(new short[9600]));
 
-        List<VoicePackageClipMetadata>? clips = VoicePackageClips.ParseClips(root);
+        VoicePackageReadResult package = VoicePackageClips.Read(folder);
 
-        Assert.NotNull(clips);
-        Assert.Equal(2, clips.Count);
-        Assert.Equal(new VoicePackageClipMetadata(0, 0.0, 6.0, "hello world.", true, "clip-000000.wav"), clips[0]);
-        Assert.Equal(new VoicePackageClipMetadata(0, 0.0, 0.0, "the second clip.", false, "clip-000001.wav"), clips[1]);
+        Assert.NotNull(package.Metadata);
+        Assert.Equal(1, package.Metadata.SchemaVersion);
+        Assert.Equal(
+            ["clip-000002", "clip-000007"],
+            package.Clips.Select(clip => Path.GetFileNameWithoutExtension(clip.WavPath)));
+        Assert.Equal([0.2, 0.4], package.Clips.Select(clip => clip.DurationSeconds));
+        VoicePackageFolderClip first = package.Clips[0];
+        VoicePackageFolderClip second = package.Clips[1];
+        Assert.Equal("Hello.", first.Transcript);
+        Assert.Null(second.Transcript);
+        Assert.True(first.IsUsable);
+        Assert.False(second.IsUsable);
+        Assert.Null(first.ProblemReason);
+        Assert.Contains("clip-000007.wav", second.ProblemReason, StringComparison.Ordinal);
+        Assert.Contains("clip-000007.txt", second.ProblemReason, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Clip_missing_its_audio_file_is_malformed()
+    public void Natural_filename_order_places_clip_10_after_clip_2()
     {
-        JsonElement root = Root("""
+        string area = WorkPaths.NewCaseDirectory("voice-clips-natural");
+        string folder = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "voice.json"), """
             {
-              "schema_version": 1,
-              "clips": [
-                {"index": 0, "start": 0.0, "duration": 6.0, "transcript": "hello world.", "golden": true}
-              ]
+              "schema_version": 2,
+              "provider": "edge",
+              "name": "Narrator"
             }
             """);
+        File.WriteAllBytes(Path.Combine(folder, "clip-000010.wav"), Pcm16Wav.Encode(new short[2400]));
+        File.WriteAllText(Path.Combine(folder, "clip-000010.txt"), "Ten.");
+        File.WriteAllBytes(Path.Combine(folder, "clip-000002.wav"), Pcm16Wav.Encode(new short[2400]));
+        File.WriteAllText(Path.Combine(folder, "clip-000002.txt"), "Two.");
 
-        Assert.Null(VoicePackageClips.ParseClips(root));
+        VoicePackageReadResult package = VoicePackageClips.Read(folder);
+
+        Assert.Equal(
+            ["clip-000002.wav", "clip-000010.wav"],
+            package.Clips.Select(clip => Path.GetFileName(clip.WavPath)));
     }
 
     [Fact]
-    public void Clip_missing_its_transcript_is_malformed()
+    public void Transcript_only_entries_are_unusable_without_audio()
     {
-        JsonElement root = Root("""
+        string area = WorkPaths.NewCaseDirectory("voice-clips-orphan-text");
+        string folder = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "voice.json"), """
             {
-              "schema_version": 1,
-              "clips": [
-                {"index": 0, "start": 0.0, "duration": 6.0, "golden": true, "file": "clip-000000.wav"}
-              ]
+              "schema_version": 2,
+              "provider": "edge",
+              "name": "Narrator"
             }
             """);
+        File.WriteAllText(Path.Combine(folder, "clip-000002.txt"), "Hello.");
 
-        Assert.Null(VoicePackageClips.ParseClips(root));
+        VoicePackageReadResult package = VoicePackageClips.Read(folder);
+
+        VoicePackageFolderClip clip = Assert.Single(package.Clips);
+        Assert.Null(clip.WavPath);
+        Assert.Equal("Hello.", clip.Transcript);
+        Assert.False(clip.IsUsable);
+        Assert.Contains("clip-000002.wav", clip.ProblemReason, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Clip_entry_that_is_not_an_object_is_malformed()
+    public void Unreadable_wav_entries_are_unusable_but_do_not_hide_metadata()
     {
-        JsonElement root = Root("""
+        string area = WorkPaths.NewCaseDirectory("voice-clips-bad-audio");
+        string folder = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "voice.json"), """
             {
-              "schema_version": 1,
-              "clips": [42]
+              "schema_version": 2,
+              "provider": "edge",
+              "name": "Narrator"
             }
             """);
+        File.WriteAllBytes(Path.Combine(folder, "clip-000002.wav"), [1, 2, 3]);
+        File.WriteAllText(Path.Combine(folder, "clip-000002.txt"), "Hello.");
 
-        Assert.Null(VoicePackageClips.ParseClips(root));
-    }
+        VoicePackageReadResult package = VoicePackageClips.Read(folder);
 
-    [Fact]
-    public void Missing_clips_array_is_malformed()
-    {
-        JsonElement root = Root("""
-            {
-              "schema_version": 1
-            }
-            """);
-
-        Assert.Null(VoicePackageClips.ParseClips(root));
-    }
-
-    [Fact]
-    public void Empty_clips_array_parses_empty()
-    {
-        JsonElement root = Root("""
-            {
-              "schema_version": 1,
-              "clips": []
-            }
-            """);
-
-        List<VoicePackageClipMetadata>? clips = VoicePackageClips.ParseClips(root);
-
-        Assert.NotNull(clips);
-        Assert.Empty(clips);
-    }
-
-    private static JsonElement Root(string json)
-    {
-        using JsonDocument document = JsonDocument.Parse(json);
-        return document.RootElement.Clone();
+        Assert.NotNull(package.Metadata);
+        VoicePackageFolderClip clip = Assert.Single(package.Clips);
+        Assert.Equal("Hello.", clip.Transcript);
+        Assert.Null(clip.DurationSeconds);
+        Assert.False(clip.IsUsable);
+        Assert.Contains("clip-000002.wav", clip.ProblemReason, StringComparison.Ordinal);
     }
 }

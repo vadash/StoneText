@@ -33,6 +33,8 @@ public sealed class CustomVoiceCatalogTests
             }
             """;
         WritePackage(area, "my-voice", json);
+        File.WriteAllBytes(Path.Combine(area, "my-voice", "clip-000000.wav"), Pcm16Wav.Encode(new short[2400]));
+        File.WriteAllText(Path.Combine(area, "my-voice", "clip-000000.txt"), "My voice.");
 
         CustomVoiceAreaResult result = CustomVoiceCatalog.Read(area, ProviderId);
 
@@ -48,6 +50,58 @@ public sealed class CustomVoiceCatalogTests
         string expected = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
         Assert.Equal(expected, record.SourceRevision);
         Assert.Equal(expected, result.Revision);
+    }
+
+    [Fact]
+    public void Schema_1_folder_uses_its_folder_name_and_ignores_legacy_id_and_clips()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-legacy-identity");
+        WritePackage(area, "narrator", """
+            {
+              "schema_version": 1,
+              "id": "narrator-v2",
+              "provider": "edge",
+              "name": "Narrator",
+              "gender": "female",
+              "accent": "us",
+              "note": "A warm voice.",
+              "clips": [{"file": "missing.wav", "transcript": "ignored"}]
+            }
+            """);
+        File.WriteAllBytes(Path.Combine(area, "narrator", "clip-000002.wav"), [1, 2, 3]);
+        File.WriteAllText(Path.Combine(area, "narrator", "clip-000002.txt"), "Hello.");
+
+        VoiceCatalogRecord record = Assert.Single(CustomVoiceCatalog.Read(area, ProviderId).Records);
+
+        Assert.Equal(new VoiceReference(ProviderId, "narrator"), record.Reference);
+        Assert.Equal("Narrator", record.DisplayName);
+        Assert.False(record.Available);
+        Assert.Contains("clip-000002.wav", record.ProblemReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Schema_2_folder_reports_missing_transcripts_without_hiding_usable_clips()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-schema-two");
+        WritePackage(area, "narrator", """
+            {
+              "schema_version": 2,
+              "provider": "edge",
+              "name": "Narrator",
+              "gender": "female",
+              "accent": "us",
+              "note": "A warm voice."
+            }
+            """);
+        File.WriteAllBytes(Path.Combine(area, "narrator", "clip-000002.wav"), Pcm16Wav.Encode(new short[240]));
+        File.WriteAllText(Path.Combine(area, "narrator", "clip-000002.txt"), "Hello.");
+        File.WriteAllBytes(Path.Combine(area, "narrator", "clip-000007.wav"), Pcm16Wav.Encode(new short[480]));
+
+        VoiceCatalogRecord record = Assert.Single(CustomVoiceCatalog.Read(area, ProviderId).Records);
+
+        Assert.Equal(new VoiceReference(ProviderId, "narrator"), record.Reference);
+        Assert.True(record.Available);
+        Assert.Contains("clip-000007.txt", record.ProblemReason, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -77,6 +131,8 @@ public sealed class CustomVoiceCatalogTests
     {
         string area = WorkPaths.NewCaseDirectory("custom-voice-malformed");
         WritePackage(area, "good-voice", ValidJson("good-voice", "Good Voice"));
+        File.WriteAllBytes(Path.Combine(area, "good-voice", "clip-000000.wav"), Pcm16Wav.Encode(new short[2400]));
+        File.WriteAllText(Path.Combine(area, "good-voice", "clip-000000.txt"), "Good voice.");
         Directory.CreateDirectory(Path.Combine(area, "broken-voice"));
         File.WriteAllText(Path.Combine(area, "broken-voice", "voice.json"), "{ not json");
 
@@ -147,6 +203,8 @@ public sealed class CustomVoiceCatalogTests
     {
         string area = WorkPaths.NewCaseDirectory("custom-voice-unknown-enums");
         WritePackage(area, "strange-voice", ValidJson("strange-voice", "Strange Voice", gender: "nonbinary", accent: "en-au", note: ""));
+        File.WriteAllBytes(Path.Combine(area, "strange-voice", "clip-000000.wav"), Pcm16Wav.Encode(new short[2400]));
+        File.WriteAllText(Path.Combine(area, "strange-voice", "clip-000000.txt"), "Strange voice.");
 
         CustomVoiceAreaResult result = CustomVoiceCatalog.Read(area, ProviderId);
 
@@ -180,10 +238,12 @@ public sealed class CustomVoiceCatalogTests
     }
 
     [Fact]
-    public void Package_with_malformed_clips_reports_its_name_while_a_valid_sibling_still_converts()
+    public void Package_with_transcript_only_clips_reports_its_name_while_a_valid_sibling_still_converts()
     {
         string area = WorkPaths.NewCaseDirectory("custom-voice-bad-clips");
         WritePackage(area, "good-voice", ValidJson("good-voice", "Good Voice"));
+        File.WriteAllBytes(Path.Combine(area, "good-voice", "clip-000000.wav"), Pcm16Wav.Encode(new short[2400]));
+        File.WriteAllText(Path.Combine(area, "good-voice", "clip-000000.txt"), "Good voice.");
         WritePackage(area, "bad-clips-voice", """
             {
               "schema_version": 1,
@@ -192,13 +252,10 @@ public sealed class CustomVoiceCatalogTests
               "name": "Bad Clips Voice",
               "gender": "female",
               "accent": "us",
-              "note": "A note.",
-              "built_in": false,
-              "clips": [
-                {"index": 0, "start": 0.0, "duration": 6.0, "golden": true, "file": "clip-000000.wav"}
-              ]
+              "note": "A note."
             }
             """);
+        File.WriteAllText(Path.Combine(area, "bad-clips-voice", "clip-000000.txt"), "Bad clips voice.");
 
         CustomVoiceAreaResult result = CustomVoiceCatalog.Read(area, ProviderId);
 
@@ -206,6 +263,7 @@ public sealed class CustomVoiceCatalogTests
         VoiceCatalogRecord bad = Assert.Single(result.Records, record => record.Reference.VoiceId == "bad-clips-voice");
         Assert.False(bad.Available);
         Assert.Contains("bad-clips-voice", bad.ProblemReason, StringComparison.Ordinal);
+        Assert.Contains("clip-000000.txt", bad.ProblemReason, StringComparison.Ordinal);
         VoiceCatalogRecord good = Assert.Single(result.Records, record => record.Reference.VoiceId == "good-voice");
         Assert.True(good.Available);
         Assert.Null(good.ProblemReason);

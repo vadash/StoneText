@@ -40,26 +40,33 @@ internal sealed record VoicePackageSaveResult(
 internal sealed class VoicePackageSaveException(string message, Exception? innerException = null)
     : Exception(message, innerException);
 
-/// <summary>One pool clip as voice.json records it: review order, source window, verbatim transcript, golden flag, and file.</summary>
-internal sealed record VoicePackageClipMetadata(
-    int Index,
-    double Start,
-    double Duration,
-    string Transcript,
-    bool Golden,
-    string File);
+/// <summary>One filesystem clip and its same-stem transcript sidecar.</summary>
+internal sealed record VoicePackageFolderClip(
+    string? WavPath,
+    string TranscriptPath,
+    string? Transcript,
+    double? DurationSeconds,
+    string? ProblemReason)
+{
+    public bool IsUsable =>
+        WavPath is not null
+        && !string.IsNullOrWhiteSpace(Transcript)
+        && DurationSeconds > 0
+        && ProblemReason is null;
+}
 
-/// <summary>
-/// One voice package's descriptive metadata: frozen folder identity, provider, display fields,
-/// and the kept clips. BuiltIn stays false because packages live under the data root.
-/// </summary>
+/// <summary>One folder read, including damage that later editing can repair or remove.</summary>
+internal sealed record VoicePackageReadResult(
+    VoicePackageMetadata? Metadata,
+    byte[]? MetadataBytes,
+    IReadOnlyList<VoicePackageFolderClip> Clips,
+    string? MetadataProblem);
+
+/// <summary>Schema 2 descriptive metadata. The folder name supplies voice identity.</summary>
 internal sealed record VoicePackageMetadata(
     int SchemaVersion,
-    string Id,
     string Provider,
     string Name,
     VoiceGender Gender,
     VoiceAccent Accent,
-    string Note,
-    bool BuiltIn,
-    IReadOnlyList<VoicePackageClipMetadata> Clips);
+    string Note);

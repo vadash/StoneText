@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Text;
-using System.Text.Json;
 using StoneText.App.Audio;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
@@ -45,7 +44,7 @@ public sealed class VoicePackageEdgeSaveTests
         Assert.All(samples[..Edge], sample => Assert.Equal((short)0, sample));
         Assert.True(Math.Abs(samples[Edge]) > ClipEdgeSilence.Threshold);
         Assert.All(samples[^Edge..], sample => Assert.Equal((short)0, sample));
-        Assert.Equal(1.6, MetadataDuration(result.MetadataPath), 3);
+        Assert.Equal(1.6, ClipDuration(result.PackageDirectory), 3);
     }
 
     [Fact]
@@ -60,7 +59,7 @@ public sealed class VoicePackageEdgeSaveTests
 
         Assert.True(File.Exists(result.MetadataPath));
         Assert.Equal(encoded, File.ReadAllBytes(result.ClipFiles.Single()));
-        Assert.Equal(1.0, MetadataDuration(result.MetadataPath), 3);
+        Assert.Equal(1.0, ClipDuration(result.PackageDirectory), 3);
     }
 
     private static (FfmpegTools Tools, ScriptedRunner Runner) Fixture(string area, byte[] encoded)
@@ -96,11 +95,11 @@ public sealed class VoicePackageEdgeSaveTests
         return samples;
     }
 
-    private static double MetadataDuration(string path)
+    private static double ClipDuration(string packageDirectory)
     {
-        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(path));
-        return document.RootElement.GetProperty("clips").EnumerateArray()
-            .Single().GetProperty("duration").GetDouble();
+        double? duration = VoicePackageClips.Read(packageDirectory).Clips.Single().DurationSeconds;
+        Assert.True(duration.HasValue, "The saved WAV header must carry a duration.");
+        return duration.GetValueOrDefault();
     }
 
     private sealed class ScriptedRunner(byte[] encoded)

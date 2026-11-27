@@ -1,69 +1,262 @@
 using System.Text.Json;
+using StoneText.App.Speech;
 
 namespace StoneText.App.Voice;
 
-/// <summary>
-/// The one place that reads a voice package's clips array: the pool, the catalog, and the
-/// file exchange all take their clip entries from here, so a package reads the same in every
-/// seam. file and transcript stay required and non-empty while index, start, duration, and
-/// golden stay lenient, exactly as the pool always read them. Each caller keeps its own
-/// failure outcome: the pool draws nothing, the catalog reports the package by name, and the
-/// exchange refuses the file with its line.
-/// </summary>
+/// <summary>Reads metadata and immediate WAV/transcript pairs from one custom voice folder.</summary>
 internal static class VoicePackageClips
 {
-    /// <summary>
-    /// Reads the clips array off a parsed voice.json root, or null when the array is missing
-    /// or any entry lacks its audio file or transcript.
-    /// </summary>
-    internal static List<VoicePackageClipMetadata>? ParseClips(JsonElement root)
+
+    public static VoicePackageReadResult Read(string packageDirectory)
     {
-        if (root.ValueKind != JsonValueKind.Object
-            || !root.TryGetProperty("clips", out JsonElement list)
-            || list.ValueKind != JsonValueKind.Array)
-            return null;
-        var clips = new List<VoicePackageClipMetadata>();
-        foreach (JsonElement element in list.EnumerateArray())
+        string folder = Path.GetFullPath(packageDirectory);
+        var clips = new List<VoicePackageFolderClip>();
+        string? metadataProblem = null;
+        VoicePackageMetadata? metadata = null;
+        byte[]? metadataBytes = null;
+        try
         {
-            if (element.ValueKind != JsonValueKind.Object)
-                return null;
-            if (!TryString(element, "file", out string file)
-                || !TryString(element, "transcript", out string transcript))
-                return null;
-            clips.Add(new VoicePackageClipMetadata(
-                TryInt(element, "index"),
-                TryDouble(element, "start"),
-                TryDouble(element, "duration"),
-                transcript,
-                TryBool(element, "golden"),
-                file));
+            metadataBytes = File.ReadAllBytes(Path.Combine(folder, "voice.json"));
+            metadata = ParseMetadata(metadataBytes);
         }
-        return clips;
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            metadataProblem = $"The voice folder has no readable voice.json: {failure.Message}";
+        }
+        catch (JsonException failure)
+        {
+            metadataProblem = $"The voice folder has malformed voice.json: {failure.Message}";
+        }
+
+        try
+        {
+            var audioPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var transcriptPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in Directory.EnumerateFiles(folder))
+            {
+                string extension = Path.GetExtension(path);
+                string stem = Path.GetFileNameWithoutExtension(path);
+                if (extension.Equals(".wav", StringComparison.OrdinalIgnoreCase))
+                    audioPaths[stem] = path;
+                else if (extension.Equals(".txt", StringComparison.OrdinalIgnoreCase))
+                    transcriptPaths[stem] = path;
+            }
+            foreach (string stem in audioPaths.Keys.Concat(transcriptPaths.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(value => value, NaturalFileNameComparer.Instance))
+                clips.Add(ReadClip(folder, stem, audioPaths.GetValueOrDefault(stem), transcriptPaths.GetValueOrDefault(stem)));
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            metadataProblem = string.Join(" ", new[] { metadataProblem, $"The voice folder could not be read: {failure.Message}" }
+                .Where(reason => !string.IsNullOrWhiteSpace(reason)));
+        }
+        return new VoicePackageReadResult(metadata, metadataBytes, clips, metadataProblem);
     }
 
-    private static bool TryString(JsonElement element, string property, out string value)
+    private static VoicePackageFolderClip ReadClip(string folder, string stem, string? audioCandidate, string? transcriptCandidate)
     {
-        value = "";
-        if (!element.TryGetProperty(property, out JsonElement found)
-            || found.ValueKind != JsonValueKind.String
-            || string.IsNullOrWhiteSpace(found.GetString()))
-            return false;
-        value = found.GetString()!;
-        return true;
+        string wavPath = audioCandidate ?? Path.Combine(folder, stem + ".wav");
+        string transcriptPath = transcriptCandidate ?? Path.Combine(folder, stem + ".txt");
+        bool hasWav = File.Exists(wavPath);
+        bool hasTranscript = File.Exists(transcriptPath);
+        string? transcript = null;
+        string? wavProblem = null;
+        double? duration = null;
+        var problems = new List<string>();
+        if (!hasWav)
+            problems.Add($"{Path.GetFileName(transcriptPath)} is an orphaned transcript: {Path.GetFileName(wavPath)} is missing.");
+        else
+        {
+            duration = TryReadDuration(wavPath, out wavProblem);
+            if (duration is null)
+                problems.Add($"{Path.GetFileName(wavPath)} is unreadable: {wavProblem}");
+        }
+        if (!hasTranscript)
+            problems.Add($"{Path.GetFileName(transcriptPath)} is missing: {Path.GetFileName(wavPath)} cannot be used until it is repaired.");
+        else
+        {
+            try
+            {
+                transcript = File.ReadAllText(transcriptPath);
+                if (string.IsNullOrWhiteSpace(transcript))
+                    problems.Add($"{Path.GetFileName(transcriptPath)} has no transcript text.");
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                problems.Add($"{Path.GetFileName(transcriptPath)} is unreadable: {failure.Message}");
+            }
+        }
+        return new VoicePackageFolderClip(
+            hasWav ? wavPath : null,
+            transcriptPath,
+            transcript,
+            duration,
+            problems.Count == 0 ? null : string.Join(" ", problems));
     }
 
-    private static int TryInt(JsonElement element, string property) =>
-        element.TryGetProperty(property, out JsonElement found) && found.TryGetInt32(out int value)
-            ? value
-            : 0;
+    private static VoicePackageMetadata ParseMetadata(byte[] bytes)
+    {
+        using JsonDocument document = JsonDocument.Parse(bytes);
+        JsonElement root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new JsonException("The root is not an object.");
+        if (!root.TryGetProperty("schema_version", out JsonElement schema)
+            || !schema.TryGetInt32(out int version)
+            || version is not (1 or 2))
+            throw new JsonException("schema_version must be 1 or 2.");
+        string provider = RequiredString(root, "provider");
+        string name = RequiredString(root, "name");
+        return new VoicePackageMetadata(
+            version,
+            provider,
+            name,
+            MapGender(OptionalString(root, "gender")),
+            MapAccent(OptionalString(root, "accent")),
+            OptionalString(root, "note") ?? "");
+    }
 
-    private static double TryDouble(JsonElement element, string property) =>
-        element.TryGetProperty(property, out JsonElement found) && found.TryGetDouble(out double value)
-            ? value
-            : 0;
+    private static string RequiredString(JsonElement root, string property)
+    {
+        string? value = OptionalString(root, property);
+        if (string.IsNullOrWhiteSpace(value))
+            throw new JsonException($"{property} is missing.");
+        return value;
+    }
 
-    private static bool TryBool(JsonElement element, string property) =>
-        element.TryGetProperty(property, out JsonElement found)
-            && found.ValueKind is JsonValueKind.True or JsonValueKind.False
-            && found.GetBoolean();
+    private static string? OptionalString(JsonElement root, string property) =>
+        root.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static VoiceGender MapGender(string? gender) => gender?.ToLowerInvariant() switch
+    {
+        "male" => VoiceGender.Male,
+        "female" => VoiceGender.Female,
+        _ => VoiceGender.Unknown,
+    };
+
+    private static VoiceAccent MapAccent(string? accent) => accent?.ToLowerInvariant() switch
+    {
+        "us" => VoiceAccent.Us,
+        "uk" => VoiceAccent.Uk,
+        _ => VoiceAccent.Unknown,
+    };
+
+    private static double? TryReadDuration(string path, out string? reason)
+    {
+        reason = null;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var reader = new BinaryReader(stream);
+            if (stream.Length < 12 || !ReadChunkId(reader).Equals("RIFF", StringComparison.Ordinal))
+            {
+                reason = "it is not a RIFF/WAVE file";
+                return null;
+            }
+            long riffEnd = reader.ReadUInt32() + 8L;
+            if (!ReadChunkId(reader).Equals("WAVE", StringComparison.Ordinal) || riffEnd > stream.Length || riffEnd < 12)
+            {
+                reason = "its RIFF/WAVE header is invalid";
+                return null;
+            }
+            int channels = 0;
+            int sampleRate = 0;
+            int bits = 0;
+            int blockAlign = 0;
+            long byteRate = 0;
+            bool hasFormat = false;
+            while (stream.Position + 8 <= riffEnd)
+            {
+                string chunk = ReadChunkId(reader);
+                uint size = reader.ReadUInt32();
+                long payload = stream.Position;
+                if (payload + size > riffEnd)
+                {
+                    reason = $"its {chunk} chunk runs past the RIFF end";
+                    return null;
+                }
+                if (chunk == "fmt ")
+                {
+                    if (size < 16)
+                    {
+                        reason = "its format chunk is too short";
+                        return null;
+                    }
+                    if (reader.ReadUInt16() != 1)
+                    {
+                        reason = "it is not PCM WAV audio";
+                        return null;
+                    }
+                    channels = reader.ReadUInt16();
+                    sampleRate = (int)reader.ReadUInt32();
+                    byteRate = reader.ReadUInt32();
+                    blockAlign = reader.ReadUInt16();
+                    bits = reader.ReadUInt16();
+                    hasFormat = true;
+                }
+                else if (chunk == "data" && hasFormat)
+                {
+                    int bytesPerSample = bits / 8;
+                    if (channels <= 0 || sampleRate <= 0 || bits <= 0 || bits % 8 != 0 || blockAlign <= 0
+                        || blockAlign != channels * bytesPerSample || byteRate != (long)sampleRate * blockAlign
+                        || size == 0 || size % (uint)blockAlign != 0)
+                    {
+                        reason = "its PCM fields disagree";
+                        return null;
+                    }
+                    return size / (double)byteRate;
+                }
+                stream.Position = payload + size + (size & 1);
+            }
+            reason = "it holds no usable format and data pair";
+            return null;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            reason = failure.Message;
+            return null;
+        }
+        catch (EndOfStreamException)
+        {
+            reason = "its header is truncated";
+            return null;
+        }
+    }
+
+    private static string ReadChunkId(BinaryReader reader) => new(reader.ReadChars(4));
+
+    private sealed class NaturalFileNameComparer : IComparer<string>
+    {
+        public static readonly NaturalFileNameComparer Instance = new();
+
+        public int Compare(string? left, string? right)
+        {
+            if (left is null || right is null)
+                return StringComparer.Ordinal.Compare(left, right);
+            int x = 0;
+            int y = 0;
+            while (x < left.Length && y < right.Length)
+            {
+                if (char.IsAsciiDigit(left[x]) && char.IsAsciiDigit(right[y]))
+                {
+                    int xStart = x;
+                    int yStart = y;
+                    while (x < left.Length && char.IsAsciiDigit(left[x])) x++;
+                    while (y < right.Length && char.IsAsciiDigit(right[y])) y++;
+                    string xDigits = left[xStart..x].TrimStart('0');
+                    string yDigits = right[yStart..y].TrimStart('0');
+                    int numeric = xDigits.Length.CompareTo(yDigits.Length);
+                    if (numeric != 0) return numeric;
+                    numeric = StringComparer.Ordinal.Compare(xDigits, yDigits);
+                    if (numeric != 0) return numeric;
+                    continue;
+                }
+                int character = char.ToUpperInvariant(left[x++]).CompareTo(char.ToUpperInvariant(right[y++]));
+                if (character != 0) return character;
+            }
+            int length = (left.Length - x).CompareTo(right.Length - y);
+            return length != 0 ? length : StringComparer.OrdinalIgnoreCase.Compare(left, right);
+        }
+    }
 }

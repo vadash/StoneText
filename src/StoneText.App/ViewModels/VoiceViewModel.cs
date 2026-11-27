@@ -61,7 +61,6 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     private string? _voiceSourcePath;
     private string _voiceFailureText = "";
     private string _voiceStageText = "";
-    private string _lastSavedName = "";
     private bool _isTranscribing;
     private bool _isSaving;
     private int _generation;
@@ -220,8 +219,6 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     /// <summary>Whether the hidden-speaker note shows.</summary>
     public bool HasHiddenSpeakers => _review.HiddenSpeakers > 0;
 
-    /// <summary>The last saved package's display name, or empty before the first save.</summary>
-    public string SavedVoiceName => _lastSavedName;
 
     /// <summary>The in-flight voice save, for tests to await; completed when idle.</summary>
     internal Task VoiceSave => _voiceSave;
@@ -402,9 +399,6 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
                 result.PackageDirectory,
                 kept.Count,
                 saveStarted.Elapsed.TotalSeconds);
-            _lastSavedName = arguments.Name;
-            Raise(nameof(SavedVoiceName));
-            VoiceFailureText = "";
             VoiceStageText = $"Saved {arguments.Name}: {kept.Count} clips.";
             SaveCompleted?.Invoke(result, arguments.Note);
         }

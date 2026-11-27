@@ -1,4 +1,3 @@
-using System.Text.Json;
 using StoneText.App.Audio;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
@@ -52,17 +51,15 @@ public sealed class VoicePackageWriterRealAudioTests
         {
             Assert.True(new FileInfo(clip).Length > 44, $"{clip} carries no PCM payload");
         }
-        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllBytes(result.MetadataPath));
-        foreach (JsonElement entry in metadata.RootElement.GetProperty("clips").EnumerateArray())
+        foreach (VoicePackageFolderClip entry in VoicePackageClips.Read(result.PackageDirectory).Clips)
         {
-            string path = Path.Combine(result.PackageDirectory, entry.GetProperty("file").GetString()!);
-            (int sampleRate, short[] samples) = Pcm16Wav.Decode(File.ReadAllBytes(path));
+            (int sampleRate, short[] samples) = Pcm16Wav.Decode(File.ReadAllBytes(entry.WavPath!));
             Assert.Equal(24000, sampleRate);
             Assert.All(samples[..7200], sample => Assert.True(Math.Abs((int)sample) <= ClipEdgeSilence.Threshold));
             Assert.All(samples[^7200..], sample => Assert.True(Math.Abs((int)sample) <= ClipEdgeSilence.Threshold));
-            double duration = entry.GetProperty("duration").GetDouble();
-            Assert.InRange(duration, 5.85, 5.95);
-            Assert.Equal(Math.Round(samples.Length / 24000.0, 3), duration, 3);
+            Assert.True(entry.DurationSeconds.HasValue, "The saved WAV header must carry a duration.");
+            Assert.InRange(entry.DurationSeconds.GetValueOrDefault(), 5.85, 5.95);
+            Assert.Equal(Math.Round(samples.Length / 24000.0, 3), entry.DurationSeconds.GetValueOrDefault(), 3);
         }
     }
 
@@ -100,13 +97,12 @@ public sealed class VoicePackageWriterRealAudioTests
         VoicePackageSaveResult result = new BundledVoicePackageWriter(FfmpegFixture.Tools)
             .Save(request, CancellationToken.None);
 
-        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllBytes(result.MetadataPath));
-        double duration = metadata.RootElement.GetProperty("clips").EnumerateArray()
-            .Single().GetProperty("duration").GetDouble();
+        double? duration = VoicePackageClips.Read(result.PackageDirectory).Clips.Single().DurationSeconds;
+        Assert.True(duration.HasValue, "The saved WAV header must carry a duration.");
         // 2.9 s of speech with its interior pause, one 300 ms join, and the two 300 ms edges.
         // Each piece span carries 200 ms of quiet at the join; trimming it before the insert keeps
         // the seam at 300 ms instead of stacking the join on top of it.
-        Assert.InRange(duration, 4.9, 5.1);
+        Assert.InRange(duration.GetValueOrDefault(), 4.9, 5.1);
     }
 
     private static IEnumerable<short> Tone(int rate, double seconds)

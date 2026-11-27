@@ -10,12 +10,10 @@ namespace StoneText.App.Voice;
 
 /// <summary>
 /// The voice lifecycle: the one place that computes the custom voice area root, merges a drop
-/// into the one review source, runs the production transcription and save, moves voice files
-/// through the exchange, and tracks the most recently saved package with its configuration note
-/// seed. The Voice screen keeps its bindable state and row commands while the shell keeps its
-/// drop gate, pickers, and commands; both delegate the lifecycle steps here. Clip entries are
-/// never parsed here: the exchange and the catalog read them through VoicePackageClips, so a
-/// package reads the same in every seam.
+/// into the one review source, runs the production transcription and save, and seeds the saved
+/// package's configuration note. The Voice screen keeps its bindable state and row commands while
+/// the shell keeps its drop gate, pickers, and commands; both delegate the lifecycle steps here.
+/// Package folders are read through VoicePackageClips, so a package reads the same in every seam.
 /// </summary>
 internal sealed class VoiceLifecycle
 {
@@ -24,7 +22,6 @@ internal sealed class VoiceLifecycle
     private readonly string _dataRoot;
     private readonly ConfigDocument _document;
     private readonly Action<string> _noteFailure;
-    private string? _lastSavedVoicePackage;
 
     /// <summary>
     /// Tracks the lifecycle under one DATA root: <paramref name="document"/> receives the note
@@ -41,19 +38,13 @@ internal sealed class VoiceLifecycle
         _noteFailure = noteFailure;
     }
 
-    /// <summary>The OmniVoice custom voice area the save writes and the import restores under.</summary>
+    /// <summary>The OmniVoice custom voice area the save writes and shares read from disk.</summary>
     public string AreaRoot => AreaRootFor(_dataRoot);
 
     /// <summary>Computes the OmniVoice custom voice area under one DATA root.</summary>
     public static string AreaRootFor(string dataRoot) =>
         Path.Combine(Path.GetFullPath(dataRoot), "voices", OmniVoice.OmniVoiceProvider.ProviderId);
 
-    /// <summary>
-    /// The most recently saved voice package folder in this session, or null before the first
-    /// save lands. Export moves this package rather than the name box slug, so the file always
-    /// matches a package the save wrote.
-    /// </summary>
-    public string? LastSavedVoicePackage => _lastSavedVoicePackage;
 
     /// <summary>
     /// The production transcription delegate for one launch, for the Voice screen to transcribe
@@ -122,30 +113,9 @@ internal sealed class VoiceLifecycle
             areaRoot);
     }
 
-    /// <summary>
-    /// Exports one saved package as one .stonevoice file. Every failure names the picked path
-    /// first, so the Voice line shows it.
-    /// </summary>
-    public static void ExportPackage(string packageDirectory, string exportPath) =>
-        VoiceFileExchange.Export(packageDirectory, exportPath);
 
     /// <summary>
-    /// Restores one voice file under the area root by its metadata id; the returned path is the
-    /// restored package folder. A malformed file restores nothing.
-    /// </summary>
-    public string ImportPackage(string importPath) =>
-        VoiceFileExchange.Import(importPath, AreaRoot);
-
-    /// <summary>
-    /// Reads the restored package's catalog record for its stage line and note seed, or null
-    /// when the area holds no package under that id.
-    /// </summary>
-    public VoiceCatalogRecord? FindImportedRecord(string voiceId) =>
-        CustomVoiceCatalog.Read(AreaRoot, OmniVoice.OmniVoiceProvider.ProviderId).Records.FirstOrDefault(
-            candidate => candidate.Reference.VoiceId == voiceId);
-
-    /// <summary>
-    /// Records the packaged note in the configuration under the saved package slug, so the
+    /// Records the packaged note in the configuration under the saved package folder, so the
     /// picker row the merged catalog offers shows the note. A cleared note removes it, which
     /// matches the picker's note semantics of showing none.
     /// </summary>
@@ -154,9 +124,6 @@ internal sealed class VoiceLifecycle
         string slug = Path.GetFileName(result.PackageDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         if (slug.Length == 0)
             return;
-        // Export moves the most recent package, so every save refreshes it here on the
-        // composition-root context, the same place the note seed runs.
-        _lastSavedVoicePackage = result.PackageDirectory;
         try
         {
             _document.SetNote(new VoiceReference(OmniVoice.OmniVoiceProvider.ProviderId, slug), note);

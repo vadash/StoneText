@@ -90,8 +90,6 @@ public partial class MainWindow : Window
         _model.PickEpubPath = PickEpubPath;
         _model.PickCarryOverPath = PickCarryOverPath;
         _model.PickVoiceAudioPath = PickVoiceAudioPath;
-        _model.PickVoiceExportPath = PickVoiceExportPath;
-        _model.PickVoiceImportPath = PickVoiceImportPath;
         _model.Settings.PickConfigImportPath = PickConfigImportPath;
         _model.Settings.PickConfigExportPath = PickConfigExportPath;
         FfmpegTools ffmpeg = folder.ResolveFfmpeg();
@@ -765,40 +763,6 @@ public partial class MainWindow : Window
         {
             Title = "Choose chapter audio",
             Filter = VoiceViewModel.AudioFileFilter,
-            InitialDirectory = Environment.CurrentDirectory,
-        };
-        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
-    }
-
-    /// <summary>
-    /// Picks voice packages to import. Multiple selection is enabled, and the picker opens in the
-    /// local-voices folder when it exists, because that is where exported packages land; otherwise
-    /// it starts in the directory the app was launched from, like the other pickers.
-    /// </summary>
-    private string[]? PickVoiceImportPath()
-    {
-        string localVoices = Path.Combine(Environment.CurrentDirectory, "local-voices");
-        var dialog = new OpenFileDialog
-        {
-            Title = "Import voice",
-            Filter = StoneText.App.Voice.VoiceFileExchange.FileFilter,
-            Multiselect = true,
-            InitialDirectory = Directory.Exists(localVoices) ? localVoices : Environment.CurrentDirectory,
-        };
-        return dialog.ShowDialog(this) == true ? dialog.FileNames : null;
-    }
-
-    private string? PickVoiceExportPath()
-    {
-        // The default name follows the most recently saved voice, falling back to the
-        // extension-bearing placeholder when nothing has saved yet.
-        string name = _model.Voice.SavedVoiceName.Trim();
-        var dialog = new SaveFileDialog
-        {
-            Title = "Export voice",
-            FileName = name.Length > 0 ? name + StoneText.App.Voice.VoiceFileExchange.FileExtension : "voice" + StoneText.App.Voice.VoiceFileExchange.FileExtension,
-            DefaultExt = StoneText.App.Voice.VoiceFileExchange.FileExtension,
-            Filter = StoneText.App.Voice.VoiceFileExchange.FileFilter,
             InitialDirectory = Environment.CurrentDirectory,
         };
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;

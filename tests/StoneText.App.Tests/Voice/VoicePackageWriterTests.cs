@@ -84,45 +84,18 @@ public sealed class VoicePackageWriterTests
             Assert.Equal(clip.Transcript, File.ReadAllText(sidecar));
         }
         using JsonDocument metadata = JsonDocument.Parse(File.ReadAllBytes(result.MetadataPath));
-        JsonElement root = metadata.RootElement;
-        Assert.Equal("test-voice", root.GetProperty("id").GetString());
-        Assert.Equal("edge", root.GetProperty("provider").GetString());
-        Assert.Equal("Test Voice", root.GetProperty("name").GetString());
-        Assert.Equal("A note on the voice.", root.GetProperty("note").GetString());
-        Assert.Equal("female", root.GetProperty("gender").GetString());
-        Assert.Equal("us", root.GetProperty("accent").GetString());
-        Assert.False(root.GetProperty("built_in").GetBoolean());
-        JsonElement[] clips = root.GetProperty("clips").EnumerateArray()
-            .OrderBy(entry => entry.GetProperty("index").GetInt32())
-            .ToArray();
-        Assert.Equal(request.KeptClips.Select(clip => clip.Index), clips.Select(entry => entry.GetProperty("index").GetInt32()));
-        Assert.Equal(request.KeptClips.Select(clip => clip.Start), clips.Select(entry => entry.GetProperty("start").GetDouble()));
-        Assert.Equal(request.KeptClips.Select(clip => clip.Duration), clips.Select(entry => entry.GetProperty("duration").GetDouble()));
-        Assert.Equal(request.KeptClips.Select(clip => clip.Transcript), clips.Select(entry => entry.GetProperty("transcript").GetString()));
-        Assert.Equal(request.KeptClips.Select(clip => clip.IsGolden), clips.Select(entry => entry.GetProperty("golden").GetBoolean()));
+        Assert.Equal(2, metadata.RootElement.GetProperty("schema_version").GetInt32());
+        Assert.Equal("edge", metadata.RootElement.GetProperty("provider").GetString());
+        Assert.Equal("Test Voice", metadata.RootElement.GetProperty("name").GetString());
+        Assert.Equal("female", metadata.RootElement.GetProperty("gender").GetString());
+        Assert.Equal("us", metadata.RootElement.GetProperty("accent").GetString());
+        Assert.Equal("A note on the voice.", metadata.RootElement.GetProperty("note").GetString());
         Assert.Equal(
-            request.KeptClips.Select(clip => $"clip-{clip.Index:D6}.wav"),
-            clips.Select(entry => entry.GetProperty("file").GetString()));
-        Assert.Single(clips, entry => entry.GetProperty("golden").GetBoolean());
+            ["accent", "gender", "name", "note", "provider", "schema_version"],
+            metadata.RootElement.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
         Assert.Empty(Directory.GetFiles(result.PackageDirectory, "assembly-*.wav"));
     }
 
-    [Fact]
-    public void A_clip_without_pieces_is_refused_before_any_child_runs()
-    {
-        string area = WorkPaths.NewCaseDirectory("voice-no-pieces");
-        Fixture fixture = Fixture.Create(area);
-        VoicePackageRequest request = fixture.Request("No Pieces", "") with
-        {
-            KeptClips = [new VoicePackageClip(0, 0, 6.0, "a lonely clip.", true)],
-        };
-
-        VoicePackageSaveException failure = Assert.Throws<VoicePackageSaveException>(() =>
-            new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run).Save(request, CancellationToken.None));
-
-        Assert.Contains("pieces", failure.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(fixture.Runner.Calls);
-    }
 
     [Fact]
     public void Save_uses_no_eq_denoise_reverb_or_wrapper_tool()
