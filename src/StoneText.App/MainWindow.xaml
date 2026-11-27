@@ -1310,7 +1310,8 @@
                                                 HorizontalContentAlignment="Left" Margin="0,0,0,8"
                                                 Command="{Binding DataContext.VoiceLibrary.SelectVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                 CommandParameter="{Binding VoiceId}"
-                                                AutomationProperties.AutomationId="VoiceLibraryRow">
+                                                AutomationProperties.AutomationId="VoiceLibraryRow"
+                                                AutomationProperties.Name="{Binding DisplayName}">
                                             <StackPanel>
                                                 <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
                                                            Foreground="{DynamicResource ThemeTextBrush}" />

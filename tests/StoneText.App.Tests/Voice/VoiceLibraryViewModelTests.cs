@@ -107,6 +107,23 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     [Fact]
+    public void SelectVoiceCommand_opens_detail_for_listed_voice()
+    {
+        string dataRoot = NewDataRoot();
+        var (lifecycle, library, _, _) = CreateLibrary(dataRoot);
+        WriteWorkedNarrator(lifecycle.AreaRoot);
+        library.RefreshList();
+
+        Assert.True(library.SelectVoiceCommand.CanExecute("narrator"));
+        library.SelectVoiceCommand.Execute("narrator");
+
+        SavedVoiceViewModel detail = Selected(library);
+        Assert.Equal("narrator", detail.VoiceId);
+        Assert.True(library.IsDetailVisible);
+        Assert.False(library.IsListVisible);
+    }
+
+    [Fact]
     public void Metadata_edits_are_staged_with_dirty_and_save()
     {
         string dataRoot = NewDataRoot();
