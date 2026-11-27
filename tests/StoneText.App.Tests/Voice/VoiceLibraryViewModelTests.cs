@@ -342,6 +342,77 @@ public sealed class VoiceLibraryViewModelTests
         Assert.All(selected.Clips, clip => Assert.False(clip.IsPlaying));
     }
 
+    [Fact]
+    public void Back_from_creation_stops_creation_playback_and_clears_its_highlight()
+    {
+        string dataRoot = NewDataRoot();
+        var (_, library, player, _) = CreateLibrary(dataRoot);
+        WriteWorkedNarrator(GetArea(library));
+        library.RefreshList();
+        library.RequestCreate();
+        Assert.True(library.IsCreationMode);
+
+        bool creationCleared = false;
+        library.StopCreationPreview = () => creationCleared = true;
+        int closes = player.CloseCount;
+
+        library.BackCommand.Execute(null);
+
+        Assert.False(library.IsCreationMode);
+        Assert.True(creationCleared);
+        Assert.True(player.CloseCount > closes);
+    }
+
+    [Fact]
+    public void Detail_title_binds_to_the_saved_voice_name()
+    {
+        string xaml = File.ReadAllText(Path.Combine(WorkPaths.RepoRoot, "src", "StoneText.App", "MainWindow.xaml"));
+
+        Assert.Contains("{Binding VoiceLibrary.SelectedVoice.Name}", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("VoiceLibrary.SelectedVoice.DisplayName", xaml, StringComparison.Ordinal);
+        Assert.NotNull(typeof(SavedVoiceViewModel).GetProperty("Name"));
+        Assert.Null(typeof(SavedVoiceViewModel).GetProperty("DisplayName"));
+    }
+
+    [Fact]
+    public void Save_reloads_the_detail_removed_clips_stay_gone_and_pending_still_runs()
+    {
+        string dataRoot = NewDataRoot();
+        var (lifecycle, library, _, _) = CreateLibrary(dataRoot);
+        WriteNarratorAndOther(library);
+        library.RefreshList();
+        library.SelectVoice("narrator");
+        SavedVoiceViewModel detail = Selected(library);
+
+        detail.Clips[1].RemoveCommand.Execute(null);
+        Assert.True(detail.Clips[1].IsRemoved);
+
+        library.SaveCommand.Execute(null);
+
+        SavedVoiceViewModel afterSave = Selected(library);
+        Assert.Same(detail, afterSave);
+        Assert.Equal(["clip-000002"], afterSave.Clips.Select(clip => clip.Stem));
+        Assert.False(afterSave.IsDirty);
+        Assert.False(File.Exists(Path.Combine(lifecycle.AreaRoot, "narrator", "clip-000007.wav")));
+        Assert.False(library.RemoveSavedClipCommand.CanExecute("clip-000007"));
+
+        var listed = Assert.Single(library.Voices, voice => voice.VoiceId == "narrator");
+        Assert.Equal(afterSave.TotalClips, listed.TotalClips);
+        Assert.Equal(afterSave.UsableClips, listed.UsableClips);
+        Assert.Contains(
+            $"Saved narrator: {afterSave.UsableClips} of {afterSave.TotalClips} clips usable.",
+            library.StatusText,
+            StringComparison.Ordinal);
+
+        afterSave.Name = "Renamed";
+        library.SelectVoice("other");
+        Assert.True(library.IsUnsavedPromptVisible);
+        library.UnsavedSaveCommand.Execute(null);
+        Assert.False(library.IsUnsavedPromptVisible);
+        Assert.Equal("other", Selected(library).VoiceId);
+        Assert.False(Selected(library).IsDirty);
+    }
+
     private static void WriteNarratorAndOther(VoiceLibraryViewModel library)
     {
         WriteWorkedNarrator(library.AreaRoot);

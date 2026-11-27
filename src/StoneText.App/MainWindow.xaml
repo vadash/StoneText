@@ -1389,7 +1389,7 @@
                         <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                       Margin="0,8,0,0">
                             <StackPanel>
-                                <TextBlock Text="{Binding VoiceLibrary.SelectedVoice.DisplayName}" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="{Binding VoiceLibrary.SelectedVoice.Name}" Style="{StaticResource SectionTitle}" />
                                 <TextBlock Text="{Binding VoiceLibrary.SelectedVoice.FolderPath}" Style="{StaticResource MetaText}"
                                            TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding VoiceLibrary.StatusText}" Style="{StaticResource BodyMuted}"

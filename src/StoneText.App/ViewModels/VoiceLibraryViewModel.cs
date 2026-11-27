@@ -277,6 +277,8 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
     {
         if (IsCreationMode)
         {
+            StopPlayback();
+            StopCreationPreview?.Invoke();
             IsCreationMode = false;
             RefreshList();
             return;
@@ -508,12 +510,11 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
     private async Task AfterSaveAsync(VoicePackageSaveResult result)
     {
         Debug.Assert(_selected is not null);
-        _selected.MarkClean();
-        RaiseDetailDirty();
         FailureText = "";
         IsConflictVisible = false;
         ConflictText = "";
         RefreshList();
+        ReloadSelected();
         try
         {
             await _refreshCatalogAsync().ConfigureAwait(true);
