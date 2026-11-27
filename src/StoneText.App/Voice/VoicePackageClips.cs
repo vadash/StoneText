@@ -237,6 +237,13 @@ internal static class VoicePackageMetadataJson
         string name = RequiredString(root, "name");
         string? accent = OptionalString(root, "accent");
         VoiceAccent normalized = MapAccent(accent);
+        // A raw two-letter code outside the OmniVoice words stays verbatim through the round trip.
+        string? accentCode = accent is { Length: 2 } code
+            && normalized == VoiceAccent.Unknown
+            && char.IsAsciiLetterUpper(code[0])
+            && char.IsAsciiLetterUpper(code[1])
+            ? code
+            : null;
         return new VoicePackageMetadata(
             version,
             provider,
@@ -244,14 +251,7 @@ internal static class VoicePackageMetadataJson
             MapGender(OptionalString(root, "gender")),
             normalized,
             OptionalString(root, "note") ?? "",
-            // A raw two-letter code that the OmniVoice words (us, uk) do not already cover is
-            // kept verbatim, so a custom voice's own accent survives the round trip.
-            accent is { Length: 2 } code
-                && normalized == VoiceAccent.Unknown
-                && char.IsAsciiLetterUpper(code[0])
-                && char.IsAsciiLetterUpper(code[1])
-                ? code
-                : null);
+            accentCode);
     }
 
     public static byte[] Serialize(VoicePackageMetadata metadata)

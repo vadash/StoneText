@@ -133,8 +133,7 @@ public sealed class PhononCustomVoiceCatalogTests
         Assert.False(record.Available);
         Assert.False(string.IsNullOrWhiteSpace(record.ProblemReason));
         Assert.Empty(stage.StagedAssets);
-        string jsonl = File.ReadAllText(Path.Combine(StageRoot(area), "voices.jsonl"), Encoding.UTF8);
-        Assert.DoesNotContain("same-voice-id", jsonl, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(StageRoot(area), "voices.jsonl")));
     }
 
     [Fact]
@@ -222,7 +221,7 @@ public sealed class PhononCustomVoiceCatalogTests
         Assert.Empty(stage.StagedAssets);
     }
 
-    private static string StageRoot(string area) => Path.Combine(area, "..", "catalog-phonon");
+    private static string StageRoot(string area) => area + "-catalog";
 
     internal static void WriteVoice(
         string area,
