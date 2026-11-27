@@ -4,6 +4,7 @@ using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
+using StoneText.App.Tests.Voice;
 using StoneText.App.Voice;
 using StoneText.App.Workflow;
 using Xunit;
@@ -40,6 +41,8 @@ public sealed class OmniVoiceCatalogMergeTests
         string directory = Path.Combine(area, folder);
         Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, "voice.json"), json, new UTF8Encoding(false));
+        File.WriteAllBytes(Path.Combine(directory, "clip-000000.wav"), Pcm16Wav.Encode(new short[4800]));
+        File.WriteAllText(Path.Combine(directory, "clip-000000.txt"), "Hello.");
     }
 
     [Fact]
