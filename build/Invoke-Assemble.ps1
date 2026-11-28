@@ -89,7 +89,7 @@ $pinsNewest = Get-NewestWriteTime -Path @(
     (Join-Path $repo 'build/bundle/WorkerRuntimes.ps1'),
     (Join-Path $repo 'build/ffmpeg-manifest.json'),
     (Join-Path $repo 'build/calibre-manifest.json'),
-    (Join-Path $repo 'build/bundle/CalibreBundle.ps1'),
+    (Join-Path $repo 'build/bundle/CalibreBundle.ps1')
 )
 
 $stamps = [ordered]@{

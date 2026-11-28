@@ -28,7 +28,7 @@ function Get-CalibrePaths {
     param([Parameter(Mandatory)] $Paths)
 
     $pin = Get-CalibrePin -ManifestPath (Join-Path $Paths.Repo ('build/' + $script:CalibreManifestFileName))
-    $root = Join-Path $Paths.CacheVendor ([string]$pin.cache_root)
+    $root = Join-Path $Paths.Cache ([string]$pin.cache_root)
     $tree = Join-Path $root ([string]$pin.installer_tree)
     return [pscustomobject]@{
         Pin     = $pin
