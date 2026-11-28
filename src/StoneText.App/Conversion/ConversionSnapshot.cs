@@ -32,7 +32,7 @@ internal sealed record ConversionSnapshot(
 {
     public const int CurrentSchemaVersion = 8;
 
-    public const string ExtractionRevision = "calibre-txt-v1";
+    public const string ExtractionRevision = "calibre-txt-v2";
     public const string AnalysisRevision = "calibre-booknlp-attribution-v1";
     public const string ModelRevision = "booknlp-big";
     public const string ChunkingRevision = "calibre-chunk-v1";

@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using StoneText.App.BookProcessing;
+using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
@@ -79,6 +82,28 @@ public sealed class CalibreToolsTests
         Assert.Equal(environment.GetProperty("CALIBRE_TEMP_DIR").GetString(), environment.GetProperty("TEMP").GetString());
         Assert.Equal(environment.GetProperty("CALIBRE_TEMP_DIR").GetString(), environment.GetProperty("TMP").GetString());
         Assert.Equal(Path.Combine(arranged.WorkDirectory, "calibre"), capture.GetProperty("workingDirectory").GetString());
+    }
+
+    [Fact]
+    public void Import_uses_EPUB_navigation_titles_when_Calibre_detection_is_incomplete()
+    {
+        const string text = "1.1. Night Shift\n\nFirst body.\n\n1.2. Batty\n\nSecond body.\n\nVolume 1 Epilogue\n\nThird body.";
+        var book = EpubBuilder.Book()
+            .AddChapterParagraphs("Text/ch01.xhtml", "1.1. Night Shift", ["First body."])
+            .AddChapterParagraphs("Text/ch02.xhtml", "1.2. Batty", ["Second body."])
+            .AddChapterParagraphs("Text/ch03.xhtml", "Volume 1 Epilogue", ["Third body."])
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml", "Text/ch03.xhtml")
+            .SetTocOrder("Text/ch01.xhtml", "Text/ch02.xhtml", "Text/ch03.xhtml");
+        var arranged = ArrangeEpubFixture(book, text, "\tDetected chapter: Volume 1 Epilogue\n");
+        var importer = new CalibreImporter(arranged.Tools);
+
+        CalibreImportResult result = importer.Import(arranged.InputPath, arranged.WorkDirectory, CancellationToken.None);
+
+        Assert.Collection(result.Chapters,
+            chapter => Assert.Equal("1.1. Night Shift", chapter.Title),
+            chapter => Assert.Equal("1.2. Batty", chapter.Title),
+            chapter => Assert.Equal("Volume 1 Epilogue", chapter.Title));
+        Assert.Equal(text, result.Text);
     }
 
     [Fact]
@@ -179,6 +204,52 @@ public sealed class CalibreToolsTests
         Assert.False(Directory.Exists(Path.Combine(workDirectory, "calibre")));
     }
 
+    private static (CalibreTools Tools, string InputPath, string WorkDirectory) ArrangeEpubFixture(
+        EpubBuilder book,
+        string output,
+        string stdout)
+    {
+        string root = WorkPaths.NewCaseDirectory("calibre-epub");
+        CalibreTools tools = ScriptedCalibre.CopyTo(root);
+        string inputPath = book.Build(root, "book.epub");
+        SetTocTitles(inputPath, ["1.1. Night Shift", "1.2. Batty", "Volume 1 Epilogue"]);
+        string workDirectory = Path.Combine(root, "work");
+        Directory.CreateDirectory(workDirectory);
+        var request = new Dictionary<string, object?>
+        {
+            ["output"] = output,
+            ["stdout"] = stdout,
+            ["stderr"] = "",
+            ["exitCode"] = 0,
+            ["sleepMilliseconds"] = 0,
+            ["writeOutput"] = true,
+        };
+        using (ZipArchive archive = ZipFile.Open(inputPath, ZipArchiveMode.Update))
+        using (var writer = new StreamWriter(archive.CreateEntry("request.json").Open(), new UTF8Encoding(false)))
+        {
+            writer.Write(JsonSerializer.Serialize(request));
+        }
+        return (tools, inputPath, workDirectory);
+    }
+
+    private static void SetTocTitles(string epubPath, IReadOnlyList<string> titles)
+    {
+        using ZipArchive archive = ZipFile.Open(epubPath, ZipArchiveMode.Update);
+        ZipArchiveEntry entry = archive.GetEntry("OEBPS/toc.ncx")!;
+        XDocument document;
+        using (Stream stream = entry.Open())
+            document = XDocument.Load(stream);
+        XNamespace ns = "http://www.daisy.org/z3986/2005/ncx/";
+        XElement[] points = document.Descendants(ns + "navPoint").ToArray();
+        if (points.Length != titles.Count)
+            throw new InvalidOperationException("The fixture TOC and title count differ.");
+        for (int index = 0; index < points.Length; index++)
+            points[index].Element(ns + "navLabel")!.Element(ns + "text")!.Value = titles[index];
+        entry.Delete();
+        using var writer = new StreamWriter(archive.CreateEntry("OEBPS/toc.ncx").Open(), new UTF8Encoding(false));
+        writer.Write(document.ToString());
+    }
+
     private static (CalibreTools Tools, string InputPath, string WorkDirectory) ArrangeFixture(
         string output,
         string stdout = "",
@@ -271,6 +342,7 @@ public sealed class CalibreToolsTests
                 </Project>
                 """);
             WriteIfChanged(Path.Combine(projectDirectory, "Program.cs"), """
+                using System.IO.Compression;
                 using System.Text;
                 using System.Text.Json;
 
@@ -295,7 +367,7 @@ public sealed class CalibreToolsTests
                 File.WriteAllText(Path.Combine(Path.GetDirectoryName(config)!, "capture.json"),
                     JsonSerializer.Serialize(capture), new UTF8Encoding(false));
 
-                using JsonDocument request = JsonDocument.Parse(File.ReadAllText(arguments[0]));
+                using JsonDocument request = ReadRequest(arguments[0]);
                 JsonElement root = request.RootElement;
                 if (root.GetProperty("writeOutput").GetBoolean())
                 {
@@ -308,6 +380,18 @@ public sealed class CalibreToolsTests
                 Console.Error.Write(root.GetProperty("stderr").GetString());
                 Thread.Sleep(root.GetProperty("sleepMilliseconds").GetInt32());
                 return root.GetProperty("exitCode").GetInt32();
+
+                static JsonDocument ReadRequest(string path)
+                {
+                    using FileStream input = File.OpenRead(path);
+                    byte[] signature = new byte[4];
+                    input.ReadExactly(signature);
+                    if (signature[0] != 0x50 || signature[1] != 0x4B || signature[2] != 0x03 || signature[3] != 0x04)
+                        return JsonDocument.Parse(File.ReadAllText(path));
+                    using ZipArchive archive = ZipFile.OpenRead(path);
+                    using Stream stream = archive.GetEntry("request.json")!.Open();
+                    return JsonDocument.Parse(stream);
+                }
                 """);
 
             var start = new ProcessStartInfo

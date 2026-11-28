@@ -174,7 +174,7 @@ internal sealed class EpubBuilder
         opf.Append("  </manifest>\n");
         if (!_omitSpine)
         {
-            opf.Append("  <spine toc=\"ncx\">");
+            opf.Append($"<spine toc=\"{ManifestId("toc.ncx")}\">");
             opf.Append(itemrefs);
             opf.Append("</spine>\n");
         }
@@ -184,7 +184,10 @@ internal sealed class EpubBuilder
         var navPoints = new StringBuilder();
         int navOrder = 1;
         foreach (string href in toc)
+        {
             navPoints.Append($"<navPoint id=\"nav{navOrder}\" playOrder=\"{navOrder}\"><navLabel><text>TOC entry {navOrder}</text></navLabel><content src=\"{href}\"/></navPoint>");
+            navOrder++;
+        }
         Write(zip, "OEBPS/toc.ncx",
             $"""
             <?xml version="1.0" encoding="utf-8"?>

@@ -6,7 +6,7 @@ public sealed record CalibreChapter(int SpineIndex, int Start, string Text, stri
 public sealed class CalibreTextException(string message) : Exception(message);
 
 /// <summary>
-/// Splits canonical Calibre TXT at the detected standalone title lines without changing its text.
+/// Splits canonical Calibre TXT at the supplied standalone title lines without changing its text.
 /// Missing, extra unmatched, out-of-order, or empty chapters fail; repeated titles are consumed in order.
 /// </summary>
 public static class CalibreText

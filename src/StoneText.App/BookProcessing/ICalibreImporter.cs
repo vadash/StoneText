@@ -1,6 +1,6 @@
 namespace StoneText.App.BookProcessing;
 
-/// <summary>Converts one EPUB once into canonical TXT and its detected chapter index.</summary>
+/// <summary>Converts one EPUB once into canonical TXT and its navigation-or-detected chapter index.</summary>
 public interface ICalibreImporter
 {
     CalibreImportResult Import(

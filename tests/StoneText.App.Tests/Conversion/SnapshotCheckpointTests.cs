@@ -81,7 +81,7 @@ public sealed class SnapshotCheckpointTests
             book.GetProperty("source_sha256").GetString());
 
         JsonElement revisions = root.GetProperty("revisions");
-        Assert.Equal("calibre-txt-v1", revisions.GetProperty("extraction").GetString());
+        Assert.Equal("calibre-txt-v2", revisions.GetProperty("extraction").GetString());
         Assert.Equal("calibre-booknlp-attribution-v1", revisions.GetProperty("analysis").GetString());
         Assert.Equal("booknlp-big", revisions.GetProperty("model").GetString());
         Assert.Equal("calibre-chunk-v1", revisions.GetProperty("chunking").GetString());

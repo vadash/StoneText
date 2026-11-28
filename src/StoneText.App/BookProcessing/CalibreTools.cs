@@ -82,7 +82,7 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
 
             string text = ReadCanonicalText(outputPath);
             List<string> titles = DetectedChapterTitles(result.StandardOutput);
-            IReadOnlyList<CalibreChapter> chapters = CalibreText.Parse(text, titles);
+            IReadOnlyList<CalibreChapter> chapters = ParseChapters(text, epubPath, titles);
             CalibreChapterIndex.Write(indexPath, chapters);
             return new CalibreImportResult(outputPath, text, chapters) { ChapterIndexPath = indexPath };
         }
@@ -121,6 +121,26 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
     private static string ReadCanonicalText(string path) =>
         new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true)
             .GetString(File.ReadAllBytes(path));
+
+    private static IReadOnlyList<CalibreChapter> ParseChapters(
+        string text,
+        string epubPath,
+        IReadOnlyList<string> detectedTitles)
+    {
+        IReadOnlyList<string> navigationTitles = EpubNavigation.ReadChapterTitles(epubPath);
+        if (navigationTitles.Count > 0)
+        {
+            try
+            {
+                return CalibreText.Parse(text, navigationTitles);
+            }
+            catch (CalibreTextException)
+            {
+                // Navigation labels need not match visible headings. Keep Calibre's detection as fallback.
+            }
+        }
+        return CalibreText.Parse(text, detectedTitles);
+    }
 
     private static List<string> DetectedChapterTitles(string output)
     {
