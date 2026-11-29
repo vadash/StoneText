@@ -28,7 +28,8 @@ public sealed class CarryOverScreenShellTests
         Assert.True(model.HasCarryOverNotice);
         Assert.Equal("", model.CarryOverScreenSourceText);
         Assert.False(model.HasCarryOverSummary);
-        Assert.Empty(model.CarryOverRows);
+        Assert.Empty(model.CarryOverCertainRows);
+        Assert.Empty(model.CarryOverUncertainRows);
     }
 
     [Fact]
@@ -54,7 +55,7 @@ public sealed class CarryOverScreenShellTests
         var model = Model(workflow);
         Assert.False(model.ShowCarryOverCommand.CanExecute(null));
 
-        Attach(workflow, Source("first.json", [("1", "Tom")], Automatic("1", Lena.VoiceId)));
+        Attach(workflow, Source("first.json", [Previous("1", "Tom", 1)], Manual("1", Lena)));
 
         Assert.True(model.ShowCarryOverCommand.CanExecute(null));
         model.ShowCarryOverCommand.Execute(null);
@@ -65,7 +66,8 @@ public sealed class CarryOverScreenShellTests
         Assert.Equal("Analyze the book to match characters.", model.CarryOverNoticeText);
         Assert.False(model.HasCarryOverSummary);
         Assert.Equal("", model.CarryOverSummaryText);
-        Assert.Empty(model.CarryOverRows);
+        Assert.Empty(model.CarryOverCertainRows);
+        Assert.Empty(model.CarryOverUncertainRows);
     }
 
     [Fact]
@@ -74,7 +76,7 @@ public sealed class CarryOverScreenShellTests
         BookWorkflow workflow = Imported(
             WorkPaths.NewCaseDirectory("carryover-shell-failed"),
             (_, _, _, _) => throw new AnalysisFailedException("The model did not answer.", AnalysisFailureKind.WorkerReported));
-        Attach(workflow, Source("first.json", [("1", "Tom")], Automatic("1", Lena.VoiceId)));
+        Attach(workflow, Source("first.json", [Previous("1", "Tom", 1)], Manual("1", Lena)));
 
         Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
         var model = Model(workflow);
@@ -82,8 +84,150 @@ public sealed class CarryOverScreenShellTests
 
         Assert.Equal("The analysis has not succeeded.", model.CarryOverNoticeText);
         Assert.False(model.HasCarryOverSummary);
-        Assert.Empty(model.CarryOverRows);
+        Assert.Empty(model.CarryOverCertainRows);
+        Assert.Empty(model.CarryOverUncertainRows);
         Assert.Equal("Not matched yet", model.CarryOverScreenStatus);
+    }
+
+    [Fact]
+    public void A_pending_review_navigates_once_and_publishes_summary_notice_and_rail()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-pending"),
+            AnalysisOf(Character("2", "Tom", passageCount: 100)));
+        Attach(workflow, Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Lena)));
+        workflow.Analyze();
+        var model = Model(workflow);
+
+        model.AfterCarryOverAnalysis();
+
+        const string summary = "0 selected · 1 certain · 0 uncertain · 0 minor hidden · pending";
+        Assert.Equal(AppScreen.CarryOver, model.ActiveScreen);
+        Assert.Equal(summary, model.CarryOverSummaryText);
+        Assert.Equal(summary, model.CarryOverScreenStatus);
+        Assert.True(model.HasCarryOverSummary);
+        Assert.False(model.HasCarryOverNotice);
+        Assert.Equal("", model.CarryOverNoticeText);
+        Assert.Equal("From first.json", model.CarryOverScreenSourceText);
+        Assert.True(model.HasCarryOverCertain);
+        Assert.False(model.HasCarryOverUncertain);
+        CarryOverRow row = Assert.Single(model.CarryOverCertainRows);
+        Assert.Equal("Tom · 100", row.ThisBookText);
+        Assert.Equal("pending", row.StateText);
+    }
+
+    [Fact]
+    public void An_all_minor_review_keeps_summary_and_rail_and_explains_the_empty_groups()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-minor"),
+            AnalysisOf(Character("2", "Tom", passageCount: 1)));
+        Attach(workflow, Source("first.json", [Previous("1", "Tom", 1)], Manual("1", Lena)));
+        workflow.Analyze();
+        var model = Model(workflow);
+
+        model.AfterCarryOverAnalysis();
+
+        const string summary = "0 selected · 0 certain · 0 uncertain · 1 minor hidden · pending";
+        Assert.Equal(summary, model.CarryOverSummaryText);
+        Assert.Equal(summary, model.CarryOverScreenStatus);
+        Assert.Equal("All matched characters are hidden as minor.", model.CarryOverNoticeText);
+        Assert.True(model.HasCarryOverNotice);
+        Assert.False(model.HasCarryOverCertain);
+        Assert.False(model.HasCarryOverUncertain);
+        Assert.Empty(model.CarryOverCertainRows);
+        Assert.Empty(model.CarryOverUncertainRows);
+    }
+
+    [Fact]
+    public void An_important_unmatched_source_has_an_uncertain_row_and_notice()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-unmatched"),
+            AnalysisOf(Character("2", "Tom", passageCount: 100)));
+        Attach(workflow, Source("first.json", [Previous("1", "Drake", 60)]));
+        workflow.Analyze();
+        var model = Model(workflow);
+
+        model.AfterCarryOverAnalysis();
+
+        const string summary = "0 selected · 0 certain · 1 uncertain · 0 minor hidden · pending";
+        Assert.Equal(summary, model.CarryOverSummaryText);
+        Assert.Equal(summary, model.CarryOverScreenStatus);
+        Assert.Equal("Important source characters have no destination match.", model.CarryOverNoticeText);
+        Assert.True(model.HasCarryOverNotice);
+        Assert.False(model.HasCarryOverCertain);
+        Assert.True(model.HasCarryOverUncertain);
+        CarryOverRow row = Assert.Single(model.CarryOverUncertainRows);
+        Assert.Equal("—", row.ThisBookText);
+        Assert.Equal("Drake · 60", row.PreviousBookText);
+        Assert.Equal("unmatched", row.MatchText);
+    }
+
+    [Fact]
+    public void A_review_with_no_candidates_keeps_a_pending_summary_and_no_match_notice()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-no-match"),
+            AnalysisOf(Character("2", "Tom", passageCount: 100)));
+        Attach(workflow, Source("first.json", [Previous("1", "Nobody", 1)]));
+        workflow.Analyze();
+        var model = Model(workflow);
+
+        model.AfterCarryOverAnalysis();
+
+        const string summary = "0 selected · 0 certain · 0 uncertain · 0 minor hidden · pending";
+        Assert.Equal(summary, model.CarryOverSummaryText);
+        Assert.Equal(summary, model.CarryOverScreenStatus);
+        Assert.Equal("No character name matched the source.", model.CarryOverNoticeText);
+        Assert.Empty(model.CarryOverCertainRows);
+        Assert.Empty(model.CarryOverUncertainRows);
+    }
+
+    [Fact]
+    public void Certain_and_uncertain_group_flags_follow_the_projected_rows()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-groups"),
+            AnalysisOf(
+                Character("2", "Tom", passageCount: 100),
+                Character("3", "Huckleberry", passageCount: 90, aliases: ["Huck"])));
+        Attach(workflow, Source(
+            "first.json",
+            [Previous("1", "Tom", 100), Previous("2", "Finn", 100, "Huck")],
+            Manual("1", Lena),
+            Manual("2", Lena)));
+        workflow.Analyze();
+        var model = Model(workflow);
+
+        model.AfterCarryOverAnalysis();
+
+        Assert.True(model.HasCarryOverCertain);
+        Assert.True(model.HasCarryOverUncertain);
+        Assert.Single(model.CarryOverCertainRows);
+        Assert.Single(model.CarryOverUncertainRows);
+    }
+
+    [Fact]
+    public void Uncertain_rows_surface_shared_passages_evidence_and_conflict_text()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-evidence"),
+            AnalysisOf(Character("2", "Meena", passageCount: 100, aliases: ["Vora"])));
+        Attach(workflow, Source(
+            "first.json",
+            [Previous("1", "Meena", 100), Previous("2", "Vora", 100)],
+            Manual("1", Lena)));
+        workflow.Analyze();
+        var model = Model(workflow);
+
+        model.AfterCarryOverAnalysis();
+
+        CarryOverRow row = Assert.Single(model.CarryOverUncertainRows);
+        Assert.Equal(100, row.SharedPassages);
+        Assert.Equal("Exact display-name match.", row.EvidenceText);
+        Assert.Contains("Distinctive aliases also match another character.", row.ConflictText);
+        Assert.False(row.IsCertain);
     }
 
     private static MainWindowViewModel Model(BookWorkflow workflow) => new(
@@ -118,22 +262,26 @@ public sealed class CarryOverScreenShellTests
     private static AnalyzeRun AnalysisOf(params string[] characters) => (_, _, _, _) =>
         AnalysisResult.FromJson("{\"characters\":[" + string.Join(",", characters) + "]}", "inline");
 
-    private static string Character(string id, string name, int passageCount = 1) =>
+    private static string Character(
+        string id,
+        string name,
+        int passageCount = 1,
+        params string[] aliases) =>
         $$"""
-        {"character_id":"{{id}}","display_name":"{{name}}","passage_count":{{passageCount}},"pronouns":{},"spans":[]}
+        {"character_id":"{{id}}","display_name":"{{name}}","passage_count":{{passageCount}},"aliases":[{{string.Join(",", aliases.Select(alias => $"\"{alias}\""))}}],"pronouns":{},"spans":[]}
         """;
 
     private static CarryOverSource Source(
         string fileName,
-        (string Id, string Name)[] characters,
+        IReadOnlyList<CarriedCharacter> characters,
         params CarriedAssignment[] assignments) =>
-        new(
-            fileName,
-            [.. characters.Select(character => new CarriedCharacter(character.Id, character.Name, [], "Unrestricted", 1))],
-            assignments);
+        new(fileName, characters, assignments);
 
-    private static CarriedAssignment Automatic(string role, string voiceId) =>
-        new(role, null, "edge", voiceId, "automatic");
+    private static CarriedCharacter Previous(string id, string name, int passages, params string[] aliases) =>
+        new(id, name, aliases, "", passages);
+
+    private static CarriedAssignment Manual(string role, VoiceReference voice) =>
+        new(role, role, voice.Provider, voice.VoiceId, "manual");
 
     private static TtsCatalogResult Catalog() => new(
         [Record(Lena, "Lena")],

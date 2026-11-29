@@ -142,7 +142,7 @@ public sealed class CarryOverScreenTests
     }
 
     [Fact]
-    public void Each_row_keeps_a_stable_automation_identity_without_applied_layer_actions()
+    public void Each_row_keeps_a_stable_automation_identity()
     {
         CarryOverReview review = new(
             "previous.json",
@@ -152,8 +152,6 @@ public sealed class CarryOverScreenTests
         CarryOverRow row = Assert.Single(CarryOverScreen.From(Book(review)).Rows);
 
         Assert.Equal("CarryOverRow:mirian", row.RowAutomationId);
-        Assert.False(row.CanDrop);
-        Assert.False(row.CanRestore);
     }
 
     private static BookSnapshot Book(CarryOverReview? review) =>
