@@ -101,7 +101,8 @@ public sealed class CarryOverScreenTests
         Assert.Equal("Distinctive aliases also match another character.", row.ConflictText);
         Assert.Equal("Edge-Lena", row.VoiceText);
         Assert.Equal("pending", row.StateText);
-        Assert.False(row.CanSelect);
+        Assert.True(row.CanSelect);
+        Assert.True(row.CanToggle);
         Assert.DoesNotContain("destination-id-2", row.ThisBookText + row.PreviousBookText + row.EvidenceText + row.ConflictText);
         Assert.DoesNotContain("source-destination-id-2", row.ThisBookText + row.PreviousBookText + row.EvidenceText + row.ConflictText);
     }

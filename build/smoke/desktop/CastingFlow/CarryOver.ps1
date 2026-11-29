@@ -358,6 +358,41 @@ function Invoke-CarryOverPendingActions {
         checkEnabled   = ($null -ne $checkButton -and $checkButton.Current.IsEnabled)
     }
 
+    # Frank is an Exact display-name match whose Frankie alias also reaches another source row.
+    # The row stays Uncertain, but the reader can explicitly select it and see the pending count.
+    $exactToggle = Find-ElementById $mainHwnd 'CarryOverRowSelect:4'
+    $exactRow = Get-CarryOverRowState $mainHwnd '4'
+    if ($null -eq $exactToggle -or $null -eq $exactRow) {
+        throw "the exact-name conflicted row offers no selection checkbox."
+    }
+    $exactSelectable = $exactToggle.Current.IsEnabled
+    $exactToggle.SetFocus()
+    Send-WindowKey $mainHwnd -Key 'Space'
+    $exactSelectedSummary = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 20 `
+        -Description 'the exact-name conflicted row to select explicitly' `
+        -Probe {
+        $text = Read-ElementName $mainHwnd 'CarryOverSummary'
+        if ($text -like '1 selected *') { $text } else { $null }
+    } -StateOf { param($value) "summary '$(Read-ElementName $mainHwnd 'CarryOverSummary')'" }
+    $exactToggle = Find-ElementById $mainHwnd 'CarryOverRowSelect:4'
+    $exactToggle.SetFocus()
+    Send-WindowKey $mainHwnd -Key 'Space'
+    $exactResetSummary = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 20 `
+        -Description 'the exact-name conflicted row to return to unselected' `
+        -Probe {
+        $text = Read-ElementName $mainHwnd 'CarryOverSummary'
+        if ($text -like '0 selected *') { $text } else { $null }
+    } -StateOf { param($value) "summary '$(Read-ElementName $mainHwnd 'CarryOverSummary')'" }
+    Add-EvidenceStep -Steps $steps -Step @{
+        step             = 'review-exact-conflict'
+        roleKey          = '4'
+        selectable       = $exactSelectable
+        match            = [string]$exactRow.match
+        ambiguous        = [bool]$exactRow.ambiguous
+        selectedSummary  = [string]$exactSelectedSummary
+        resetSummary     = [string]$exactResetSummary
+    }
+
     # The staged .env is blank, so the optional action fails before constructing a wire client.
     # Dave is the safe alias-only Uncertain row; its local selection and pending state must survive.
     if ($null -eq $checkButton -or -not $checkButton.Current.IsEnabled) {

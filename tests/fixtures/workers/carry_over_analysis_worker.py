@@ -31,7 +31,7 @@ def build_characters():
             "character_id": character_id,
             "display_name": display_name,
             "passage_count": passage_count,
-            "aliases": [],
+            "aliases": ["Frankie"] if display_name == "Frank" else [],
             "spans": [],
         }
         for character_id, display_name, passage_count in NAMED_CHARACTERS

@@ -63,17 +63,29 @@ internal sealed record CarryOverCandidate(
 
     internal string RoleKey => CharacterId.Length == 0 ? $"source:{SourceCharacterId}" : CharacterId;
 
+    internal static string NameConflictReason(bool ambiguous, bool contaminated)
+    {
+        var reasons = new List<string>(2);
+        if (ambiguous)
+            reasons.Add("Name evidence is not one-to-one.");
+        if (contaminated)
+            reasons.Add("Distinctive aliases also match another character.");
+        return string.Join(' ', reasons);
+    }
+
+    internal string NameConflictText => NameConflictReason(Ambiguous, Contaminated);
+
     internal bool CanSelect =>
         Eligible
         && !ImportantUnmatched
-        && !Ambiguous
-        && !Contaminated
+        && (MatchBand == CarryOverBand.Exact || (!Ambiguous && !Contaminated))
         && !Applied
         && !Stale
         && !Dropped
         && !Replaced
         && Voice is not null
-        && ConflictReason is null;
+        && (ConflictReason is null
+            || (MatchBand == CarryOverBand.Exact && ConflictReason == NameConflictText));
 
     internal bool SemanticEligible =>
         Eligible
@@ -317,10 +329,9 @@ internal static class CarryOverReviewBuilder
     private static string? MatchReason(CarryOverMatch match, string? voiceReason)
     {
         var reasons = new List<string>(3);
-        if (match.Ambiguous)
-            reasons.Add("Name evidence is not one-to-one.");
-        if (match.Contaminated)
-            reasons.Add("Distinctive aliases also match another character.");
+        string nameReason = CarryOverCandidate.NameConflictReason(match.Ambiguous, match.Contaminated);
+        if (nameReason.Length > 0)
+            reasons.Add(nameReason);
         if (voiceReason is not null)
             reasons.Add(voiceReason);
         return reasons.Count == 0 ? null : string.Join(' ', reasons);

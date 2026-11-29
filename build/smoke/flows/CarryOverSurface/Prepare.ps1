@@ -41,6 +41,23 @@ function Invoke-CarryOverSurfacePrepare {
     if ($null -eq $dave) { throw "carry-over source fixture has no prev-dave character." }
     $dave.display_name = 'Davy'
     $dave.aliases = @('Dave')
+    $frank = $sourceDocument.characters | Where-Object { $_.character_id -eq 'prev-frank' }
+    if ($null -eq $frank) { throw "carry-over source fixture has no prev-frank character." }
+    $sourceDocument.characters = @($sourceDocument.characters) + [pscustomobject]@{
+        character_id = 'prev-frankie'
+        display_name = 'Frankie'
+        aliases = @('Frank')
+        original_ids = @('prev-frankie')
+        preference = 'unrestricted'
+        passage_count = 1
+    }
+    $sourceDocument.assignments = @($sourceDocument.assignments) + [pscustomobject]@{
+        role = 'prev-frank'
+        character_id = 'prev-frank'
+        provider = 'edge'
+        voice_id = 'en-GB-RyanNeural'
+        provenance = 'manual'
+    }
     $certainVoices = @{
         'prev-bob'   = 'uem82D50GRv2Dwma'
         'prev-carol' = 'zUCxzrOrugTSis03'

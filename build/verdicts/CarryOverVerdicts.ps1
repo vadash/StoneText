@@ -33,6 +33,7 @@ function Invoke-CarryOverSurfaceVerdict {
     $preview = Get-VerdictStep -Steps $workerSteps -Name 'preview-duration'
     $initial = Get-VerdictStep -Steps $workerSteps -Name 'review-initial'
     $semantic = Get-VerdictStep -Steps $workerSteps -Name 'semantic-unavailable'
+    $exact = Get-VerdictStep -Steps $workerSteps -Name 'review-exact-conflict'
     $selected = Get-VerdictStep -Steps $workerSteps -Name 'review-selected'
     $applied = Get-VerdictStep -Steps $workerSteps -Name 'review-applied'
     $drop = Get-VerdictStep -Steps $workerSteps -Name 'row-drop'
@@ -89,7 +90,7 @@ function Invoke-CarryOverSurfaceVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'review-initial.renderedCount' `
         -Condition ($null -ne $initial -and [int]$initial.renderedCount -eq 5)
     Add-VerdictFailure -Failed $Failed -Name 'review-initial.selectionStates' `
-        -Condition ($selectionStates.Count -eq 4 -and @($selectionStates | Where-Object { $_ -ne 'Off' }).Count -eq 0)
+        -Condition ($selectionStates.Count -eq 5 -and @($selectionStates | Where-Object { $_ -ne 'Off' }).Count -eq 0)
     Add-VerdictFailure -Failed $Failed -Name 'review-initial.certainVisible' `
         -Condition ($null -ne $initial -and [bool]$initial.certainVisible)
     Add-VerdictFailure -Failed $Failed -Name 'review-initial.uncertainVisible' `
@@ -98,6 +99,12 @@ function Invoke-CarryOverSurfaceVerdict {
         -Condition ($null -ne $initial -and [bool]$initial.selectEnabled)
     Add-VerdictFailure -Failed $Failed -Name 'review-initial.applyEnabled' `
         -Condition ($null -ne $initial -and -not [bool]$initial.applyEnabled)
+
+    Add-VerdictFailure -Failed $Failed -Name 'review-exact-conflict.selectable' `
+        -Condition ($null -ne $exact -and [bool]$exact.selectable -and
+            [string]$exact.match -eq 'exact display name' -and [bool]$exact.ambiguous -and
+            [string]$exact.selectedSummary -like '1 selected *' -and
+            [string]$exact.resetSummary -like '0 selected *')
 
     Add-VerdictFailure -Failed $Failed -Name 'semantic-unavailable.buttonName' `
         -Condition ($null -ne $semantic -and [string]$semantic.buttonName -eq 'Check uncertain with LLM')

@@ -377,8 +377,10 @@ the group reads as one stack. The Activity dock is rectangular: a 3px splitter, 
 - **Groups:** Certain and Uncertain appear only when populated. Each row shows both character names,
   passage counts, shared passages, match basis, conflict reason, and voice. No manual pairing,
   alternate-source picker, or separate Reject action exists.
-- **Actions:** Select certain and Apply selected are explicit. Drop restores the prior assignment;
-  Refresh matches is required after rename or merge, and Reconfirm accepts an unchanged stale voice.
+- **Actions:** Exact display-name rows stay individually selectable when alias evidence makes them
+  Uncertain; the name conflict stays visible. Select certain and Apply selected are explicit. Drop
+  restores the prior assignment; Refresh matches is required after rename or merge, and Reconfirm
+  accepts an unchanged stale voice.
 - **Optional help:** Check uncertain with LLM may promote only safe one-to-one alias matches. It never
   selects or applies a voice; progress belongs to Activity and failure stays inline.
 

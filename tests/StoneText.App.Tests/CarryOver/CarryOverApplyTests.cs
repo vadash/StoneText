@@ -86,6 +86,40 @@ public sealed class CarryOverApplyTests
     }
 
     [Fact]
+    public void Exact_display_name_match_with_contaminated_alias_can_be_selected_as_uncertain()
+    {
+        CarriedCharacter[] previous =
+        [
+            Previous("s1", "Meena", 100),
+            Previous("s2", "Vora", 90),
+        ];
+        CarriedAssignment[] assignments = [Manual("s1", Aria)];
+        AnalysisResult analysis = Analysis(Character("1", "Meena", 100, aliases: ["Vora"]));
+        CarryOverSource source = Source("previous-cast.json", previous, assignments);
+
+        BookWorkflow workflow = Analyze(
+            analysis,
+            CastingRegistry(Catalog(Record(Aria.VoiceId))),
+            source);
+        CarryOverCandidate candidate = workflow.ReadSnapshot().CarryOverReview!.Candidates
+            .Single(row => row.SourceDisplayName == "Meena");
+
+        Assert.False(candidate.IsCertain);
+        Assert.True(candidate.Ambiguous);
+        Assert.True(candidate.Contaminated);
+        Assert.True(candidate.CanSelect);
+        Assert.True(workflow.SetCarryOverCandidateSelected(candidate.RoleKey, true));
+        CarryOverRow row = CarryOverScreen.From(workflow.ReadSnapshot()).Rows
+            .Single(item => item.RoleKey == candidate.RoleKey);
+        Assert.True(row.Selected);
+        Assert.True(row.CanToggle);
+        Assert.True(workflow.ApplySelectedCarryOver());
+        BookSnapshot applied = workflow.ReadSnapshot();
+        CastRole role = applied.Cast.Roles.Single(item => item.RoleKey == candidate.RoleKey);
+        Assert.Equal(Aria, applied.Cast.StateOf(role)!.Assignment!.Voice);
+    }
+
+    [Fact]
     public void Analysis_without_a_source_has_no_pending_review()
     {
         BookSnapshot book = Analyze(Analysis(Character("2", "Tom", 100))).ReadSnapshot();
@@ -136,7 +170,7 @@ public sealed class CarryOverApplyTests
     }
 
     [Fact]
-    public void One_source_character_cannot_seed_two_destination_characters()
+    public void One_source_character_proposes_one_destination_and_the_exact_choice_is_selectable()
     {
         BookSnapshot book = Analyze(
             Analysis(Character("2", "Tom", 100), Character("3", "Tom", 90)),
@@ -146,7 +180,7 @@ public sealed class CarryOverApplyTests
         CarryOverCandidate candidate = Assert.Single(book.CarryOverReview!.Candidates);
         Assert.Equal("2", candidate.CharacterId);
         Assert.True(candidate.Ambiguous);
-        Assert.False(candidate.CanSelect);
+        Assert.True(candidate.CanSelect);
         Assert.False(candidate.ImportantUnmatched);
     }
 

@@ -37,7 +37,7 @@ public sealed class CarryOverReviewTests
     }
 
     [Fact]
-    public void Contaminated_exact_and_ambiguous_rows_are_uncertain_and_not_selectable()
+    public void Contaminated_exact_and_ambiguous_rows_are_uncertain_but_selectable()
     {
         AnalysisResult analysis = Analysis(
             Character("1", "Meena", 100, aliases: ["Vora"]),
@@ -52,9 +52,25 @@ public sealed class CarryOverReviewTests
         Assert.All(review.Candidates, row =>
         {
             Assert.False(row.IsCertain);
-            Assert.False(row.CanSelect);
+            Assert.True(row.CanSelect);
             Assert.NotNull(row.ConflictReason);
         });
+    }
+
+    [Fact]
+    public void Ambiguous_alias_rows_remain_uncertain_and_unselectable()
+    {
+        AnalysisResult analysis = Analysis(Character("1", "Huck", 100));
+        CarryOverSource source = Source(
+            [Previous("1", "Finn", 100, "Huck"), Previous("2", "Tom", 90, "Huck")],
+            [Assignment("1", Voice), Assignment("2", Voice)]);
+
+        CarryOverCandidate candidate = Assert.Single(Build(analysis, source).Candidates);
+
+        Assert.Equal(CarryOverBand.Alias, candidate.MatchBand);
+        Assert.True(candidate.Ambiguous);
+        Assert.True(candidate.Contaminated);
+        Assert.False(candidate.CanSelect);
     }
 
     [Fact]
