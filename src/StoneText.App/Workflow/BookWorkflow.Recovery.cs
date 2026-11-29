@@ -123,6 +123,7 @@ public sealed partial class BookWorkflow
             facts.AccentSelection = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
             facts.CastRound = snapshot.CastRound;
             facts.CarriedCast = null;
+            facts.CarryOverReview = null;
             facts.ConversionSynthesisSettled = false;
             facts.ConversionStatus = IdleStatus() with
             {
@@ -144,7 +145,7 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// Clears the whole live book to an unimported idle state: the import, the analysis, the
-    /// attached carry-over source, the restored characters, the cast, and the conversion state.
+    /// attached carry-over source, its pending review, the restored characters, the cast, and the conversion state.
     /// One write under the book state's gate, so a screen that is reading the book sees the state
     /// before the clear or the state after it, never a resource that has been cleared and a cast
     /// that has not.
@@ -158,6 +159,7 @@ public sealed partial class BookWorkflow
         facts.Analysis = null;
         facts.CarryOver = null;
         facts.CarriedCast = null;
+        facts.CarryOverReview = null;
         facts.Assignments.Clear();
         facts.CastingNotes.Clear();
         facts.RestoredCharacters = [];

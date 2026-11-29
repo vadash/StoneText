@@ -5,11 +5,6 @@ using Xunit;
 
 namespace StoneText.App.Tests.ViewModels;
 
-/// <summary>
-/// The Carry-over screen adapter at its public seam: one book snapshot in, read-only display rows
-/// out. The layer owns ordering, visibility, state, and counts; these tests keep only the adapter's
-/// text, voice display, automation identities, and Drop/Restore mapping.
-/// </summary>
 public sealed class CarryOverScreenTests
 {
     private static readonly VoiceReference Lena = new("edge", "en-US-LenaNeural");
@@ -21,97 +16,157 @@ public sealed class CarryOverScreenTests
         DateTimeOffset.UnixEpoch);
 
     [Fact]
-    public void A_book_without_a_carried_layer_has_no_rows_and_an_all_zero_summary()
+    public void A_book_without_a_review_has_no_rows_and_an_all_zero_summary()
     {
-        CarryOverScreen screen = CarryOverScreen.From(Book(layer: null));
+        CarryOverScreen screen = CarryOverScreen.From(Book(review: null));
 
         Assert.True(screen.IsEmpty);
-        Assert.Equal("0 kept · 0 moved · 0 dropped · 0 yours · 0 minor · 0 matched without a voice", screen.SummaryText);
+        Assert.False(screen.HasCertain);
+        Assert.False(screen.HasUncertain);
+        Assert.Equal("0 selected · 0 certain · 0 uncertain · 0 minor hidden · not pending", screen.SummaryText);
     }
 
     [Fact]
-    public void Match_text_names_every_band_in_lowercase()
+    public void Certain_and_uncertain_groups_are_conditional_and_start_with_zero_selection()
     {
-        CarriedCastRow[] rows =
-        [
-            Row("exact", band: CarryOverBand.Exact, voice: Lena),
-            Row("alias", band: CarryOverBand.Alias, voice: Lena),
-            Row("partial", band: CarryOverBand.Partial, voice: Lena),
-            Row("none", band: CarryOverBand.None, voice: Lena),
-        ];
+        CarryOverReview review = new(
+            "previous.json",
+            [
+                Candidate("certain", "Tom", "Tom", voice: Lena),
+                Candidate("alias", "Huck", "Finn", CarryOverBand.Alias, voice: Mira),
+                Candidate("unmatched", sourceName: "Drake", importantUnmatched: true),
+            ],
+            MinorHiddenCount: 1);
 
-        CarryOverScreen screen = CarryOverScreen.From(Book(Layer(rows)));
+        CarryOverScreen screen = CarryOverScreen.From(Book(review));
 
-        Dictionary<string, string> byRole = screen.Rows.ToDictionary(row => row.RoleKey, row => row.MatchText);
-        Assert.Equal("exact", byRole["exact"]);
-        Assert.Equal("alias", byRole["alias"]);
-        Assert.Equal("partial", byRole["partial"]);
-        Assert.Equal("none", byRole["none"]);
+        Assert.True(screen.HasCertain);
+        Assert.True(screen.HasUncertain);
+        Assert.Single(screen.CertainRows);
+        Assert.Equal(2, screen.UncertainRows.Count);
+        Assert.Equal(["certain", "alias", "source:unmatched"], screen.Rows.Select(row => row.RoleKey));
+        Assert.Equal(0, screen.Selected);
+        Assert.Equal(1, screen.Certain);
+        Assert.Equal(2, screen.Uncertain);
+        Assert.Equal(1, screen.MinorHidden);
+        Assert.True(screen.Pending);
+        Assert.All(screen.Rows, row => Assert.False(row.Selected));
+        Assert.Equal("0 selected · 1 certain · 2 uncertain · 1 minor hidden · pending", screen.SummaryText);
     }
 
     [Fact]
-    public void Each_row_carries_the_automation_id_of_its_own_role()
+    public void A_minor_only_review_hides_both_groups_and_keeps_its_pending_count()
     {
-        CarriedCastRow[] rows = [Row("mirian", voice: Lena), Row("tomas", voice: Lena)];
+        CarryOverReview review = new(
+            "previous.json",
+            [Candidate("minor", "Tom", "Tom") with { Eligible = false }],
+            MinorHiddenCount: 1);
 
-        CarryOverScreen screen = CarryOverScreen.From(Book(Layer(rows)));
+        CarryOverScreen screen = CarryOverScreen.From(Book(review));
 
-        string[] expected = ["CarryOverRow:mirian", "CarryOverRow:tomas"];
-        Assert.Equal(expected, screen.Rows.Select(row => row.RowAutomationId).ToArray());
+        Assert.True(screen.IsEmpty);
+        Assert.False(screen.HasCertain);
+        Assert.False(screen.HasUncertain);
+        Assert.Equal(1, screen.MinorHidden);
+        Assert.True(screen.Pending);
+        Assert.Equal("0 selected · 0 certain · 0 uncertain · 1 minor hidden · pending", screen.SummaryText);
     }
 
     [Fact]
-    public void Drop_and_restore_follow_the_row_state()
+    public void Each_row_shows_names_counts_shared_passages_evidence_conflict_and_voice_without_internal_ids()
     {
-        CarriedCastRow[] rows =
-        [
-            Row("kept-role", voice: Lena),
-            Row("moved-role", voice: Lena),
-            Row("yours-role", voice: Lena, provenance: VoiceProvenance.Manual),
-            Row("user-dropped-role", voice: Lena, userDropped: true),
-            Row("conflict-role", voice: Lena, dropReason: "The voice is held by another role."),
-        ];
-        CastRoleState[] states =
-        [
-            State("kept-role", new CastAssignment(Lena, VoiceProvenance.Automatic)),
-            State("moved-role", new CastAssignment(Mira, VoiceProvenance.Automatic)),
-            State("yours-role", new CastAssignment(Lena, VoiceProvenance.Manual)),
-            State("user-dropped-role", new CastAssignment(Lena, VoiceProvenance.Automatic)),
-            State("conflict-role", new CastAssignment(Mira, VoiceProvenance.Automatic)),
-        ];
+        CarryOverReview review = new(
+            "previous.json",
+            [
+                Candidate(
+                    "destination-id-2",
+                    "Meena",
+                    "Meena",
+                    passages: 532,
+                    sourcePassages: 32,
+                    sharedPassages: 32,
+                    contaminated: true,
+                    conflictReason: "Distinctive aliases also match another character.",
+                    voice: Lena),
+            ],
+            MinorHiddenCount: 0);
 
-        CarryOverScreen screen = CarryOverScreen.From(Book(Layer(rows), states, Catalog));
+        CarryOverRow row = Assert.Single(CarryOverScreen.From(Book(review)).Rows);
 
-        Dictionary<string, CarryOverRow> byRole = screen.Rows.ToDictionary(row => row.RoleKey);
-        Assert.True(byRole["kept-role"].CanDrop);
-        Assert.True(byRole["moved-role"].CanDrop);
-        Assert.True(byRole["yours-role"].CanDrop);
-        Assert.False(byRole["kept-role"].CanRestore);
-        Assert.True(byRole["user-dropped-role"].CanRestore);
-        Assert.False(byRole["user-dropped-role"].CanDrop);
-        Assert.Equal("dropped", byRole["user-dropped-role"].StateText);
-        Assert.False(byRole["conflict-role"].CanDrop);
-        Assert.False(byRole["conflict-role"].CanRestore);
-        Assert.Equal("—", byRole["conflict-role"].VoiceText);
-        Assert.Equal("Edge-Lena", byRole["kept-role"].VoiceText);
-        Assert.Equal("CarryOverRowDrop:kept-role", byRole["kept-role"].DropAutomationId);
-        Assert.Equal("CarryOverRowRestore:user-dropped-role", byRole["user-dropped-role"].RestoreAutomationId);
+        Assert.Equal("Meena · 532", row.ThisBookText);
+        Assert.Equal("Meena · 32", row.PreviousBookText);
+        Assert.Equal(32, row.SharedPassages);
+        Assert.Equal("exact display name", row.MatchText);
+        Assert.Equal("Exact display-name match.", row.EvidenceText);
+        Assert.Equal("Distinctive aliases also match another character.", row.ConflictText);
+        Assert.Equal("Edge-Lena", row.VoiceText);
+        Assert.Equal("pending", row.StateText);
+        Assert.False(row.CanSelect);
+        Assert.DoesNotContain("destination-id-2", row.ThisBookText + row.PreviousBookText + row.EvidenceText + row.ConflictText);
+        Assert.DoesNotContain("source-destination-id-2", row.ThisBookText + row.PreviousBookText + row.EvidenceText + row.ConflictText);
     }
 
-    private static BookSnapshot Book(
-        CarriedCastLayer? layer,
-        IReadOnlyList<CastRoleState>? roleStates = null,
-        TtsCatalogResult? catalog = null) =>
+    [Fact]
+    public void An_alias_row_with_a_safe_voice_is_selectable_but_not_certain()
+    {
+        CarryOverReview review = new(
+            "previous.json",
+            [Candidate("2", "Huck", "Finn", CarryOverBand.Alias, voice: Mira)],
+            MinorHiddenCount: 0);
+
+        CarryOverRow row = Assert.Single(CarryOverScreen.From(Book(review)).Rows);
+
+        Assert.False(row.IsCertain);
+        Assert.True(row.CanSelect);
+        Assert.Equal("distinctive alias", row.MatchText);
+        Assert.Equal("Distinctive alias match.", row.EvidenceText);
+        Assert.Equal("Edge-Mira", row.VoiceText);
+    }
+
+    [Fact]
+    public void An_important_unmatched_source_is_an_uncertain_issue_with_no_destination_or_voice()
+    {
+        CarryOverReview review = new(
+            "previous.json",
+            [Candidate("source:drake", sourceName: "Drake", sourcePassages: 60, importantUnmatched: true)],
+            MinorHiddenCount: 0);
+
+        CarryOverRow row = Assert.Single(CarryOverScreen.From(Book(review)).UncertainRows);
+
+        Assert.Equal("—", row.ThisBookText);
+        Assert.Equal("Drake · 60", row.PreviousBookText);
+        Assert.Equal(0, row.SharedPassages);
+        Assert.Equal("unmatched", row.MatchText);
+        Assert.Equal("—", row.VoiceText);
+        Assert.False(row.CanSelect);
+    }
+
+    [Fact]
+    public void Each_row_keeps_a_stable_automation_identity_without_applied_layer_actions()
+    {
+        CarryOverReview review = new(
+            "previous.json",
+            [Candidate("mirian", "Mirian", "Mirian", voice: Lena)],
+            MinorHiddenCount: 0);
+
+        CarryOverRow row = Assert.Single(CarryOverScreen.From(Book(review)).Rows);
+
+        Assert.Equal("CarryOverRow:mirian", row.RowAutomationId);
+        Assert.False(row.CanDrop);
+        Assert.False(row.CanRestore);
+    }
+
+    private static BookSnapshot Book(CarryOverReview? review) =>
         new(
             Import: null,
             Analysis: null,
-            Catalog: catalog,
+            Catalog: Catalog,
             Cast: new CastSnapshot(
                 [],
-                roleStates ?? [],
+                [],
                 new CastReadiness(Complete: true, Problems: []),
                 0,
-                catalog,
+                Catalog,
                 new AccentSelection(Us: true, Uk: true, Other: false)),
             Conversion: new ConversionStatus(
                 ConversionPhase.Idle,
@@ -127,45 +182,42 @@ public sealed class CarryOverScreenTests
             ConversionCheckpointed: false,
             ConversionInFlight: false,
             Unfinished: null,
-            AnalysisAttempted: false,
+            AnalysisAttempted: review is not null,
             AnalysisInFlight: false,
-            CarryOver: null,
-            CarriedCast: layer);
+            CarryOver: review is null ? null : new CarryOverSource("previous.json", [], [], "previous.json"),
+            CarriedCast: null,
+            CarryOverReview: review);
 
-    private static CarriedCastLayer Layer(params CarriedCastRow[] rows) => new("previous.json", rows);
-
-    private static CarriedCastRow Row(
+    private static CarryOverCandidate Candidate(
         string roleKey,
-        int passages = 4,
-        int previousPassages = 4,
+        string? name = null,
+        string? sourceName = null,
         CarryOverBand band = CarryOverBand.Exact,
-        bool ambiguous = false,
+        int passages = 100,
+        int sourcePassages = 100,
+        int sharedPassages = 100,
+        bool contaminated = false,
+        string? conflictReason = null,
         VoiceReference? voice = null,
-        VoiceProvenance? provenance = VoiceProvenance.Automatic,
-        string? dropReason = null,
-        string? displayName = null,
-        string? previousDisplayName = null,
-        bool userDropped = false) =>
+        bool importantUnmatched = false) =>
         new(
-            RoleKey: roleKey,
-            CharacterId: roleKey,
-            DisplayName: displayName ?? roleKey,
-            PassageCount: passages,
-            PreviousCharacterId: $"previous-{roleKey}",
-            PreviousDisplayName: previousDisplayName ?? roleKey,
-            PreviousPassageCount: previousPassages,
-            Band: band,
-            Ambiguous: ambiguous,
-            Voice: voice,
-            Provenance: provenance,
-            DropReason: dropReason,
-            UserDropped: userDropped);
-
-    private static CastRoleState State(string roleKey, CastAssignment? assignment) =>
-        new(
-            new CastRole(CastRoleKind.Character, roleKey, roleKey, PassageCount: 0, Preference: null),
-            assignment,
-            Problem: null);
+            CharacterId: importantUnmatched ? "" : roleKey,
+            SourceCharacterId: importantUnmatched ? roleKey : $"source-{roleKey}",
+            DisplayName: importantUnmatched ? "" : name ?? roleKey,
+            SourceDisplayName: sourceName ?? name ?? roleKey,
+            PassageCount: importantUnmatched ? 0 : passages,
+            SourcePassageCount: sourcePassages,
+            SharedPassages: importantUnmatched ? 0 : sharedPassages,
+            DestinationRank: importantUnmatched ? 0 : 1,
+            SourceRank: 1,
+            MatchBand: importantUnmatched ? CarryOverBand.None : band,
+            Ambiguous: false,
+            Contaminated: contaminated,
+            Eligible: !importantUnmatched,
+            Voice: importantUnmatched ? null : voice ?? Lena,
+            Provenance: importantUnmatched ? null : VoiceProvenance.Manual,
+            ConflictReason: conflictReason,
+            ImportantUnmatched: importantUnmatched);
 
     private static VoiceCatalogRecord Record(VoiceReference voice, string displayName) =>
         new(

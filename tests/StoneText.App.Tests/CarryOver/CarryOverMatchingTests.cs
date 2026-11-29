@@ -19,21 +19,11 @@ public sealed class CarryOverMatchingTests
         Assert.Equal(expected, CarryOverMatching.NormalizeName(input));
 
     [Fact]
-    public void Article_possessive_and_spacing_variants_match_exactly()
-    {
-        CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("2", "The Tom's")),
-            Source([Previous("1", "Tom")])));
-
-        Assert.Equal(CarryOverBand.Exact, match.Band);
-    }
-
-    [Fact]
     public void Identical_display_names_match_exactly_without_ambiguity()
     {
         CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("2", "  THE   TOM   SAWYER ")),
-            Source([Previous("1", "Tom Sawyer")])));
+            Analysis(New("2", "  THE   TOM   SAWYER ", 100)),
+            Source([Previous("1", "Tom Sawyer", 100)])));
 
         Assert.Equal("2", match.CharacterId);
         Assert.Equal("1", match.Previous.CharacterId);
@@ -42,21 +32,21 @@ public sealed class CarryOverMatchingTests
     }
 
     [Fact]
-    public void A_display_name_in_the_other_rows_aliases_matches_exactly()
+    public void A_display_name_in_the_other_rows_aliases_is_alias_evidence()
     {
         CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("2", "Huck")),
-            Source([Previous("1", "Huckleberry", "Huck")])));
+            Analysis(New("2", "Huck", 100)),
+            Source([Previous("1", "Huckleberry", 100, "Huck")])));
 
-        Assert.Equal(CarryOverBand.Exact, match.Band);
+        Assert.Equal(CarryOverBand.Alias, match.Band);
     }
 
     [Fact]
-    public void A_shared_alias_key_matches_as_alias()
+    public void A_shared_distinctive_alias_matches_as_alias()
     {
         CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("2", "Huckleberry", "Huck   Finn.")),
-            Source([Previous("1", "Finn", "huck finn")])));
+            Analysis(New("2", "Huckleberry", 100, "Huck Finn")),
+            Source([Previous("1", "Finn", 100, "huck finn")])));
 
         Assert.Equal(CarryOverBand.Alias, match.Band);
     }
@@ -64,174 +54,204 @@ public sealed class CarryOverMatchingTests
     [Theory]
     [InlineData("Tom", "Tom Sawyer")]
     [InlineData("Tom Sawyer", "Tom")]
-    public void A_key_contained_in_another_token_sequence_matches_partially(string newName, string previousName)
+    public void Partial_token_matches_never_recommend(string newName, string previousName)
     {
-        CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("2", newName)),
-            Source([Previous("1", previousName)])));
-
-        Assert.Equal(CarryOverBand.Partial, match.Band);
+        Assert.Empty(CarryOverMatching.Match(
+            Analysis(New("2", newName, 100)),
+            Source([Previous("1", previousName, 100)])));
     }
 
     [Fact]
-    public void A_typo_or_one_letter_difference_never_matches()
+    public void Generic_titles_and_relationship_aliases_never_establish_identity()
     {
         Assert.Empty(CarryOverMatching.Match(
-            Analysis(New("2", "Tom")),
-            Source([Previous("1", "Tim")])));
-
-        Assert.Empty(CarryOverMatching.Match(
-            Analysis(New("2", "Tom")),
-            Source([Previous("1", "Tomas")])));
+            Analysis(New("2", "Alice", 100, "Captain")),
+            Source([Previous("1", "Bob", 100, "captain")])));
     }
 
     [Fact]
-    public void Unknown_placeholder_on_the_new_side_never_matches()
-    {
-        Assert.Empty(CarryOverMatching.Match(
-            Analysis(New("2", "Unknown (145)")),
-            Source([Previous("1", "unknown (145)")])));
-
-        Assert.Empty(CarryOverMatching.Match(
-            Analysis(New("2", "Unknown (145)", "Tom")),
-            Source([Previous("1", "Tom")])));
-    }
-
-    [Fact]
-    public void Unknown_placeholder_on_the_previous_side_never_matches_and_its_aliases_do_not_rescue_it()
-    {
-        Assert.Empty(CarryOverMatching.Match(
-            Analysis(New("2", "Tom")),
-            Source([Previous("1", "Unknown (145)", "Tom")])));
-    }
-
-    [Fact]
-    public void One_previous_row_can_seed_two_new_rows()
+    public void One_previous_row_seeds_only_the_highest_ranked_destination_and_flags_the_conflict()
     {
         IReadOnlyList<CarryOverMatch> matches = CarryOverMatching.Match(
-            Analysis(New("2", "Tom", 2), New("3", "Tom", 1)),
-            Source([Previous("1", "Tom", 5)]));
+            Analysis(New("2", "Tom", 100), New("3", "Tom", 50)),
+            Source([Previous("1", "Tom", 100)]));
 
-        Assert.Equal(2, matches.Count);
-        Assert.All(matches, match => Assert.Equal("1", match.Previous.CharacterId));
-        Assert.Equal(["2", "3"], matches.Select(match => match.CharacterId));
-    }
-
-    [Fact]
-    public void Manual_provenance_beats_a_higher_old_passage_count()
-    {
-        CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("9", "Tom")),
-            Source(
-                [Previous("1", "Tom", 20), Previous("2", "Tom", 1)],
-                [new CarriedAssignment("narrator", "2", "provider", "voice", "MANUAL")])));
-
-        Assert.Equal("2", match.Previous.CharacterId);
-    }
-
-    [Fact]
-    public void Higher_old_passage_count_breaks_a_tie_without_manual_provenance()
-    {
-        CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("9", "Tom")),
-            Source([Previous("1", "Tom", 4), Previous("2", "Tom", 9)])));
-
-        Assert.Equal("2", match.Previous.CharacterId);
-    }
-
-    [Fact]
-    public void Numeric_identity_compares_by_value_not_text()
-    {
-        CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("9", "Tom")),
-            Source([Previous("10", "Tom"), Previous("2", "Tom")])));
-
-        Assert.Equal("2", match.Previous.CharacterId);
-    }
-
-    [Fact]
-    public void Numeric_identity_sorts_before_a_non_numeric_one()
-    {
-        CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("9", "Tom")),
-            Source([Previous("alpha", "Tom"), Previous("2", "Tom")])));
-
-        Assert.Equal("2", match.Previous.CharacterId);
-    }
-
-    [Fact]
-    public void Two_candidates_for_one_new_row_flag_it_ambiguous()
-    {
-        CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("9", "Tom")),
-            Source([Previous("1", "Tom"), Previous("2", "Tom")])));
-
+        CarryOverMatch match = Assert.Single(matches);
+        Assert.Equal("2", match.CharacterId);
+        Assert.Equal("1", match.Previous.CharacterId);
         Assert.True(match.Ambiguous);
     }
 
     [Fact]
-    public void One_previous_row_matching_two_new_rows_flags_both()
+    public void Exact_evidence_wins_over_alias_evidence_for_one_destination()
     {
-        IReadOnlyList<CarryOverMatch> matches = CarryOverMatching.Match(
-            Analysis(New("2", "Tom", 2), New("3", "Tom", 1)),
-            Source([Previous("1", "Tom")]));
+        CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
+            Analysis(New("2", "Tom", 100, "Huck")),
+            Source([Previous("1", "Huck", 90), Previous("2", "Tom", 10)])));
 
-        Assert.Equal(2, matches.Count);
-        Assert.All(matches, match => Assert.True(match.Ambiguous));
+        Assert.Equal("2", match.Previous.CharacterId);
+        Assert.Equal(CarryOverBand.Exact, match.Band);
+        Assert.True(match.Ambiguous);
     }
 
     [Fact]
-    public void A_clean_one_to_one_match_is_not_ambiguous()
+    public void Duplicate_source_names_choose_the_highest_ranked_source_and_flag_the_conflict()
     {
         CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("2", "Tom")),
-            Source([Previous("1", "Tom")])));
+            Analysis(New("2", "Tom", 100)),
+            Source([Previous("1", "Tom", 20), Previous("2", "Tom", 90)])));
 
-        Assert.False(match.Ambiguous);
+        Assert.Equal("2", match.Previous.CharacterId);
+        Assert.True(match.Ambiguous);
     }
+
+    [Fact]
+    public void Destination_ranking_uses_passages_then_display_name()
+    {
+        IReadOnlyList<CarryOverMatch> matches = CarryOverMatching.Match(
+            Analysis(New("9", "Zed", 100), New("8", "Amy", 100), New("7", "Low", 50)),
+            Source([Previous("1", "Zed", 100), Previous("2", "Amy", 100), Previous("3", "Low", 100)]));
+
+        Assert.Equal(["8", "9", "7"], matches.Select(match => match.CharacterId));
+    }
+
+    [Fact]
+    public void Static_and_unknown_placeholder_names_are_never_candidates()
+    {
+        Assert.Empty(CarryOverMatching.Match(
+            Analysis(
+                New("2", "Narrator", 100),
+                New("3", "Fallback female", 100),
+                New("4", "Fallback male", 100),
+                New("5", "Unknown speaker", 100),
+                New("6", "Unknown (145)", 100, "Tom")),
+            Source([
+                Previous("1", "Narrator", 100),
+                Previous("2", "Fallback female", 100),
+                Previous("3", "Fallback male", 100),
+                Previous("4", "Unknown speaker", 100),
+                Previous("5", "Unknown (145)", 100, "Tom"),
+            ])));
+    }
+    [Fact]
+    public void An_exact_row_with_distinctive_alias_evidence_to_another_source_is_contaminated()
+    {
+        CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
+            Analysis(New("2", "Meena", 100, "Vora")),
+            Source([Previous("1", "Meena", 100), Previous("3", "Vora", 100)])));
+
+        Assert.Equal("1", match.Previous.CharacterId);
+        Assert.Equal(CarryOverBand.Exact, match.Band);
+        Assert.True(match.Contaminated);
+        Assert.True(match.Ambiguous);
+    }
+
+    [Fact]
+    public void Eligibility_uses_shared_passages_and_the_destination_top_ten_boundary()
+    {
+        CharacterReview[] characters =
+        [
+            New("1", "A", 100), New("2", "B", 99), New("3", "C", 98),
+            New("4", "D", 97), New("5", "E", 96), New("6", "F", 95),
+            New("7", "G", 94), New("8", "H", 93), New("9", "I", 92),
+            New("10", "J", 91), New("11", "K", 90), New("12", "L", 89), New("13", "M", 88),
+        ];
+        int[] sourcePassages = [49, 50, 10, 10, 10, 10, 10, 10, 10, 10, 50, 49, 9];
+        CarriedCharacter[] previous = characters
+            .Select((character, index) => Previous(character.CharacterId, character.DisplayName, sourcePassages[index]))
+            .ToArray();
+
+        IReadOnlyList<CarryOverMatch> matches = CarryOverMatching.Match(Analysis(characters), Source(previous));
+
+        CarryOverMatch first = matches.Single(match => match.CharacterId == "1");
+        Assert.Equal((49, 1, true), (first.SharedPassages, first.DestinationRank, first.Eligible));
+        Assert.Equal(
+            [true, true, true, true, true, true, true, true, true, true, true, false, false],
+            matches.Select(match => match.Eligible));
+        Assert.Equal(10, matches.Single(match => match.CharacterId == "10").DestinationRank);
+        Assert.Equal(11, matches.Single(match => match.CharacterId == "11").DestinationRank);
+        Assert.Equal(12, matches.Single(match => match.CharacterId == "12").DestinationRank);
+    }
+
+    [Fact]
+    public void Fewer_than_ten_destinations_all_use_the_top_ten_rank_rule()
+    {
+        IReadOnlyList<CarryOverMatch> matches = CarryOverMatching.Match(
+            Analysis(New("1", "A", 100), New("2", "B", 90), New("3", "C", 80)),
+            Source([Previous("1", "A", 10), Previous("2", "B", 10), Previous("3", "C", 10)]));
+
+        Assert.All(matches, match => Assert.True(match.Eligible));
+    }
+    [Fact]
+    public void Every_character_role_occupies_a_rank_even_when_its_display_name_cannot_match()
+    {
+        CharacterReview[] characters =
+        [
+            New("1", "Captain", 100),
+            .. Enumerable.Range(0, 10).Select(index => New((index + 2).ToString(), $"Name {index}", 90)),
+        ];
+        CarriedCharacter[] previous = characters
+            .Select(character => Previous(character.CharacterId, character.DisplayName, 10))
+            .ToArray();
+
+        IReadOnlyList<CarryOverMatch> matches = CarryOverMatching.Match(Analysis(characters), Source(previous));
+
+        Assert.Equal(9, matches.Count(match => match.Eligible));
+        Assert.False(matches.Single(match => match.CharacterId == "11").Eligible);
+        Assert.Equal(11, matches.Single(match => match.CharacterId == "11").DestinationRank);
+    }
+    [Fact]
+    public void Shared_passages_use_the_smaller_count_in_either_direction()
+    {
+        IReadOnlyList<CarryOverMatch> matches = CarryOverMatching.Match(
+            Analysis(New("1", "East", 60), New("2", "West", 100)),
+            Source([Previous("1", "East", 100), Previous("2", "West", 60)]));
+
+        Assert.Equal([60, 60], matches.Select(match => match.SharedPassages));
+    }
+
+    [Fact]
+    public void Display_name_breaks_top_ten_passage_ties()
+    {
+        CharacterReview[] characters = Enumerable.Range(0, 12)
+            .Select(index => New((index + 1).ToString(), ((char)('A' + index)).ToString(), 100))
+            .ToArray();
+        CarriedCharacter[] previous = characters
+            .Select(character => Previous(character.CharacterId, character.DisplayName, 10))
+            .ToArray();
+
+        IReadOnlyList<CarryOverMatch> matches = CarryOverMatching.Match(Analysis(characters), Source(previous));
+
+        Assert.Equal(
+            ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
+            matches.Where(match => match.Eligible).Select(match => match.CharacterId));
+    }
+
+    [Fact]
+    public void A_shared_generic_alias_does_not_contaminate_an_exact_match()
+    {
+        CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
+            Analysis(New("2", "Tom", 100, "Captain")),
+            Source([Previous("1", "Tom", 100, "captain")])));
+
+        Assert.Equal(CarryOverBand.Exact, match.Band);
+        Assert.False(match.Ambiguous);
+        Assert.False(match.Contaminated);
+    }
+
+
+
 
     [Fact]
     public void Identity_alone_is_never_evidence()
     {
         Assert.Empty(CarryOverMatching.Match(
-            Analysis(New("5", "Huck")),
-            Source([Previous("5", "Tom")])));
-    }
-
-    [Fact]
-    public void Equal_names_match_across_different_ids()
-    {
-        CarryOverMatch match = Assert.Single(CarryOverMatching.Match(
-            Analysis(New("2", "Tom")),
-            Source([Previous("1", "Tom")])));
-
-        Assert.Equal("1", match.Previous.CharacterId);
-    }
-
-    [Fact]
-    public void Match_keeps_analysis_order_and_omits_unmatched_rows()
-    {
-        IReadOnlyList<CarryOverMatch> matches = CarryOverMatching.Match(
-            Analysis(New("11", "Tom", 3), New("12", "Nobody", 2), New("13", "Huck", 1)),
-            Source([Previous("21", "Huck"), Previous("22", "Tom")]));
-
-        Assert.Equal(["11", "13"], matches.Select(match => match.CharacterId));
-        Assert.Equal([CarryOverBand.Exact, CarryOverBand.Exact], matches.Select(match => match.Band));
-    }
-
-    [Fact]
-    public void Blank_names_have_no_key_and_never_match()
-    {
-        Assert.Empty(CarryOverMatching.Match(
-            Analysis(New("2", "...")),
-            Source([Previous("1", "???")])));
+            Analysis(New("5", "Huck", 100)),
+            Source([Previous("5", "Tom", 100)])));
     }
 
     private static AnalysisResult Analysis(params CharacterReview[] characters) =>
         AnalysisResult.FromJson("""{"characters":[]}""", "inline").WithCharacters(characters);
-
-    private static CharacterReview New(string id, string displayName, params string[] aliases) =>
-        New(id, displayName, 0, aliases);
 
     private static CharacterReview New(string id, string displayName, int passages, params string[] aliases) =>
         new(
@@ -246,14 +266,9 @@ public sealed class CarryOverMatchingTests
             new Dictionary<string, string>(),
             new Dictionary<string, CastingPreference>());
 
-    private static CarriedCharacter Previous(string id, string displayName, params string[] aliases) =>
-        Previous(id, displayName, 0, aliases);
-
     private static CarriedCharacter Previous(string id, string displayName, int passages, params string[] aliases) =>
         new(id, displayName, aliases, "", passages);
 
-    private static CarryOverSource Source(
-        IReadOnlyList<CarriedCharacter> characters,
-        IReadOnlyList<CarriedAssignment>? assignments = null) =>
-        new("cast.json", characters, assignments ?? []);
+    private static CarryOverSource Source(IReadOnlyList<CarriedCharacter> characters) =>
+        new("cast.json", characters, []);
 }

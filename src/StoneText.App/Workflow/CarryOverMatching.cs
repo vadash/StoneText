@@ -2,10 +2,7 @@ using StoneText.App.Analysis;
 
 namespace StoneText.App.Workflow;
 
-/// <summary>
-/// How strongly a previous cast row's name evidence supports a new character. The values are
-/// ordered so a stronger band compares greater than a weaker one.
-/// </summary>
+/// <summary>How strongly a previous cast row's name evidence supports a new character.</summary>
 internal enum CarryOverBand
 {
     None = 0,
@@ -14,30 +11,63 @@ internal enum CarryOverBand
     Exact = 3,
 }
 
-/// <summary>
-/// One new character matched to its best previous cast row, with the strongest band found and
-/// whether more than one candidate existed on either side.
-/// </summary>
+/// <summary>One deterministic destination-to-source candidate selected from the name evidence.</summary>
 internal sealed record CarryOverMatch(
     string CharacterId,
     CarriedCharacter Previous,
     CarryOverBand Band,
-    bool Ambiguous);
+    bool Ambiguous,
+    bool Contaminated = false,
+    int SharedPassages = 0,
+    int DestinationRank = 0,
+    bool Eligible = false);
 
-/// <summary>
-/// Matches an analyzed book's characters to an exported cast by name evidence alone. The match is
-/// a proposal: it never edits a cast row, and a previous row may seed several new rows because the
-/// live book re-clusters passage identity independently.
-/// </summary>
+/// <summary>Matches analyzed characters to one exported cast without changing any assignment.</summary>
 internal static class CarryOverMatching
 {
-    private const string ManualProvenance = "manual";
     private const string PlaceholderPrefix = "unknown (";
+
+    private static readonly HashSet<string> StaticNames = new(StringComparer.Ordinal)
+    {
+        "narrator",
+        "fallback female",
+        "fallback male",
+        "unknown speaker",
+    };
+
+    private static readonly HashSet<string> GenericAliases = new(StringComparer.Ordinal)
+    {
+        "mr",
+        "mrs",
+        "ms",
+        "miss",
+        "dr",
+        "sir",
+        "lady",
+        "lord",
+        "king",
+        "queen",
+        "prince",
+        "princess",
+        "father",
+        "mother",
+        "dad",
+        "mom",
+        "son",
+        "daughter",
+        "brother",
+        "sister",
+        "uncle",
+        "aunt",
+        "husband",
+        "wife",
+        "captain",
+        "general",
+    };
 
     /// <summary>
     /// Folds a raw name surface to its matching key: case, surrounding punctuation and whitespace,
     /// a leading article, and a possessive suffix do not distinguish two spellings of one name.
-    /// An empty result carries no identity and callers drop it from the key set.
     /// </summary>
     internal static string NormalizeName(string value)
     {
@@ -49,69 +79,91 @@ internal static class CarryOverMatching
     }
 
     /// <summary>
-    /// One entry per new character that has at least one previous candidate, in the analysis
-    /// order. Each entry names the strongest candidate for that character; an unmatched character
-    /// is omitted and a previous row may appear in several entries.
+    /// Returns at most one candidate per destination and source. Exact display-name evidence is
+    /// allocated before distinctive alias evidence; conflicts stay visible as uncertain candidates.
     /// </summary>
     internal static IReadOnlyList<CarryOverMatch> Match(AnalysisResult analysis, CarryOverSource source)
     {
-        HashSet<string> manualIds = ManualAssignmentIds(source.Assignments);
-
-        var previousRows = new List<PreviousRow>(source.Characters.Count);
-        foreach (CarriedCharacter character in source.Characters)
+        DestinationRow[] destinations = RankDestinations(analysis.Characters);
+        PreviousRow[] previousRows = RankPrevious(source.Characters);
+        var edges = new List<Edge>();
+        foreach (DestinationRow destination in destinations)
         {
-            if (IsPlaceholder(character.DisplayName))
-                continue;
-            previousRows.Add(new PreviousRow(
-                character,
-                ReadNames(character.DisplayName, character.Aliases),
-                manualIds.Contains(character.CharacterId)));
-        }
-
-        var pending = new List<PendingMatch>(analysis.Characters.Count);
-        var candidatesByPrevious = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (CharacterReview character in analysis.Characters)
-        {
-            if (IsPlaceholder(character.DisplayName))
-                continue;
-
-            NameKeys names = ReadNames(character.DisplayName, character.Aliases);
-            PreviousRow? best = null;
-            CarryOverBand bestBand = CarryOverBand.None;
-            int candidates = 0;
             foreach (PreviousRow previous in previousRows)
             {
-                CarryOverBand band = BandFor(names, previous.Names);
-                if (band == CarryOverBand.None)
-                    continue;
-
-                candidates++;
-                candidatesByPrevious[previous.Character.CharacterId] =
-                    candidatesByPrevious.GetValueOrDefault(previous.Character.CharacterId) + 1;
-                if (best is null || CompareCandidates(previous, best) < 0)
-                {
-                    best = previous;
-                    bestBand = band;
-                }
+                CarryOverBand band = BandFor(destination.Names, previous.Names);
+                if (band != CarryOverBand.None)
+                    edges.Add(new Edge(destination, previous, band));
             }
-
-            if (best is not null)
-                pending.Add(new PendingMatch(character.CharacterId, best, bestBand, candidates));
         }
 
-        var matches = new List<CarryOverMatch>(pending.Count);
-        foreach (PendingMatch match in pending)
+        var selected = new Dictionary<DestinationRow, Edge>();
+        var usedSources = new HashSet<PreviousRow>();
+        foreach (Edge edge in edges.OrderByDescending(edge => edge.Band)
+                     .ThenBy(edge => edge.Destination.Rank)
+                     .ThenBy(edge => edge.Previous.Rank)
+                     .ThenBy(edge => edge.Previous.Character.DisplayName, StringComparer.Ordinal)
+                     .ThenBy(edge => edge.Previous.Character.CharacterId, StringComparer.Ordinal))
         {
-            bool ambiguous = match.CandidateCount > 1
-                || candidatesByPrevious.GetValueOrDefault(match.Previous.Character.CharacterId) > 1;
+            if (selected.ContainsKey(edge.Destination) || !usedSources.Add(edge.Previous))
+                continue;
+            selected[edge.Destination] = edge;
+        }
+
+        var matches = new List<CarryOverMatch>(selected.Count);
+        foreach (DestinationRow destination in destinations)
+        {
+            if (!selected.TryGetValue(destination, out Edge? chosen))
+                continue;
+            bool ambiguous = edges.Count(edge =>
+                edge.Destination == destination || edge.Previous == chosen.Previous) > 1;
+            bool contaminated = edges.Any(edge =>
+                (edge.Destination == destination && edge.Previous != chosen.Previous)
+                || (edge.Previous == chosen.Previous && edge.Destination != destination));
+            int shared = Math.Min(destination.Character.PassageCount, chosen.Previous.Character.PassageCount);
+            bool eligible = shared >= 50 || (shared >= 10 && destination.Rank <= 10);
             matches.Add(new CarryOverMatch(
-                match.CharacterId,
-                match.Previous.Character,
-                match.Band,
-                ambiguous));
+                destination.Character.CharacterId,
+                chosen.Previous.Character,
+                chosen.Band,
+                ambiguous,
+                contaminated,
+                shared,
+                destination.Rank,
+                eligible));
         }
         return matches;
     }
+    internal static CarriedCharacter[] RankSource(IEnumerable<CarriedCharacter> characters) =>
+        RankPrevious(characters).Select(row => row.Character).ToArray();
+
+    internal static bool HasDestinationEvidence(AnalysisResult analysis, CarriedCharacter previous)
+    {
+        NameKeys previousNames = ReadNames(previous.DisplayName, previous.Aliases);
+        return RankDestinations(analysis.Characters)
+            .Any(destination => BandFor(destination.Names, previousNames) != CarryOverBand.None);
+    }
+
+
+    private static DestinationRow[] RankDestinations(IEnumerable<CharacterReview> characters) =>
+        characters
+            .Where(character => IsRankableName(character.DisplayName))
+            .Select(character => new DestinationRow(character, ReadNames(character.DisplayName, character.Aliases)))
+            .OrderByDescending(row => row.Character.PassageCount)
+            .ThenBy(row => row.Character.DisplayName, StringComparer.Ordinal)
+            .ThenBy(row => row.Character.CharacterId, StringComparer.Ordinal)
+            .Select((row, index) => row with { Rank = index + 1 })
+            .ToArray();
+
+    private static PreviousRow[] RankPrevious(IEnumerable<CarriedCharacter> characters) =>
+        characters
+            .Where(character => IsRankableName(character.DisplayName))
+            .Select(character => new PreviousRow(character, ReadNames(character.DisplayName, character.Aliases)))
+            .OrderByDescending(row => row.Character.PassageCount)
+            .ThenBy(row => row.Character.DisplayName, StringComparer.Ordinal)
+            .ThenBy(row => row.Character.CharacterId, StringComparer.Ordinal)
+            .Select((row, index) => row with { Rank = index + 1 })
+            .ToArray();
 
     private static bool IsPlaceholder(string displayName)
     {
@@ -134,124 +186,45 @@ internal static class CarryOverMatching
         return true;
     }
 
-    private static HashSet<string> ManualAssignmentIds(IReadOnlyList<CarriedAssignment> assignments)
+    private static bool IsStaticName(string displayName) => StaticNames.Contains(NormalizeName(displayName));
+    private static bool IsRankableName(string displayName)
     {
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (CarriedAssignment assignment in assignments)
-        {
-            if (!string.Equals(assignment.Provenance, ManualProvenance, StringComparison.OrdinalIgnoreCase))
-                continue;
-            ids.Add(assignment.Role);
-            if (assignment.CharacterId is not null)
-                ids.Add(assignment.CharacterId);
-        }
-        return ids;
+        string normalized = NormalizeName(displayName);
+        return normalized.Length > 0 && !IsStaticName(displayName) && !IsPlaceholder(displayName);
     }
 
     private static NameKeys ReadNames(string displayName, IReadOnlyList<string> aliases)
     {
         string display = NormalizeName(displayName);
-        var aliasesSet = new HashSet<string>(StringComparer.Ordinal);
-        var keys = new List<NameKey>(aliases.Count + 1);
+        if (display.Length == 0 || GenericAliases.Contains(display))
+            display = "";
+        var distinctiveAliases = new HashSet<string>(StringComparer.Ordinal);
+        var keys = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         if (display.Length > 0 && seen.Add(display))
-            keys.Add(NewKey(display));
+            keys.Add(display);
         foreach (string alias in aliases)
         {
             string key = NormalizeName(alias);
-            if (key.Length == 0)
+            if (key.Length == 0 || GenericAliases.Contains(key))
                 continue;
-            aliasesSet.Add(key);
+            distinctiveAliases.Add(key);
             if (seen.Add(key))
-                keys.Add(NewKey(key));
+                keys.Add(key);
         }
-        return new NameKeys(display, keys.ToArray(), aliasesSet);
+        return new NameKeys(display, distinctiveAliases.ToArray(), keys.ToArray());
     }
-
-    private static NameKey NewKey(string text) => new(text, text.Split(' '));
 
     private static CarryOverBand BandFor(NameKeys current, NameKeys previous)
     {
-        if (IsExact(current, previous))
+        if (current.DisplayName.Length > 0 && current.DisplayName == previous.DisplayName)
             return CarryOverBand.Exact;
-        if (SharesKey(current, previous))
+        if (current.Aliases.Any(previous.Keys.Contains)
+            || previous.Aliases.Any(current.Keys.Contains))
+        {
             return CarryOverBand.Alias;
-        if (HasPartialKey(current.Keys, previous.Keys))
-            return CarryOverBand.Partial;
+        }
         return CarryOverBand.None;
-    }
-
-    private static bool IsExact(NameKeys current, NameKeys previous) =>
-        (current.DisplayName.Length > 0 && current.DisplayName == previous.DisplayName)
-        || (current.DisplayName.Length > 0 && previous.Aliases.Contains(current.DisplayName))
-        || (previous.DisplayName.Length > 0 && current.Aliases.Contains(previous.DisplayName));
-
-    private static bool SharesKey(NameKeys current, NameKeys previous)
-    {
-        foreach (NameKey left in current.Keys)
-        {
-            foreach (NameKey right in previous.Keys)
-            {
-                if (left.Text == right.Text)
-                    return true;
-            }
-        }
-        return false;
-    }
-
-    private static bool HasPartialKey(NameKey[] left, NameKey[] right)
-    {
-        foreach (NameKey candidate in left)
-        {
-            foreach (NameKey other in right)
-            {
-                if (ContainsTokens(candidate, other) || ContainsTokens(other, candidate))
-                    return true;
-            }
-        }
-        return false;
-    }
-
-    private static bool ContainsTokens(NameKey inner, NameKey outer)
-    {
-        if (inner.Tokens.Length > outer.Tokens.Length)
-            return false;
-        for (int start = 0; start + inner.Tokens.Length <= outer.Tokens.Length; start++)
-        {
-            int offset = 0;
-            while (offset < inner.Tokens.Length && inner.Tokens[offset] == outer.Tokens[start + offset])
-                offset++;
-            if (offset == inner.Tokens.Length)
-                return true;
-        }
-        return false;
-    }
-
-    private static int CompareCandidates(PreviousRow left, PreviousRow right)
-    {
-        if (left.Manual != right.Manual)
-            return left.Manual ? -1 : 1;
-
-        int byPassages = right.Character.PassageCount.CompareTo(left.Character.PassageCount);
-        if (byPassages != 0)
-            return byPassages;
-
-        return CompareIdentities(left.Character.CharacterId, right.Character.CharacterId);
-    }
-
-    private static int CompareIdentities(string left, string right)
-    {
-        bool leftNumeric = long.TryParse(left, out long leftValue);
-        bool rightNumeric = long.TryParse(right, out long rightValue);
-        if (leftNumeric != rightNumeric)
-            return leftNumeric ? -1 : 1;
-        if (leftNumeric)
-        {
-            int byValue = leftValue.CompareTo(rightValue);
-            if (byValue != 0)
-                return byValue;
-        }
-        return string.CompareOrdinal(left, right);
     }
 
     private static string TrimEdges(string value)
@@ -285,15 +258,17 @@ internal static class CarryOverMatching
         return value;
     }
 
-    private readonly record struct NameKey(string Text, string[] Tokens);
+    private sealed record NameKeys(string DisplayName, string[] Aliases, string[] Keys);
 
-    private sealed record NameKeys(string DisplayName, NameKey[] Keys, HashSet<string> Aliases);
+    private sealed record DestinationRow(CharacterReview Character, NameKeys Names)
+    {
+        internal int Rank { get; init; }
+    }
 
-    private sealed record PreviousRow(CarriedCharacter Character, NameKeys Names, bool Manual);
+    private sealed record PreviousRow(CarriedCharacter Character, NameKeys Names)
+    {
+        internal int Rank { get; init; }
+    }
 
-    private readonly record struct PendingMatch(
-        string CharacterId,
-        PreviousRow Previous,
-        CarryOverBand Band,
-        int CandidateCount);
+    private sealed record Edge(DestinationRow Destination, PreviousRow Previous, CarryOverBand Band);
 }

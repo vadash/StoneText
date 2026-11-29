@@ -247,6 +247,7 @@ public sealed partial class BookWorkflow
                 facts.AnalysisAttempted = false;
                 facts.CarryOver = null;
                 facts.CarriedCast = null;
+                facts.CarryOverReview = null;
                 facts.Assignments.Clear();
                 facts.CastingNotes.Clear();
                 facts.RestoredCharacters = [];
@@ -424,14 +425,12 @@ public sealed partial class BookWorkflow
 
     private AnalysisResult CommitResult(ImportResult import, AnalysisResult result)
     {
+        CarryOverReview? reviewed = null;
+        string? sourceFileName = null;
         // The roles and the assignments they are keyed against publish together: the analysis
         // result and the previous book voices are never visible at the same time. The cast lands
         // at round 0 with the automatic choices dropped and the manual choices for surviving
         // roles kept, in the same write that publishes the new roles.
-        string? sourceFileName = null;
-        int applied = 0;
-        int dropped = 0;
-        int conflicts = 0;
         _state.Update(facts =>
         {
             facts.Analysis = result;
@@ -445,34 +444,28 @@ public sealed partial class BookWorkflow
                 facts.Assignments[roleKey] = assignment;
             facts.CastingNotes.Clear();
             facts.CastRound = 0;
-            facts.CarriedCast = facts.CarryOver is { } source
-                ? CarriedCast.Apply(
-                    result,
-                    source,
-                    roles,
-                    facts.Assignments,
-                    facts.Catalog,
-                    facts.AccentSelection,
-                    _excludedVoices(),
-                    _providers)
-                : null;
-            if (facts.CarryOver is { } carried)
+            facts.CarriedCast = null;
+            if (facts.CarryOver is { } source)
             {
-                sourceFileName = carried.FileName;
-                applied = facts.CarriedCast?.Rows.Count(row => row.Applied) ?? 0;
-                dropped = facts.CarriedCast?.Rows.Count(row => !row.Applied && !row.UserDropped) ?? 0;
-                conflicts = facts.CarriedCast?.Rows.Count(row => row.Ambiguous) ?? 0;
+                sourceFileName = source.FileName;
+                reviewed = CarryOverReviewBuilder.Build(
+                    result, source, ReadCastCore(facts), _excludedVoices(), _providers);
+                facts.CarryOverReview = reviewed;
+            }
+            else
+            {
+                facts.CarryOverReview = null;
             }
         });
-        if (sourceFileName is not null)
+        if (reviewed is not null)
         {
             Log.Information(
-                "Carry over {BookEvent}: {SourceFileName} applied {Applied}, dropped {Dropped}, conflicts {Conflicts}.",
-                "carry-over-applied",
-                sourceFileName,
-                applied,
-                dropped,
-                conflicts);
+                "Carry over {BookEvent}: {SourceFileName} reviewed {Certain} certain, {Uncertain} uncertain, {MinorHidden} minor hidden.",
+                "carry-over-reviewed",
+                sourceFileName!,
+                reviewed.CertainCount,
+                reviewed.UncertainCount,
+                reviewed.MinorHiddenCount);
         }
         return result;
     }

@@ -2,13 +2,14 @@ namespace StoneText.App.Workflow;
 
 /// <summary>
 /// One exported book's cast, read from the metadata document the user picked on the Book screen:
-/// the file name the screen shows and the two arrays a later carry-over step matches. The source
-/// is a proposal attached to the live book only; it changes no cast row by itself.
+/// the file name the screen shows, the optional source path, and the two arrays a later carry-over
+/// step matches. The source is a proposal attached to the live book only; it changes no cast row.
 /// </summary>
 internal sealed record CarryOverSource(
     string FileName,
     IReadOnlyList<CarriedCharacter> Characters,
-    IReadOnlyList<CarriedAssignment> Assignments);
+    IReadOnlyList<CarriedAssignment> Assignments,
+    string? SourcePath = null);
 
 /// <summary>
 /// One carried character row: the identity the exported cast was built from, its display name and

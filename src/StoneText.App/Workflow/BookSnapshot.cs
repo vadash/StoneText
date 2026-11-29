@@ -44,9 +44,9 @@ internal sealed record ChapterInclusion(string ConversionId, int SpinePosition, 
 /// on a background thread while the screens read it.
 /// <see cref="CarryOver"/> is the carry-over source attached to the live book, or null when none
 /// is attached; it describes the picked document only and never a cast row.
-/// <see cref="CarriedCast"/> is the layer the current analysis applied from that source, or null
-/// until a successful analysis with a source runs and after every clear; it describes the applied
-/// cast rows and the automatic hints that came with them.
+/// <see cref="CarryOverReview"/> is the pending candidate review built from the attached source,
+/// or null when no source was attached. It describes proposals only and never changes the cast.
+/// <see cref="CarriedCast"/> remains null during pending review; it describes an applied layer.
 /// </summary>
 internal sealed record BookSnapshot(
     ImportResult? Import,
@@ -60,7 +60,8 @@ internal sealed record BookSnapshot(
     bool AnalysisAttempted,
     bool AnalysisInFlight,
     CarryOverSource? CarryOver,
-    CarriedCastLayer? CarriedCast)
+    CarriedCastLayer? CarriedCast,
+    CarryOverReview? CarryOverReview = null)
 {
     /// <summary>Whether a live import exists, so the book has chapters and a cast.</summary>
     public bool HasImport => Import is not null;

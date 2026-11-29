@@ -236,7 +236,8 @@ internal sealed class BookState
         _facts.AnalysisAttempted,
         _facts.AnalysisRun is not null,
         _facts.CarryOver,
-        _facts.CarriedCast);
+        _facts.CarriedCast,
+        _facts.CarryOverReview);
 
     /// <summary>
     /// One active run: a scope-owned cancellation source plus the exactly-once settle handshake.
@@ -273,8 +274,8 @@ internal sealed class BookState
 
 /// <summary>
 /// The mutable facts the one book gate guards. Only the import, the analysis, the catalog, the
-/// cast, the conversion status, the unfinished conversion, the attached carry-over source, and
-/// the single analysis attempt live here; the injected services stay on the workflow.
+/// cast, the conversion status, the unfinished conversion, the attached carry-over source, its
+/// pending review, and the single analysis attempt live here; injected services stay on the workflow.
 /// </summary>
 internal sealed class BookFacts
 {
@@ -336,9 +337,11 @@ internal sealed class BookFacts
     // enforces; a fresh import and a whole-book clear drop it, while an analysis keeps it in place.
     internal CarryOverSource? CarryOver;
 
-    // The layer the last successful analysis applied from the attached source, or null when no
-    // source was attached and after every clear. It is written in the same update that publishes
-    // the analysis and the assignments it describes, so a reader never sees one without the other.
+    // The legacy applied layer stays null during pending review and clears with the book.
     internal CarriedCastLayer? CarriedCast;
+
+    // The candidate review publishes with the successful analysis that built it. It never writes
+    // character assignments, and a fresh import or whole-book clear drops it.
+    internal CarryOverReview? CarryOverReview;
 
 }

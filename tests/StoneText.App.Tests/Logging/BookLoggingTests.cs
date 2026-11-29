@@ -291,7 +291,7 @@ public sealed class BookLoggingTests
     }
 
     [Fact]
-    public void Attaching_and_applying_a_carry_over_logs_information_lines_with_the_counts()
+    public void Attaching_and_reviewing_a_carry_over_logs_information_lines_with_the_counts()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("book-logging-carry-over-apply");
         string dataRoot = Path.Combine(caseDirectory, "data");
@@ -318,11 +318,12 @@ public sealed class BookLoggingTests
         Assert.Equal(imported.ConversionId, Text(attached, "ConversionId"));
         Assert.Equal("cast.json", Text(attached, "SourceFileName"));
 
-        LogEvent applied = Assert.Single(
+        LogEvent reviewed = Assert.Single(
             logs.AtLevel(LogEventLevel.Information),
-            logEvent => Text(logEvent, "BookEvent") == "carry-over-applied");
-        Assert.Equal(1, Number(applied, "Applied"));
-        Assert.Equal(0, Number(applied, "Dropped"));
+            logEvent => Text(logEvent, "BookEvent") == "carry-over-reviewed");
+        Assert.Equal(0, Number(reviewed, "Certain"));
+        Assert.Equal(0, Number(reviewed, "Uncertain"));
+        Assert.Equal(1, Number(reviewed, "MinorHidden"));
         Assert.Empty(logs.AtLevel(LogEventLevel.Error));
     }
 

@@ -1,0 +1,237 @@
+using StoneText.App.Analysis;
+using StoneText.App.Speech;
+
+namespace StoneText.App.Workflow;
+
+/// <summary>The pending candidate review one successful analysis builds from an attached source.</summary>
+internal sealed record CarryOverReview(
+    string SourcePath,
+    IReadOnlyList<CarryOverCandidate> Candidates,
+    int MinorHiddenCount)
+{
+    internal bool Pending { get; init; } = true;
+    internal int SelectedCount => Candidates.Count(candidate => candidate.Selected);
+    internal int CertainCount => Candidates.Count(candidate => candidate.IsCertain);
+    internal int UncertainCount => Candidates.Count(candidate => !candidate.IsCertain && IsVisible(candidate));
+
+    private static bool IsVisible(CarryOverCandidate candidate) => candidate.Eligible || candidate.ImportantUnmatched;
+}
+
+/// <summary>One destination candidate or important unmatched source issue.</summary>
+internal sealed record CarryOverCandidate(
+    string CharacterId,
+    string SourceCharacterId,
+    string DisplayName,
+    string SourceDisplayName,
+    int PassageCount,
+    int SourcePassageCount,
+    int SharedPassages,
+    int DestinationRank,
+    int SourceRank,
+    CarryOverBand MatchBand,
+    bool Ambiguous,
+    bool Contaminated,
+    bool Eligible,
+    VoiceReference? Voice,
+    VoiceProvenance? Provenance,
+    string? ConflictReason,
+    bool ImportantUnmatched = false,
+    bool Selected = false,
+    bool Applied = false,
+    bool Stale = false)
+{
+    internal bool IsCertain =>
+        Eligible
+        && !ImportantUnmatched
+        && MatchBand == CarryOverBand.Exact
+        && !Ambiguous
+        && !Contaminated
+        && Voice is not null
+        && ConflictReason is null;
+
+    internal bool CanSelect =>
+        Eligible
+        && !ImportantUnmatched
+        && !Ambiguous
+        && !Contaminated
+        && Voice is not null
+        && ConflictReason is null;
+
+    internal string Evidence => MatchBand switch
+    {
+        CarryOverBand.Exact => "Exact display-name match.",
+        CarryOverBand.Alias => "Distinctive alias match.",
+        _ => "Important source character has no destination match.",
+    };
+}
+
+/// <summary>Builds review candidates without changing the analyzed cast.</summary>
+internal static class CarryOverReviewBuilder
+{
+    private const string ManualProvenance = "manual";
+
+    private static readonly HashSet<string> StaticRoleKeys = new(StringComparer.Ordinal)
+    {
+        "narrator",
+        "fallback-female",
+        "fallback-male",
+        "unknown-speaker",
+    };
+
+    internal static CarryOverReview Build(
+        AnalysisResult analysis,
+        CarryOverSource source,
+        CastSnapshot cast,
+        IReadOnlySet<VoiceReference> banned,
+        TtsProviderRegistry providers)
+    {
+        IReadOnlyList<CarryOverMatch> matches = CarryOverMatching.Match(analysis, source);
+        Dictionary<string, CharacterReview> destinations = analysis.Characters
+            .ToDictionary(character => character.CharacterId, StringComparer.Ordinal);
+        CarriedCharacter[] rankedSources = CarryOverMatching.RankSource(source.Characters);
+        Dictionary<string, int> sourceRanks = rankedSources
+            .Select((character, index) => (character.CharacterId, Rank: index + 1))
+            .ToDictionary(entry => entry.CharacterId, entry => entry.Rank, StringComparer.Ordinal);
+        var candidates = new List<CarryOverCandidate>(matches.Count);
+        var evidencedSources = new HashSet<string>(StringComparer.Ordinal);
+        foreach (CarryOverMatch match in matches)
+        {
+            CharacterReview destination = destinations[match.CharacterId];
+            CastRole? role = cast.Roles.FirstOrDefault(candidate =>
+                candidate.Kind == CastRoleKind.Character && candidate.CharacterId == match.CharacterId);
+            evidencedSources.Add(match.Previous.CharacterId);
+            (VoiceReference? voice, VoiceProvenance? provenance, string? voiceReason) =
+                ResolveVoice(source, match.Previous.CharacterId, role, cast, banned, providers);
+            string? reason = MatchReason(match, voiceReason);
+            candidates.Add(new CarryOverCandidate(
+                destination.CharacterId,
+                match.Previous.CharacterId,
+                destination.DisplayName,
+                match.Previous.DisplayName,
+                destination.PassageCount,
+                match.Previous.PassageCount,
+                match.SharedPassages,
+                match.DestinationRank,
+                sourceRanks[match.Previous.CharacterId],
+                match.Band,
+                match.Ambiguous,
+                match.Contaminated,
+                match.Eligible,
+                voice,
+                provenance,
+                reason));
+        }
+
+        for (int index = 0; index < rankedSources.Length; index++)
+        {
+            CarriedCharacter previous = rankedSources[index];
+            int rank = index + 1;
+            if (evidencedSources.Contains(previous.CharacterId)
+                || CarryOverMatching.HasDestinationEvidence(analysis, previous)
+                || !IsImportant(previous.PassageCount, rank))
+            {
+                continue;
+            }
+            candidates.Add(new CarryOverCandidate(
+                CharacterId: "",
+                SourceCharacterId: previous.CharacterId,
+                DisplayName: "",
+                SourceDisplayName: previous.DisplayName,
+                PassageCount: 0,
+                SourcePassageCount: previous.PassageCount,
+                SharedPassages: 0,
+                DestinationRank: 0,
+                SourceRank: rank,
+                MatchBand: CarryOverBand.None,
+                Ambiguous: false,
+                Contaminated: false,
+                Eligible: false,
+                Voice: null,
+                Provenance: null,
+                ConflictReason: "No destination character matches this important source character.",
+                ImportantUnmatched: true));
+        }
+
+        return new CarryOverReview(
+            source.SourcePath ?? source.FileName,
+            candidates,
+            matches.Count(match => !match.Eligible));
+    }
+
+
+    private static bool IsImportant(int passages, int rank) => passages >= 50 || (passages >= 10 && rank <= 10);
+
+    private static string? MatchReason(CarryOverMatch match, string? voiceReason)
+    {
+        var reasons = new List<string>(3);
+        if (match.Ambiguous)
+            reasons.Add("Name evidence is not one-to-one.");
+        if (match.Contaminated)
+            reasons.Add("Distinctive aliases also match another character.");
+        if (voiceReason is not null)
+            reasons.Add(voiceReason);
+        return reasons.Count == 0 ? null : string.Join(' ', reasons);
+    }
+
+    private static (VoiceReference? Voice, VoiceProvenance? Provenance, string? Reason) ResolveVoice(
+        CarryOverSource source,
+        string previousCharacterId,
+        CastRole? role,
+        CastSnapshot cast,
+        IReadOnlySet<VoiceReference> banned,
+        TtsProviderRegistry providers)
+    {
+        CarriedAssignment? previous = PreviousAssignment(source, previousCharacterId);
+        if (previous is null)
+            return (null, null, "The source character has no voice assignment.");
+        if (role is null)
+            return (null, null, "The destination character is no longer in the cast.");
+
+        var voice = new VoiceReference(previous.Provider, previous.VoiceId);
+        VoiceProvenance provenance = string.Equals(previous.Provenance, ManualProvenance, StringComparison.OrdinalIgnoreCase)
+            ? VoiceProvenance.Manual
+            : VoiceProvenance.Automatic;
+        VoiceFacts.VoiceFact facts = VoiceFacts.For(voice, cast.Catalog, providers);
+        if (!facts.ProviderAvailable)
+            return (voice, provenance, facts.AvailabilityReason ?? $"The {voice.Provider} provider cannot run.");
+        if (facts.Record is null)
+            return (voice, provenance, $"{voice.VoiceId} is not in the current voice catalog.");
+        if (!facts.Record.Available)
+            return (voice, provenance, facts.Record.ProblemReason ?? $"{voice.VoiceId} is not usable.");
+
+        CastRoleState? holder = cast.RoleStates.FirstOrDefault(state =>
+            state.Role.RoleKey != role.RoleKey && state.Assignment?.Voice == voice);
+        if (holder is not null)
+            return (voice, provenance, $"{holder.Role.DisplayName} already holds this voice.");
+
+        if (provenance == VoiceProvenance.Automatic)
+        {
+            string? ineligible = CastingEligibility.IneligibleVoiceReason(
+                facts.Record,
+                role.Preference ?? CastingPreference.Unrestricted,
+                cast.Accents,
+                banned);
+            if (ineligible is not null)
+                return (voice, provenance, ineligible);
+        }
+        return (voice, provenance, null);
+    }
+
+    private static CarriedAssignment? PreviousAssignment(CarryOverSource source, string previousCharacterId)
+    {
+        CarriedAssignment? byCharacter = null;
+        foreach (CarriedAssignment assignment in source.Assignments)
+        {
+            if (StaticRoleKeys.Contains(assignment.Role))
+                continue;
+            if (string.Equals(assignment.Role, previousCharacterId, StringComparison.Ordinal))
+                return assignment;
+            if (byCharacter is null
+                && string.Equals(assignment.CharacterId, previousCharacterId, StringComparison.Ordinal))
+            {
+                byCharacter = assignment;
+            }
+        }
+        return byCharacter;
+    }
+}
