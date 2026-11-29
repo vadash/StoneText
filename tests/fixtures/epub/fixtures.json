@@ -6,8 +6,8 @@
       "identifier": "urn:uuid:00000000-0000-0000-0000-000000000002",
       "chapters": 12,
       "words": 24,
-      "bytes": 4563,
-      "sha256": "38bf9a72ee675a1b87bd609b7bf1d67f1b9ece4a908c7e1dc388201061dcfa62",
+      "bytes": 4645,
+      "sha256": "9ac6fa8a06519bdc4fb986406e9a865174bf95bcee899b48ed319a2ef39acdcd",
       "provenance": "synthetic 12-chapter book with a reversed spine, authored by tests/StoneText.App.Tests/Fixtures/EpubFixtureSet.cs"
     },
     "alice-tome1.epub": {
@@ -15,8 +15,8 @@
       "identifier": "urn:uuid:c64a5eba-2f70-4f42-a3e1-alice0000011",
       "chapters": 2,
       "words": 4274,
-      "bytes": 11786,
-      "sha256": "153684ef273507ffdd69fd8c204177edfffebc8b0a672a0b45ff9da53270b848",
+      "bytes": 11794,
+      "sha256": "5ca71d91e564511a8fdadb817cd1b6141f11751774caa8393ca1fe5502cc1980",
       "provenance": "Alice's Adventures in Wonderland, Project Gutenberg ebook #11 (public domain); analysis payload is chapters 1-2, committed as tests/fixtures/epub/sources/alice-tome1",
       "excludedChapterProbe": "“Curiouser and curiouser!” cried Alice (she was so much surp"
     },
@@ -25,8 +25,8 @@
       "identifier": "urn:uuid:0c45e1a2-7d30-4f5e-9a6b-c4a7aa021021",
       "chapters": 2,
       "words": 123,
-      "bytes": 2118,
-      "sha256": "953b5166ac9692e2bb25ff86e6acae2b149863c8c5c8aeea896d0980f04271cc",
+      "bytes": 2125,
+      "sha256": "5628f32f3708e6944d5cb3eb7959fdefa7291d9a75c6191505e0ab5d806fd48e",
       "provenance": "synthetic two-character dialogue engineered for known adjacency: alternating attributed exchanges, one unattributed quote, one narration sentence between quotes",
       "characters": "Ella, Marcus"
     },
@@ -35,8 +35,8 @@
       "identifier": "urn:uuid:00000000-0000-0000-0000-000000000500",
       "chapters": 500,
       "words": 1000,
-      "bytes": 142954,
-      "sha256": "e6c300c34fe9b9d89c291e5016f80128a80284e9b07c7b751002cc20fb5273b6",
+      "bytes": 146752,
+      "sha256": "ef7ae072aa1cb8d7e18af8bee415611449d35c0d8811034efcadafd86fed712e",
       "provenance": "synthetic 500-chapter book that proves the bounded virtualized chapter list, authored by tests/StoneText.App.Tests/Fixtures/EpubFixtureSet.cs"
     }
   }
