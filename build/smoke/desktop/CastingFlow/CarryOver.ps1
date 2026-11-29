@@ -531,4 +531,3 @@ function Invoke-CarryOverWindowCloses {
     Close-AppWindow $State.Window
     Add-EvidenceStep -Steps $State.Steps -Step @{ step = 'window-closed' }
 }
-
