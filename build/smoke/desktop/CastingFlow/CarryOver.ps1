@@ -331,7 +331,7 @@ function Invoke-CarryOverStaticsFillUnassigned {
 # drops one applied voice, then proves rename requires Refresh matches and explicit Reconfirm.
 function Invoke-CarryOverPendingActions {
     param($State)
-    $steps = $State.Steps
+    $job = $State.Job
     $mainHwnd = $State.MainHwnd
     $null = Invoke-RailEntry $mainHwnd 'RailCarryOver' 'CarryOverHeader'
     $rowElements = @(Wait-CarryOverRows $mainHwnd -ExpectedRows 5)
@@ -344,6 +344,7 @@ function Invoke-CarryOverPendingActions {
     $uncertainHeading = Find-ElementById $mainHwnd 'CarryOverUncertainHeading'
     $applyButton = Find-ElementById $mainHwnd 'CarryOverApplySelected'
     $selectButton = Find-ElementById $mainHwnd 'CarryOverSelectCertain'
+    $checkButton = Find-ElementById $mainHwnd 'CarryOverCheckUncertain'
     Add-EvidenceStep -Steps $steps -Step @{
         step             = 'review-initial'
         summary          = (Read-ElementName $mainHwnd 'CarryOverSummary')
@@ -354,11 +355,68 @@ function Invoke-CarryOverPendingActions {
         selectEnabled    = ($null -ne $selectButton -and $selectButton.Current.IsEnabled)
         applyEnabled     = ($null -ne $applyButton -and $applyButton.Current.IsEnabled)
         states           = @($initialReads | ForEach-Object { [string]$_.state } | Select-Object -Unique)
+        checkEnabled   = ($null -ne $checkButton -and $checkButton.Current.IsEnabled)
     }
+
+    # The staged .env is blank, so the optional action fails before constructing a wire client.
+    # Dave is the safe alias-only Uncertain row; its local selection and pending state must survive.
+    if ($null -eq $checkButton -or -not $checkButton.Current.IsEnabled) {
+        throw "the semantic check button is unavailable beside the safe Uncertain row."
+    }
+    $uncertainBefore = Get-CarryOverRowState $mainHwnd '2'
+    $uncertainToggle = Find-ElementById $mainHwnd 'CarryOverRowSelect:2'
+    $summaryBeforeSemantic = Read-ElementName $mainHwnd 'CarryOverSummary'
+    $selectionBeforeSemantic = if ($null -eq $uncertainToggle) { '' } else { [string]$uncertainToggle.Current.ToggleState }
+    $envText = if (Test-Path -LiteralPath ([string]$job.LlmEnvFile) -PathType Leaf) {
+        Get-Content -LiteralPath ([string]$job.LlmEnvFile) -Raw
+    } else { $null }
+    Invoke-UiaElement -Element $checkButton
+    $semanticFailure = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 20 `
+        -Description 'the inline semantic failure with no usable .env entry' `
+        -Probe {
+        $text = Read-ElementName $mainHwnd 'CarryOverSemanticFailure'
+        if (-not [string]::IsNullOrWhiteSpace($text)) { $text } else { $null }
+    } -StateOf { param($value) "semantic failure '$(Read-ElementName $mainHwnd 'CarryOverSemanticFailure')'" }
+    $uncertainAfter = Get-CarryOverRowState $mainHwnd '2'
+    $uncertainToggleAfter = Find-ElementById $mainHwnd 'CarryOverRowSelect:2'
+    $selectionAfterSemantic = if ($null -eq $uncertainToggleAfter) { '' } else { [string]$uncertainToggleAfter.Current.ToggleState }
+    $summaryAfterSemantic = Read-ElementName $mainHwnd 'CarryOverSummary'
+    $failureElement = Find-ElementById $mainHwnd 'CarryOverSemanticFailure'
+    Add-EvidenceStep -Steps $steps -Step @{
+        step              = 'semantic-unavailable'
+        buttonName        = [string]$checkButton.Current.Name
+        buttonEnabled     = [bool]$checkButton.Current.IsEnabled
+        llmEnvEmpty       = [string]::IsNullOrWhiteSpace($envText)
+        roleKey           = '2'
+        matchBefore       = [string]$uncertainBefore.match
+        stateBefore       = [string]$uncertainBefore.state
+        selectionBefore   = $selectionBeforeSemantic
+        failureText       = [string]$semanticFailure
+        failureVisible    = ($null -ne $failureElement -and -not $failureElement.Current.IsOffscreen)
+        matchAfter        = [string]$uncertainAfter.match
+        stateAfter        = [string]$uncertainAfter.state
+        selectionAfter    = $selectionAfterSemantic
+        summaryBefore     = $summaryBeforeSemantic
+        summaryAfter      = $summaryAfterSemantic
+        localUnchanged    = ($uncertainBefore.state -eq $uncertainAfter.state -and
+            $uncertainBefore.match -eq $uncertainAfter.match -and
+            $selectionBeforeSemantic -eq $selectionAfterSemantic -and
+            $summaryBeforeSemantic -eq $summaryAfterSemantic)
+    }
+
+    # Local matching remains usable: select Dave by hand, then Select certain adds the other
+    # three Certain rows. The duplicate Sonia candidate is removed before Apply below.
+    Invoke-UiaElement -Element $uncertainToggleAfter
+    $null = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 20 `
+        -Description 'the local Uncertain alias to remain selectable after semantic failure' `
+        -Probe {
+        $text = Read-ElementName $mainHwnd 'CarryOverSummary'
+        if ($text -like '1 selected *') { $text } else { $null }
+    } -StateOf { param($value) "summary '$(Read-ElementName $mainHwnd 'CarryOverSummary')'" }
 
     Invoke-ButtonById $mainHwnd 'CarryOverSelectCertain'
     $selectedSummary = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 20 `
-        -Description 'Select certain to select all four safe Certain rows' `
+        -Description 'Select certain to add the three remaining Certain rows' `
         -Probe {
         $text = Read-ElementName $mainHwnd 'CarryOverSummary'
         if ($text -like '4 selected *') { $text } else { $null }

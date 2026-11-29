@@ -10,11 +10,11 @@
     the leftover worker pids, and the staged substitutions. This seam decides PASS/FAIL and the
     process exit code from them. The scenario proves what no unit seam can see: the rail entry
     that stays shut until a source is attached, the real OS picker over <DATA>/books, the pending
-    review after analysis with zero default selection and conditional groups, Select certain and
-    Apply selected writing an applied state, Drop returning a role to unassigned, Refresh and
-    Reconfirm after rename, the app's randomize preview wall time at 500 characters, and the
-    analyzed book's Replace behavior. Matching rules and the preview target belong to unit tests;
-    no criterion here restates either.
+    review after analysis with zero default selection and conditional groups, the unavailable LLM's
+    inline failure with unchanged local selection, Select certain and Apply selected writing an
+    applied state, Drop returning a role to unassigned, Refresh and Reconfirm after rename, the
+    app's randomize preview wall time at 500 characters, and the analyzed book's Replace behavior.
+    Matching rules and the preview target belong to unit tests; no criterion here restates either.
 #>
 
 function Invoke-CarryOverSurfaceVerdict {
@@ -32,6 +32,7 @@ function Invoke-CarryOverSurfaceVerdict {
     $labels = Get-VerdictStep -Steps $workerSteps -Name 'step-labels'
     $preview = Get-VerdictStep -Steps $workerSteps -Name 'preview-duration'
     $initial = Get-VerdictStep -Steps $workerSteps -Name 'review-initial'
+    $semantic = Get-VerdictStep -Steps $workerSteps -Name 'semantic-unavailable'
     $selected = Get-VerdictStep -Steps $workerSteps -Name 'review-selected'
     $applied = Get-VerdictStep -Steps $workerSteps -Name 'review-applied'
     $drop = Get-VerdictStep -Steps $workerSteps -Name 'row-drop'
@@ -47,7 +48,7 @@ function Invoke-CarryOverSurfaceVerdict {
     $summaryText = if ($null -ne $initial) { [string]$initial.summary } else { '' }
     $summaryMatch = [regex]::Match($summaryText,
         '(\d+) selected \u00b7 (\d+) certain \u00b7 (\d+) uncertain \u00b7 (\d+) minor hidden \u00b7 pending')
-    $expectedCounts = @(0, 4, 1, 0)
+    $expectedCounts = @(0, 3, 2, 0)
     $summaryOk = $summaryMatch.Success
     if ($summaryOk) {
         for ($index = 0; $index -lt $expectedCounts.Count; $index++) {
@@ -98,10 +99,29 @@ function Invoke-CarryOverSurfaceVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'review-initial.applyEnabled' `
         -Condition ($null -ne $initial -and -not [bool]$initial.applyEnabled)
 
+    Add-VerdictFailure -Failed $Failed -Name 'semantic-unavailable.buttonName' `
+        -Condition ($null -ne $semantic -and [string]$semantic.buttonName -eq 'Check uncertain with LLM')
+    Add-VerdictFailure -Failed $Failed -Name 'semantic-unavailable.buttonEnabled' `
+        -Condition ($null -ne $semantic -and [bool]$semantic.buttonEnabled)
+    Add-VerdictFailure -Failed $Failed -Name 'semantic-unavailable.llmEnvEmpty' `
+        -Condition ($null -ne $semantic -and [bool]$semantic.llmEnvEmpty)
+    Add-VerdictFailure -Failed $Failed -Name 'semantic-unavailable.matchBefore' `
+        -Condition ($null -ne $semantic -and [string]$semantic.matchBefore -eq 'distinctive alias')
+    Add-VerdictFailure -Failed $Failed -Name 'semantic-unavailable.stateBefore' `
+        -Condition ($null -ne $semantic -and [string]$semantic.stateBefore -eq 'pending')
+    Add-VerdictFailure -Failed $Failed -Name 'semantic-unavailable.selectionBefore' `
+        -Condition ($null -ne $semantic -and [string]$semantic.selectionBefore -eq 'Off')
+    Add-VerdictFailure -Failed $Failed -Name 'semantic-unavailable.failureText' `
+        -Condition ($null -ne $semantic -and [string]$semantic.failureText -eq 'No online LLM is configured for semantic carry-over checks.')
+    Add-VerdictFailure -Failed $Failed -Name 'semantic-unavailable.failureVisible' `
+        -Condition ($null -ne $semantic -and [bool]$semantic.failureVisible)
+    Add-VerdictFailure -Failed $Failed -Name 'semantic-unavailable.localUnchanged' `
+        -Condition ($null -ne $semantic -and [bool]$semantic.localUnchanged)
+
     Add-VerdictFailure -Failed $Failed -Name 'review-selected.selectedSummary' `
-        -Condition ($null -ne $selected -and [string]$selected.selectedSummary -eq '4 selected · 4 certain · 1 uncertain · 0 minor hidden · pending')
+        -Condition ($null -ne $selected -and [string]$selected.selectedSummary -eq '4 selected · 3 certain · 2 uncertain · 0 minor hidden · pending')
     Add-VerdictFailure -Failed $Failed -Name 'review-selected.readySummary' `
-        -Condition ($null -ne $selected -and [string]$selected.readySummary -eq '3 selected · 4 certain · 1 uncertain · 0 minor hidden · pending')
+        -Condition ($null -ne $selected -and [string]$selected.readySummary -eq '3 selected · 3 certain · 2 uncertain · 0 minor hidden · pending')
     Add-VerdictFailure -Failed $Failed -Name 'review-selected.applyEnabled' `
         -Condition ($null -ne $selected -and [bool]$selected.applyEnabled)
     Add-VerdictFailure -Failed $Failed -Name 'review-applied.appliedCount' `

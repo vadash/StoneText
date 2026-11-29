@@ -15,6 +15,7 @@ function Invoke-CarryOverSurfacePrepare {
         -ExtraFiles @{
         SynthModeFile  = @{ Path = 'workers/edge/smoke-synth-mode.txt'; Value = 'synthesize-mp3' }
         SynthLogFile   = @{ Path = 'workers/edge/smoke-synth-log.txt'; Value = '' }
+        LlmEnvFile     = @{ Path = '.env'; Value = '' }
     }
     # The Replace bar's Import-button entry picks from the dialog's start folder, which is the
     # launch folder the app runs in, so the second committed book is installed beside the first.
@@ -32,6 +33,15 @@ function Invoke-CarryOverSurfacePrepare {
     $booksDir = Join-Path $stage.DataRoot 'books'
     New-Item -ItemType Directory -Force -Path $booksDir | Out-Null
     Copy-Item -LiteralPath $sourcePath -Destination (Join-Path $booksDir $sourceName) -Force
+    # Keep one safe alias-only Uncertain row for the optional semantic action. The committed
+    # fixture stays untouched; only this scenario's staged source changes Dave's display name.
+    $stagedSourcePath = Join-Path $booksDir $sourceName
+    $sourceDocument = Get-Content -LiteralPath $stagedSourcePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $dave = $sourceDocument.characters | Where-Object { $_.character_id -eq 'prev-dave' }
+    if ($null -eq $dave) { throw "carry-over source fixture has no prev-dave character." }
+    $dave.display_name = 'Davy'
+    $dave.aliases = @('Dave')
+    $sourceDocument | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $stagedSourcePath -Encoding UTF8
 
     $stage['SourceFileName'] = $sourceName
     $stage['ReplacementPath'] = Join-Path $stage.LaunchDir 'casting-automatic.epub'

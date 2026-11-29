@@ -23,7 +23,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         BookSnapshot current = _workflow.ReadSnapshot();
         return _semanticMatcher is not null
-            && _llmEntryCount > 0
             && !_checkingCarryOverSemantic
             && CanEditCarryOver(current)
             && current.CarryOverReview!.Candidates.Any(candidate => candidate.SemanticEligible);
@@ -45,6 +44,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         bool failed = false;
         try
         {
+            if (_llmEntryCount <= 0)
+                throw new CarryOverSemanticException("No online LLM is configured for semantic carry-over checks.");
             IReadOnlyList<CarryOverSemanticMatch> matches = await _semanticMatcher!(review, CancellationToken.None).ConfigureAwait(true);
             IReadOnlyList<CarryOverSemanticMatch> validated = CarryOverSemanticRunner.Validate(review, matches);
             int promoted = _workflow.ApplyCarryOverSemanticMatches(review, validated);

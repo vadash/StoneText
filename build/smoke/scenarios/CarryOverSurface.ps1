@@ -7,7 +7,7 @@
 $null = Assert-SmokeFlowParts -Name 'CarryOverSurface'
 
 New-SmokeScenario -Name 'CarryOverSurface' -OptIn -TimeoutSeconds 600 `
-    -WorkerFields @('AppDir', 'DataRoot', 'BookStem', 'SourceFileName', 'ReplacementPath', 'CharacterCount') `
+    -WorkerFields @('AppDir', 'DataRoot', 'BookStem', 'SourceFileName', 'ReplacementPath', 'CharacterCount', 'LlmEnvFile') `
     -Description 'Carry-over surface end to end over a deterministic 500-character fixture worker.' `
     -Prepare {
     param($smoke)
@@ -26,5 +26,5 @@ New-SmokeScenario -Name 'CarryOverSurface' -OptIn -TimeoutSeconds 600 `
 
 # Prepare.ps1     fixture staging: the app copy, the fixture analysis worker, the source document
 # ParentFlow.ps1  app launch, worker job, and the evidence report with its substitutions
-# WorkerFlow.ps1  catalog read, source pick, pending review, Select certain, Apply selected, Drop,
-#                 Refresh and Reconfirm, step labels, preview measurement, and the import lock
+# WorkerFlow.ps1  catalog read, source pick, pending review, offline semantic failure, Select
+#                 certain, Apply selected, Drop, Refresh/Reconfirm, labels, preview, import lock

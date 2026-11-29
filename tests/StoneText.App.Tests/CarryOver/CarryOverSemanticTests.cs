@@ -185,7 +185,7 @@ public sealed class CarryOverSemanticTests
             Samples: samples ?? []);
 
     private static CarryOverSemanticMatch Match(string characterId, string sourceCharacterId) =>
-        new(characterId, sourceCharacterId, CarryOverSemanticDecision.Match, CarryOverSemanticConfidence.High, "Same distinctive alias.", "Names align.");
+        new(characterId, sourceCharacterId, CarryOverSemanticDecision.Match, CarryOverSemanticConfidence.High, "Same distinctive alias.");
 
     private static OnlineWireClient Client(HttpClient http) =>
         new(http, [new OnlineEntry("test", "https://llm.example.com/v1", "key", "model", 8000, 2000, 0, null)], 1, ".");
@@ -200,7 +200,6 @@ public sealed class CarryOverSemanticTests
                 decision = match.Decision.ToString().ToLowerInvariant(),
                 confidence = match.Confidence.ToString().ToLowerInvariant(),
                 evidence = match.Evidence,
-                reason = match.Reason,
             }),
         }));
 

@@ -24,8 +24,7 @@ internal sealed record CarryOverSemanticMatch(
     string SourceCharacterId,
     CarryOverSemanticDecision Decision,
     CarryOverSemanticConfidence Confidence,
-    string Evidence,
-    string Reason);
+    string Evidence);
 
 internal sealed class CarryOverSemanticException(string message) : Exception(message);
 
@@ -60,7 +59,7 @@ internal sealed class CarryOverSemanticRunner(OnlineWireClient client)
         };
         OnlinePromptMessage[] messages =
         [
-            new("system", "Decide whether each proposed source and destination character is the same identity. Use names, distinctive aliases, passage counts, and the bounded destination samples. Generic titles and relationship aliases are not identity. Return one JSON object with a results array containing exactly one result per candidate. Each result needs character_id, source_character_id, decision (match, no_match, or unresolved), confidence (high, medium, or low), short evidence, and reason. A match must be one-to-one. Do not select or apply a voice."),
+            new("system", "Decide whether each proposed source and destination character is the same identity. Use names, distinctive aliases, passage counts, and the bounded destination samples. Generic titles and relationship aliases are not identity. Return one JSON object with a results array containing exactly one result per candidate. Each result needs character_id, source_character_id, decision (match, no_match, or unresolved), confidence (high, medium, or low), and short evidence. A match must be one-to-one. Do not select or apply a voice."),
             new("user", Encoding.UTF8.GetString(ConversionJson.SerializeToUtf8(request))),
         ];
         string content = await client.ChatAsync(
@@ -96,8 +95,7 @@ internal sealed class CarryOverSemanticRunner(OnlineWireClient client)
             if (!expected.Contains((match.CharacterId, match.SourceCharacterId))
                 || !seenCandidates.Add(match.CharacterId)
                 || !seenSources.Add(match.SourceCharacterId)
-                || !ShortText(match.Evidence)
-                || !ShortText(match.Reason))
+                || !ShortText(match.Evidence))
             {
                 throw new CarryOverSemanticException("The semantic carry-over response contained unknown, duplicate, or incomplete results.");
             }
@@ -145,8 +143,7 @@ internal sealed class CarryOverSemanticRunner(OnlineWireClient client)
                 sourceCharacterId,
                 decision,
                 confidence,
-                Required(result, "evidence"),
-                Required(result, "reason")));
+                Required(result, "evidence")));
         }
         return Validate(new CarryOverReview("", candidates, 0), parsed);
     }

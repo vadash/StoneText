@@ -319,7 +319,7 @@ public sealed class CarryOverScreenShellTests
         {
             Assert.Same(reviewed, current);
             return Task.FromResult<IReadOnlyList<CarryOverSemanticMatch>>([
-                new(candidate.CharacterId, candidate.SourceCharacterId, CarryOverSemanticDecision.Match, CarryOverSemanticConfidence.High, "Same distinctive alias.", "Names align."),
+                new(candidate.CharacterId, candidate.SourceCharacterId, CarryOverSemanticDecision.Match, CarryOverSemanticConfidence.High, "Same distinctive alias."),
             ]);
         });
         model.AfterCarryOverAnalysis();
@@ -366,6 +366,36 @@ public sealed class CarryOverScreenShellTests
     }
 
     [Fact]
+    public async Task No_usable_llm_entries_report_inline_failure_without_calling_matcher_or_changing_selection()
+    {
+        BookWorkflow workflow = AliasWorkflow(WorkPaths.NewCaseDirectory("carryover-shell-no-llm-entry"));
+        bool invoked = false;
+        var model = Model(workflow, (_, _) =>
+        {
+            invoked = true;
+            throw new InvalidOperationException("The matcher must not run without an entry.");
+        }, llmEntryCount: 0);
+        model.AfterCarryOverAnalysis();
+        CarryOverRow row = Assert.Single(model.CarryOverUncertainRows);
+        model.ToggleCarryOverCandidateCommand.Execute(row.RoleKey);
+        string summaryBefore = model.CarryOverSummaryText;
+        Assert.True(model.CheckUncertainCarryOverCommand.CanExecute(null));
+
+        await model.CheckUncertainCarryOverAsync();
+
+        Assert.False(invoked);
+        CarryOverRow unchanged = Assert.Single(model.CarryOverUncertainRows);
+        Assert.True(unchanged.Selected);
+        Assert.True(unchanged.CanSelect);
+        Assert.Equal(summaryBefore, model.CarryOverSummaryText);
+        Assert.Equal("No online LLM is configured for semantic carry-over checks.", model.CarryOverSemanticFailureText);
+        Assert.True(model.HasCarryOverSemanticFailure);
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles.Single(role => role.RoleKey == row.RoleKey))!.Assignment);
+        ActivityGroupViewModel group = Assert.Single(model.Activity.Groups);
+        Assert.Contains(group.Rows, activity => activity.Kind == ActivityKind.Error && activity.Message.Contains("No online LLM is configured", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void No_semantic_service_disables_optional_help_without_disabling_local_alias_selection()
     {
         BookWorkflow workflow = AliasWorkflow(WorkPaths.NewCaseDirectory("carryover-shell-no-semantic"));
@@ -394,14 +424,15 @@ public sealed class CarryOverScreenShellTests
 
     private static MainWindowViewModel Model(
         BookWorkflow workflow,
-        Func<CarryOverReview, CancellationToken, Task<IReadOnlyList<CarryOverSemanticMatch>>>? semanticMatcher = null) => new(
+        Func<CarryOverReview, CancellationToken, Task<IReadOnlyList<CarryOverSemanticMatch>>>? semanticMatcher = null,
+        int? llmEntryCount = null) => new(
         workflow,
         TtsProviderRegistry.Empty,
         MarshalInline,
         TestSettings.For(workflow.DataRoot),
         new ScriptedPreviewPlayer(),
         TestSettings.Document(workflow.DataRoot),
-        llmEntryCount: () => semanticMatcher is not null ? 1 : 0,
+        llmEntryCount: () => llmEntryCount ?? (semanticMatcher is not null ? 1 : 0),
         semanticMatcher: semanticMatcher);
 
     private static void Attach(BookWorkflow workflow, CarryOverSource source) =>

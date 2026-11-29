@@ -1,9 +1,10 @@
 <#
 .SYNOPSIS
     CarryOverSurface worker phase: the carry-over import, the real carry-over source picker, the
-    pending review after analysis, explicit selection and application, Drop, Refresh and
-    Reconfirm, the five step labels, the randomize preview measurement, and the import lock,
-    all observed through UI Automation on the scenario's ghost desktop.
+    pending review after analysis, offline semantic failure with unchanged local selection,
+    explicit selection and application, Drop, Refresh and Reconfirm, the five step labels, the
+    randomize preview measurement, and the import lock, all observed through UI Automation on the
+    scenario's ghost desktop.
 #>
 
 function Invoke-CarryOverSurfaceWorkerFlow {
