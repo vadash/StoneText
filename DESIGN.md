@@ -129,11 +129,12 @@ components:
 
 StoneText is a workbench, not a showcase. One book moves left to right through four numbered steps —
 Book, Review, Casting, Conversion — and the screen shows only the current step's work: import, review,
-cast, convert. Carry-over is an optional, unnumbered review between Review and Casting; it brings a
-finished book's character voices into the new one. The rail is the map; the page is the bench. The
-Activity dock under the work area is the live record of work in flight and finished. Density is
-moderate because the work is long-running, but the surfaces stay calm so the reader can compare
-voices, names, and chapters without decoration competing for attention.
+cast, convert. Carry-over is an optional, unnumbered review between Review and Casting; it proposes
+previous character voices for explicit selection and application.
+The rail is the map; the page is the bench. The Activity dock under the work area is the live record
+of work in flight and finished. Density is moderate because the work is long-running, but the
+surfaces stay calm so the reader can compare voices, names, and chapters without decoration
+competing with attention.
 
 The system is flat by design. Depth is tonal: the page, the cards, and the six voice groups step
 through a short neutral ramp, and exactly one accent fill marks a selection or the screen's primary
@@ -356,7 +357,7 @@ the group reads as one stack. The Activity dock is rectangular: a 3px splitter, 
 - **Modes:** list, detail, and creation are one screen. List is the entry point; Create switches to the existing creation surface; selecting a voice opens its staged detail; Back returns to the list.
 - **Rows:** every immediate folder of both provider areas stays listed, damaged or duplicated rows with their reasons. An OmniVoice row shows the display name and clip counts; a Phonon row shows `Phonon — <display name>` and its raw accent code plus gender. The folder name is the selection key; creation remains OmniVoice-only.
 - **Detail:** an OmniVoice detail edits name, gender, enum accent, note, and its clip rows (stable stem, WAV duration, verbatim transcript, damage reason, Play, Remove/Undo). A Phonon detail has no clip list and no asset controls: name, gender, a two-letter uppercase accent box, a full-width multiline note, `Preview voice` in the action bar playing the fixed sentence through the shared casting audition, plus Open folder and Copy path. The save writes voice.json only; the tensor is never rewritten or deleted.
-- **Identity:** the folder name selects in the library; the config note and carry-over identity use the provider plus the internal voice id (the Phonon tensor basename without `.safetensors` and `@epoch`).
+- **Identity:** the folder name selects in the library; voice identity uses the provider plus the internal voice id (the Phonon tensor basename without `.safetensors` and `@epoch`).
 - **Decisions:** unsaved navigation, Save/Discard/Cancel, external-change Reload/Overwrite, failures, preview state, and save status all appear as inline bars on this screen. Only one preview plays at a time; selection never autoplays; leaving the screen stops the shared audition. Open voices folder opens `<data>/voices`, where a manual Phonon copy is discovered on the next refresh or startup.
 
 ### Role Row
@@ -368,6 +369,19 @@ the group reads as one stack. The Activity dock is rectangular: a 3px splitter, 
   for the whole time the role is selected, so it survives the click that moves focus into the picker.
   Hover is `ThemeHoverWashBrush` drawn under the selection, never an outline. The row never gets a
   checkbox.
+
+### Carry-over Review
+- **Pending state:** analysis or source attachment creates candidates without changing a cast; every
+  candidate starts unselected, and the summary names selected, Certain, Uncertain, hidden minor, and
+  pending state.
+- **Groups:** Certain and Uncertain appear only when populated. Each row shows both character names,
+  passage counts, shared passages, match basis, conflict reason, and voice. No manual pairing,
+  alternate-source picker, or separate Reject action exists.
+- **Actions:** Select certain and Apply selected are explicit. Drop restores the prior assignment;
+  Refresh matches is required after rename or merge, and Reconfirm accepts an unchanged stale voice.
+- **Optional help:** Check uncertain with LLM may promote only safe one-to-one alias matches. It never
+  selects or applies a voice; progress belongs to Activity and failure stays inline.
+
 
 ### Activity Dock
 - **Place:** under the work area, to the right of the rail, outside every page `ScrollViewer`. The dock

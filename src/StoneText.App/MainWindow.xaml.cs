@@ -86,7 +86,16 @@ public partial class MainWindow : Window
                     Analysis.Online.OnlineEntry.Load(appDirectory),
                     cap,
                     appDirectory)),
-            workerLoadProbe: workerLoadProbe.Sample);
+            workerLoadProbe: workerLoadProbe.Sample,
+            semanticMatcher: async (review, cancellationToken) =>
+            {
+                using var client = new Analysis.Online.OnlineWireClient(
+                    sharedLlm,
+                    Analysis.Online.OnlineEntry.Load(folder.Root),
+                    1,
+                    folder.Root);
+                return await new Workflow.CarryOverSemanticRunner(client).MatchAsync(review, cancellationToken);
+            });
         _model.PickEpubPath = PickEpubPath;
         _model.PickCarryOverPath = PickCarryOverPath;
         _model.PickVoiceAudioPath = PickVoiceAudioPath;

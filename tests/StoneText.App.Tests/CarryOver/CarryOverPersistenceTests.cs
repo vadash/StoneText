@@ -43,6 +43,10 @@ public sealed class CarryOverPersistenceTests
                     ConflictReason: null,
                     Selected: true,
                     Applied: true,
+                    Aliases: ["raw destination alias"],
+                    Samples: ["raw destination sample"],
+                    SemanticPromoted: true,
+                    SemanticEvidence: "Short semantic evidence.",
                     PreviousAssignment: new CastAssignment(new VoiceReference("edge", "prior"), VoiceProvenance.Automatic)),
             ],
             MinorHiddenCount: 1)
@@ -63,6 +67,8 @@ public sealed class CarryOverPersistenceTests
         Assert.True(candidate.Applied);
         Assert.Equal(Voice, candidate.Voice);
         Assert.Equal("prior", candidate.PreviousAssignment!.Voice.VoiceId);
+        Assert.True(candidate.SemanticPromoted);
+        Assert.Equal("Short semantic evidence.", candidate.SemanticEvidence);
         Assert.Empty(Directory.GetFiles(tree.Root, "*.tmp", SearchOption.AllDirectories));
 
         JsonNode root = JsonNode.Parse(File.ReadAllText(tree.At("carry-over.json")))!;
@@ -76,6 +82,9 @@ public sealed class CarryOverPersistenceTests
         Assert.DoesNotContain("prompt", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("model", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("timestamp", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("aliases", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("samples", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("raw destination", json, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

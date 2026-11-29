@@ -605,7 +605,20 @@
                             <Button Content="Refresh matches" Style="{StaticResource CompactButton}"
                                     Command="{Binding RefreshCarryOverMatchesCommand}"
                                     AutomationProperties.AutomationId="CarryOverRefreshMatches" />
+                            <Button Content="Check uncertain with LLM" Style="{StaticResource CompactButton}"
+                                    Command="{Binding CheckUncertainCarryOverCommand}"
+                                    AutomationProperties.AutomationId="CarryOverCheckUncertain" />
                         </WrapPanel>
+                        <TextBlock Text="{Binding CarryOverSemanticStatusText}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Style="{StaticResource BodyMuted}"
+                                   Visibility="{Binding HasCarryOverSemanticStatus, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AutomationId="CarryOverSemanticStatus" />
+                        <Border Style="{StaticResource FailureBorder}" Margin="0,8,0,0"
+                                Visibility="{Binding HasCarryOverSemanticFailure, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding CarryOverSemanticFailureText}" TextWrapping="Wrap"
+                                       Style="{StaticResource FailureText}"
+                                       AutomationProperties.AutomationId="CarryOverSemanticFailure" />
+                        </Border>
                         <Grid Margin="0,12,0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="190" />

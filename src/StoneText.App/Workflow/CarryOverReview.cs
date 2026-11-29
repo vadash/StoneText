@@ -42,12 +42,17 @@ internal sealed record CarryOverCandidate(
     bool Stale = false,
     CastAssignment? PreviousAssignment = null,
     bool Dropped = false,
-    bool Replaced = false)
+    bool Replaced = false,
+    IReadOnlyList<string>? Aliases = null,
+    IReadOnlyList<string>? SourceAliases = null,
+    IReadOnlyList<string>? Samples = null,
+    string? SemanticEvidence = null,
+    bool SemanticPromoted = false)
 {
     internal bool IsCertain =>
         Eligible
         && !ImportantUnmatched
-        && MatchBand == CarryOverBand.Exact
+        && (MatchBand == CarryOverBand.Exact || SemanticPromoted)
         && !Ambiguous
         && !Contaminated
         && !Stale
@@ -70,14 +75,27 @@ internal sealed record CarryOverCandidate(
         && Voice is not null
         && ConflictReason is null;
 
-    internal string Evidence => MatchBand switch
+    internal bool SemanticEligible =>
+        Eligible
+        && !IsCertain
+        && !ImportantUnmatched
+        && MatchBand == CarryOverBand.Alias
+        && !Ambiguous
+        && !Contaminated
+        && !Applied
+        && !Stale
+        && !Dropped
+        && !Replaced
+        && Voice is not null
+        && ConflictReason is null;
+
+    internal string Evidence => SemanticEvidence ?? MatchBand switch
     {
         CarryOverBand.Exact => "Exact display-name match.",
         CarryOverBand.Alias => "Distinctive alias match.",
         _ => "Important source character has no destination match.",
     };
 }
-
 /// <summary>Builds and reconciles review candidates without changing the analyzed cast.</summary>
 internal static class CarryOverReviewBuilder
 {
@@ -135,7 +153,10 @@ internal static class CarryOverReviewBuilder
                 match.Eligible,
                 voice,
                 provenance,
-                reason));
+                reason,
+                Aliases: destination.Aliases,
+                SourceAliases: match.Previous.Aliases,
+                Samples: destination.Samples));
         }
 
         for (int index = 0; index < rankedSources.Length; index++)
@@ -165,7 +186,8 @@ internal static class CarryOverReviewBuilder
                 Voice: null,
                 Provenance: null,
                 ConflictReason: "No destination character matches this important source character.",
-                ImportantUnmatched: true));
+                ImportantUnmatched: true,
+                SourceAliases: previous.Aliases));
         }
 
         return new CarryOverReview(

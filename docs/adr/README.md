@@ -14,7 +14,6 @@ The active set is a current-state reading surface, not a history. One file per d
 | [0091](0091-logging-and-activity.md) | Log is forensic; Activity is the user-facing stream | 0030–0032, 0076–0077 |
 | [0092](0092-analysis.md) | Two attribution sources behind one span seam | 0072–0075; stale 0070–0071 |
 | [0093](0093-casting.md) | Manual static roles, characters by Randomize, bans narrow | 0018, 0038–0040, 0042–0043, 0085 |
-| [0094](0094-carry-over.md) | Optional soft layer over a new analysis | 0045–0046, 0078 |
 | [0095](0095-conversion.md) | Three synthesis groups; settings per provider | 0025–0026 |
 | [0096](0096-audio-export.md) | Frozen chain, chunk gaps, and one encode | 0061, 0064–0067 |
 | [0097](0097-voice-helper.md) | In-app screen for creation and saved-voice editing | 0047–0052 |
@@ -22,7 +21,10 @@ The active set is a current-state reading surface, not a history. One file per d
 | [0099](0099-preview.md) | FFmpeg decode, wave device, and a scoped cache | 0008, 0020, 0027 |
 | [0100](0100-ui-and-interaction.md) | In-window failures, dark default, and the casting picker | 0022–0023, 0033–0034, 0036, 0044, 0079 |
 | [0101](0101-custom-voice-folders.md) | Custom-voice folders as storage, identity, and transfer | 0098 |
+| [0102](0102-carry-over-review.md) | Pending one-to-one carry-over review with explicit application | 0094, 0045–0046, 0078 |
 
 ## Retired
 
 The old per-decision records are removed; git history holds them. Code comments may cite an old number; the Supersedes column above maps it to the active family.
+
+0094's automatic carry-over layer is retired; 0102 owns the pending-review decision family.

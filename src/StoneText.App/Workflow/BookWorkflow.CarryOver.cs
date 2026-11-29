@@ -265,6 +265,44 @@ public sealed partial class BookWorkflow
         SaveCarryOver(facts);
     }
 
+    internal int ApplyCarryOverSemanticMatches(
+        CarryOverReview expected,
+        IReadOnlyList<CarryOverSemanticMatch> matches)
+    {
+        int promoted = 0;
+        _state.UpdateIfUnlocked(facts =>
+        {
+            CarryOverSemanticRunner.Validate(expected, matches);
+            if (facts.CarryOverReview is not { } current
+                || !string.Equals(current.SourcePath, expected.SourcePath, StringComparison.Ordinal))
+            {
+                throw new CarryOverSemanticException("The carry-over review changed while semantic help was running.");
+            }
+            IReadOnlyList<CarryOverSemanticMatch> validated = CarryOverSemanticRunner.Validate(current, matches);
+            var candidates = current.Candidates.ToList();
+            foreach (CarryOverSemanticMatch match in validated)
+            {
+                if (match.Decision != CarryOverSemanticDecision.Match || match.Confidence != CarryOverSemanticConfidence.High)
+                    continue;
+                int index = candidates.FindIndex(candidate =>
+                    candidate.CharacterId == match.CharacterId
+                    && candidate.SourceCharacterId == match.SourceCharacterId
+                    && candidate.SemanticEligible);
+                if (index < 0)
+                    continue;
+                candidates[index] = candidates[index] with
+                {
+                    SemanticPromoted = true,
+                    SemanticEvidence = match.Evidence,
+                };
+                promoted++;
+            }
+            facts.CarryOverReview = current with { Candidates = candidates };
+            SaveCarryOver(facts);
+        });
+        return promoted;
+    }
+
     private static void SaveCarryOver(BookFacts facts)
     {
         if (facts.Import is not { } tree)

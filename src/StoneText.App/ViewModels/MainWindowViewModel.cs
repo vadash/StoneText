@@ -54,6 +54,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// null disables online analysis, so BookNLP tests never construct the wire.
     /// <paramref name="workerLoadProbe"/> samples one worker process for the analysis header
     /// gauge; null hides the gauge, and the window passes the production private-memory probe.
+    /// <paramref name="semanticMatcher"/> optionally checks safe Uncertain aliases over the
+    /// shared online transport; null leaves only local matching available.
     /// <paramref name="clock"/> reads the wall clock for the elapsed segment; tests script it,
     /// the app reads the local clock, and the dock shares the same reading.
     public MainWindowViewModel(
@@ -75,13 +77,15 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Func<int, WorkerLoadSample?>? workerLoadProbe = null,
         Func<DateTimeOffset>? clock = null,
         Func<string, bool>? voiceOpenFolder = null,
-        Action<string>? voiceCopyPath = null)
+        Action<string>? voiceCopyPath = null,
+        Func<CarryOverReview, CancellationToken, Task<IReadOnlyList<CarryOverSemanticMatch>>>? semanticMatcher = null)
     {
         _workflow = workflow;
         _marshal = marshal;
         _applyTheme = applyTheme;
         _createOnlineRunner = createOnlineRunner;
         _workerLoadProbe = workerLoadProbe;
+        _semanticMatcher = semanticMatcher;
         _clock = clock ?? (() => DateTimeOffset.Now);
         _document = document;
         _llmEntryCount = Math.Max(0, llmEntryCount?.Invoke() ?? 0);
@@ -168,6 +172,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         ReconfirmCarriedVoiceCommand = new RelayCommand(
             parameter => ReconfirmCarriedVoice(parameter as string),
             parameter => parameter is string && CanEditCarryOver(_workflow.ReadSnapshot()));
+        CheckUncertainCarryOverCommand = new RelayCommand(
+            () => _ = CheckUncertainCarryOverAsync(),
+            () => CanCheckCarryOverSemantic());
         ShowCastingCommand = new RelayCommand(() => ShowScreen(AppScreen.Casting));
         ShowConversionCommand = new RelayCommand(() => ShowScreen(AppScreen.Conversion));
         ShowSettingsCommand = new RelayCommand(() => ShowScreen(AppScreen.Settings));

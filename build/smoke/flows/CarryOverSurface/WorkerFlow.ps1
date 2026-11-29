@@ -1,10 +1,9 @@
 <#
 .SYNOPSIS
     CarryOverSurface worker phase: the carry-over import, the real carry-over source picker, the
-    one-time switch to the Carry-over screen after analysis, the five step labels, the randomize
-    preview measurement, the carried layer's four states, the randomize round, Drop and Restore
-    through the cast, and the import lock, all observed through UI Automation on the scenario's
-    ghost desktop.
+    pending review after analysis, explicit selection and application, Drop, Refresh and
+    Reconfirm, the five step labels, the randomize preview measurement, and the import lock,
+    all observed through UI Automation on the scenario's ghost desktop.
 #>
 
 function Invoke-CarryOverSurfaceWorkerFlow {
@@ -26,8 +25,9 @@ function Invoke-CarryOverSurfaceWorkerFlow {
     Invoke-CarryOverImportDropsBook $state
     Invoke-CarryOverSourceAttachesReport $state
     Invoke-CarryOverAnalyzeSwitchesReport $state
+    Invoke-CarryOverPendingActions $state
     Invoke-CarryOverStepLabelsRead $state
     Invoke-CarryOverStaticsFillUnassigned $state
-    Invoke-CarryOverDropRestoreLocks $state
+    Invoke-CarryOverImportLocks $state
     Invoke-CarryOverWindowCloses $state
 }

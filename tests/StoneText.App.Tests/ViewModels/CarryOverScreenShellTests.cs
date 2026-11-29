@@ -1,3 +1,4 @@
+using StoneText.App.Activity;
 using StoneText.App.Analysis;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
@@ -308,13 +309,100 @@ public sealed class CarryOverScreenShellTests
 
 
 
-    private static MainWindowViewModel Model(BookWorkflow workflow) => new(
+    [Fact]
+    public async Task Optional_semantic_help_promotes_a_safe_alias_without_selection_and_reports_activity()
+    {
+        BookWorkflow workflow = AliasWorkflow(WorkPaths.NewCaseDirectory("carryover-shell-semantic"));
+        CarryOverReview reviewed = workflow.ReadSnapshot().CarryOverReview!;
+        CarryOverCandidate candidate = reviewed.Candidates.Single();
+        var model = Model(workflow, (current, _) =>
+        {
+            Assert.Same(reviewed, current);
+            return Task.FromResult<IReadOnlyList<CarryOverSemanticMatch>>([
+                new(candidate.CharacterId, candidate.SourceCharacterId, CarryOverSemanticDecision.Match, CarryOverSemanticConfidence.High, "Same distinctive alias.", "Names align."),
+            ]);
+        });
+        model.AfterCarryOverAnalysis();
+        model.Activity.ProblemsOnly = false;
+        Assert.True(model.CheckUncertainCarryOverCommand.CanExecute(null));
+
+        await model.CheckUncertainCarryOverAsync();
+
+        CarryOverRow row = Assert.Single(model.CarryOverCertainRows);
+        Assert.False(row.Selected);
+        Assert.Equal("pending", row.StateText);
+        Assert.Equal("Same distinctive alias.", row.EvidenceText);
+        Assert.Equal("0 selected · 1 certain · 0 uncertain · 0 minor hidden · pending", model.CarryOverSummaryText);
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles.Single(role => role.RoleKey == candidate.CharacterId))!.Assignment);
+        Assert.Equal("", model.CarryOverSemanticFailureText);
+        Assert.Equal("1 candidate promoted to Certain.", model.CarryOverSemanticStatusText);
+        ActivityGroupViewModel group = Assert.Single(model.Activity.Groups);
+        Assert.Equal("Check uncertain carry-over", group.Title);
+        Assert.Contains(group.Rows, activity => activity.Message.Contains("1 candidate promoted", StringComparison.Ordinal));
+        Assert.Contains(group.Rows, activity => activity.Message.Contains("Semantic check complete.", StringComparison.Ordinal));
+        Assert.DoesNotContain(group.Rows, activity => activity.Kind == ActivityKind.Error);
+    }
+
+    [Fact]
+    public async Task Semantic_failure_keeps_local_matching_and_selection_usable_with_inline_activity_failure()
+    {
+        BookWorkflow workflow = AliasWorkflow(WorkPaths.NewCaseDirectory("carryover-shell-semantic-failure"));
+        var model = Model(workflow, (_, _) => throw new InvalidOperationException("LLM offline"));
+        model.AfterCarryOverAnalysis();
+
+        await model.CheckUncertainCarryOverAsync();
+
+        CarryOverRow row = Assert.Single(model.CarryOverUncertainRows);
+        Assert.True(row.CanSelect);
+        Assert.False(row.Selected);
+        Assert.Equal("LLM offline", model.CarryOverSemanticFailureText);
+        Assert.True(model.HasCarryOverSemanticFailure);
+        Assert.Equal("", model.CarryOverSemanticStatusText);
+        Assert.False(model.HasCarryOverSemanticStatus);
+        ActivityGroupViewModel group = Assert.Single(model.Activity.Groups);
+        Assert.Contains(group.Rows, activity => activity.Kind == ActivityKind.Error && activity.Message.Contains("LLM offline", StringComparison.Ordinal));
+        model.ToggleCarryOverCandidateCommand.Execute(row.RoleKey);
+        Assert.True(model.ApplySelectedCarryOverCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void No_semantic_service_disables_optional_help_without_disabling_local_alias_selection()
+    {
+        BookWorkflow workflow = AliasWorkflow(WorkPaths.NewCaseDirectory("carryover-shell-no-semantic"));
+        var model = Model(workflow);
+        model.AfterCarryOverAnalysis();
+
+        Assert.False(model.CheckUncertainCarryOverCommand.CanExecute(null));
+        CarryOverRow row = Assert.Single(model.CarryOverUncertainRows);
+        Assert.True(row.CanSelect);
+        Assert.Equal("", model.CarryOverSemanticStatusText);
+        Assert.Equal("", model.CarryOverSemanticFailureText);
+    }
+
+    private static BookWorkflow AliasWorkflow(string caseDirectory)
+    {
+        BookWorkflow workflow = Imported(
+            caseDirectory,
+            AnalysisOf(Character("2", "Huckleberry", passageCount: 100, aliases: ["Huck"])));
+        Attach(workflow, Source(
+            "first.json",
+            [Previous("1", "Finn", 100, "Huck")],
+            Manual("1", Lena)));
+        workflow.Analyze();
+        return workflow;
+    }
+
+    private static MainWindowViewModel Model(
+        BookWorkflow workflow,
+        Func<CarryOverReview, CancellationToken, Task<IReadOnlyList<CarryOverSemanticMatch>>>? semanticMatcher = null) => new(
         workflow,
         TtsProviderRegistry.Empty,
         MarshalInline,
         TestSettings.For(workflow.DataRoot),
         new ScriptedPreviewPlayer(),
-        TestSettings.Document(workflow.DataRoot));
+        TestSettings.Document(workflow.DataRoot),
+        llmEntryCount: () => semanticMatcher is not null ? 1 : 0,
+        semanticMatcher: semanticMatcher);
 
     private static void Attach(BookWorkflow workflow, CarryOverSource source) =>
         workflow.AttachCarryOver(workflow.ReadSnapshot().Import!.ConversionId, source);

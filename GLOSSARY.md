@@ -25,8 +25,13 @@ One of the window's work areas: the four numbered screens (Book, Review, Casting
 **Carry-over**:
 Bringing the character voices of one finished book into a new book project, matched by character name.
 
-**Carried assignment**:
-The voice a carry-over gives one matched character; a carried manual choice stays manual and a carried automatic choice stays automatic.
+**Carry-over candidate**:
+A proposed one-to-one character match and source voice that waits for explicit selection and application.
+_Avoid_: carried assignment
+
+**Shared dialogue passages**:
+The smaller of a source character's and destination character's dialogue-passage counts.
+_Avoid_: replies, combined passages
 
 **Review row**:
 One analyzed character in the Review list, with its display name, dialogue-passage count, aliases, and samples.
