@@ -10,97 +10,97 @@
         {
           "bookStatus": "2 of 2 chapters included",
           "step": "book-import",
-          "failureText": "",
           "mechanism": "WM_DROPFILES",
-          "analyzeEnabled": true
-        },
-        {
-          "readinessText": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker",
-          "catalogProblem": "",
-          "step": "catalog-ready",
-          "failureText": "",
-          "surface": "CastingReadiness"
-        },
-        {
-          "carryOverEnabled": false,
-          "bookStatus": "2 of 2 chapters included",
-          "step": "surface-rail",
-          "carryOverStatus": "No previous cast"
-        },
-        {
-          "itemName": "",
-          "dialogClosed": true,
-          "step": "source-picker",
-          "dialogOpened": true,
+          "analyzeEnabled": true,
           "failureText": ""
         },
         {
-          "railEnabled": true,
-          "sourceName": "series-book-1--0f1e2d.json",
+          "failureText": "",
+          "step": "catalog-ready",
+          "catalogProblem": "",
+          "surface": "CastingReadiness",
+          "readinessText": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker"
+        },
+        {
+          "bookStatus": "2 of 2 chapters included",
+          "step": "surface-rail",
+          "carryOverEnabled": false,
+          "carryOverStatus": "No previous cast"
+        },
+        {
+          "failureText": "",
+          "step": "source-picker",
+          "itemName": "",
+          "dialogOpened": true,
+          "dialogClosed": true
+        },
+        {
+          "carryOverButtonEnabled": true,
           "step": "source-attached",
-          "railStatus": "No previous cast",
-          "carryOverButtonEnabled": true
+          "sourceName": "series-book-1--0f1e2d.json",
+          "railEnabled": true,
+          "railStatus": "No previous cast"
         },
         {
           "step": "analyze",
-          "clicked": true,
-          "workerRunning": true,
           "workers": [
-            "87244: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\carry-over-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\carry-over-app\\workers\\booknlp\\worker.py\""
+            "80164: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\carry-over-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\carry-over-app\\workers\\booknlp\\worker.py\""
+          ],
+          "workerRunning": true,
+          "clicked": true
+        },
+        {
+          "screen": "Carry-over",
+          "stepLabel": "Optional",
+          "summary": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
+          "sourceLine": "From series-book-1--0f1e2d.json",
+          "step": "analysis-switch",
+          "markers": [
+            "CarryOverHeader"
           ]
         },
         {
-          "step": "analysis-switch",
-          "sourceLine": "From series-book-1--0f1e2d.json",
-          "stepLabel": "Optional",
-          "screen": "Carry-over",
-          "markers": [
-            "CarryOverHeader"
-          ],
-          "summary": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending"
-        },
-        {
-          "selectEnabled": true,
-          "uncertainVisible": true,
-          "states": [
-            "pending"
-          ],
-          "renderedCount": 5,
-          "applyEnabled": false,
-          "step": "review-initial",
-          "checkEnabled": true,
-          "certainVisible": true,
-          "summary": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
           "selectionStates": [
             "Off",
             "Off",
             "Off",
             "Off"
-          ]
+          ],
+          "step": "review-initial",
+          "renderedCount": 5,
+          "summary": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
+          "certainVisible": true,
+          "checkEnabled": true,
+          "states": [
+            "pending"
+          ],
+          "selectEnabled": true,
+          "applyEnabled": false,
+          "uncertainVisible": true
         },
         {
-          "selectionAfter": "Off",
-          "stateBefore": "pending",
-          "roleKey": "2",
-          "step": "semantic-unavailable",
-          "llmEnvEmpty": true,
-          "failureText": "No online LLM is configured for semantic carry-over checks.",
-          "summaryBefore": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
-          "failureVisible": true,
-          "matchAfter": "distinctive alias",
-          "buttonEnabled": true,
-          "stateAfter": "pending",
-          "matchBefore": "distinctive alias",
-          "buttonName": "Check uncertain with LLM",
-          "summaryAfter": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
           "selectionBefore": "Off",
-          "localUnchanged": true
+          "buttonName": "Check uncertain with LLM",
+          "stateBefore": "pending",
+          "failureText": "No online LLM is configured for semantic carry-over checks.",
+          "step": "semantic-unavailable",
+          "selectionAfter": "Off",
+          "stateAfter": "pending",
+          "localUnchanged": true,
+          "failureVisible": true,
+          "matchBefore": "distinctive alias",
+          "buttonEnabled": true,
+          "llmEnvEmpty": true,
+          "summaryBefore": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
+          "matchAfter": "distinctive alias",
+          "summaryAfter": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
+          "roleKey": "2"
         },
         {
-          "selectedSummary": "3 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
-          "applyEnabled": true,
           "step": "review-selected",
-          "readySummary": "3 selected · 3 certain · 2 uncertain · 0 minor hidden · pending"
+          "selectedSummary": "3 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
+          "readySummary": "3 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
+          "applyEnabled": true
         },
         {
           "appliedRoles": [
@@ -108,76 +108,76 @@
             "1",
             "3"
           ],
-          "appliedCount": 3,
-          "step": "review-applied",
           "notPending": true,
+          "step": "review-applied",
+          "appliedCount": 3,
           "summary": "3 selected · 3 certain · 2 uncertain · 0 minor hidden · not pending"
         },
         {
-          "summary": "",
+          "roleKey": "0",
           "stateAfter": "dropped",
           "step": "row-drop",
-          "roleKey": "0",
-          "assignmentAfterDrop": "not chosen"
+          "assignmentAfterDrop": "not chosen",
+          "summary": ""
         },
         {
-          "step": "review-refresh",
-          "renamedId": "1",
-          "reconfirmPresent": true,
-          "staleBefore": "stale",
           "staleAfterRefresh": "stale",
           "newName": "Carrie",
+          "reconfirmPresent": true,
+          "staleBefore": "stale",
+          "renamedId": "1",
+          "step": "review-refresh",
           "summary": "2 selected · 2 certain · 4 uncertain · 0 minor hidden · pending"
         },
         {
+          "roleKey": "1",
           "stateAfter": "applied",
           "step": "row-reconfirm",
-          "roleKey": "1",
           "summary": "2 selected · 3 certain · 3 uncertain · 0 minor hidden · not pending"
         },
         {
-          "step": "step-labels",
-          "casting": "Step 3 of 4",
-          "book": "Step 1 of 4",
           "carryOver": "Optional",
-          "review": "Step 2 of 4",
-          "conversion": "Step 4 of 4"
+          "book": "Step 1 of 4",
+          "casting": "Step 3 of 4",
+          "conversion": "Step 4 of 4",
+          "step": "step-labels",
+          "review": "Step 2 of 4"
         },
         {
-          "fallbackFemale": "[F] Phonon-Zoey",
-          "step": "static-roles",
+          "unknownSpeaker": "[M] Phonon-Micah",
           "fallbackMale": "[M] Phonon-Easton",
-          "narrator": "[F] Edge-Aria",
-          "unknownSpeaker": "[M] Phonon-Micah"
+          "step": "static-roles",
+          "fallbackFemale": "[F] Phonon-Zoey",
+          "narrator": "[F] Edge-Aria"
         },
         {
-          "step": "preview-duration",
           "characters": 500,
           "measuredBy": "wall time of the workflow's PreviewRandomize read on the UI thread, measured inside the app when the fourth static voice completed the cast",
-          "countText": "Randomize will fill 500 roles.",
           "targetMilliseconds": 50,
-          "milliseconds": 92.168
+          "milliseconds": 89.302,
+          "step": "preview-duration",
+          "countText": "Randomize will fill 500 roles."
         },
         {
           "countAfter": "Randomize will fill 500 roles.",
-          "blocked": "",
           "step": "randomize",
-          "countBefore": "Randomize will fill 500 roles."
+          "countBefore": "Randomize will fill 500 roles.",
+          "blocked": ""
         },
         {
-          "step": "import-lock",
-          "replaceBarPresent": true,
-          "carryOverEnabled": true,
+          "mechanism": "WM_DROPFILES",
           "replaceBarText": "Replace \"alice-tome1.epub\" with \"casting-automatic.epub\"? Replacing clears the analysis and cast of \"alice-tome1.epub\".",
           "importEnabled": true,
-          "mechanism": "WM_DROPFILES"
+          "carryOverEnabled": true,
+          "step": "import-lock",
+          "replaceBarPresent": true
         },
         {
           "step": "window-closed"
         }
       ],
-      "step": "worker",
       "error": null,
+      "step": "worker",
       "ok": true
     },
     {
