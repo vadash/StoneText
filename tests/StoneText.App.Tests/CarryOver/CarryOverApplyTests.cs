@@ -237,6 +237,24 @@ public sealed class CarryOverApplyTests
         Assert.Equal("second.json", workflow.ReadSnapshot().CarryOverReview!.SourcePath);
     }
     [Fact]
+    public void Deselecting_the_last_pending_candidate_clears_pending()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100)),
+            CastingRegistry(Catalog(Record(Aria.VoiceId))),
+            Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Aria)));
+
+        Assert.True(workflow.SetCarryOverCandidateSelected("2", true));
+        Assert.True(workflow.ReadSnapshot().CarryOverReview!.Pending);
+        Assert.True(workflow.SetCarryOverCandidateSelected("2", false));
+
+        CarryOverReview review = workflow.ReadSnapshot().CarryOverReview!;
+        Assert.False(review.Pending);
+        Assert.False(review.HasSelectedPending);
+        Assert.DoesNotContain(workflow.StartGate(false).Problems, problem => problem.Contains("carry-over", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void Select_certain_leaves_uncertain_unselected_and_apply_preserves_manual_provenance()
     {
         BookWorkflow workflow = Analyze(
@@ -370,6 +388,27 @@ public sealed class CarryOverApplyTests
         Assert.False(candidate.Stale);
         Assert.False(candidate.Applied);
         Assert.DoesNotContain("2", replaced.CarriedCast?.AutomaticHints.Keys ?? []);
+    }
+
+    [Fact]
+    public void Refreshing_an_unchanged_fully_applied_review_stays_not_pending()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100)),
+            CastingRegistry(Catalog(Record(Aria.VoiceId))),
+            Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Aria)));
+        workflow.SelectCertainCarryOver();
+        Assert.True(workflow.ApplySelectedCarryOver());
+        Assert.False(workflow.ReadSnapshot().CarryOverReview!.Pending);
+
+        Assert.True(workflow.RefreshCarryOverMatches());
+
+        BookSnapshot book = workflow.ReadSnapshot();
+        CarryOverCandidate candidate = book.CarryOverReview!.Candidates.Single();
+        Assert.False(book.CarryOverReview.Pending);
+        Assert.True(candidate.Applied);
+        Assert.False(candidate.Stale);
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), AssignmentOf(book, "2"));
     }
 
     [Fact]

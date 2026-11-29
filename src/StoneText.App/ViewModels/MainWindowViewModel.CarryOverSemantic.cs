@@ -34,13 +34,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             return;
         CarryOverReview review = _workflow.ReadSnapshot().CarryOverReview!;
         int count = CarryOverSemanticRunner.Candidates(review).Count;
+        string activityStatus = $"Checking {count} uncertain " + (count == 1 ? "candidate." : "candidates.");
         _checkingCarryOverSemantic = true;
-        _carryOverSemanticStatusText = $"Checking {count} uncertain " + (count == 1 ? "candidate." : "candidates.");
+        _carryOverSemanticStatusText = "";
         _carryOverSemanticFailureText = "";
         RaiseCarryOverSemanticState();
         Activity.BeginRun(ActivityScope.CarryOver, "Check uncertain carry-over");
-        Activity.Note(ActivityKind.Progress, ActivityScope.CarryOver, _carryOverSemanticStatusText);
-        Activity.SetProgress(0, _carryOverSemanticStatusText);
+        Activity.Note(ActivityKind.Progress, ActivityScope.CarryOver, activityStatus);
         bool failed = false;
         try
         {
@@ -50,7 +50,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             IReadOnlyList<CarryOverSemanticMatch> validated = CarryOverSemanticRunner.Validate(review, matches);
             int promoted = _workflow.ApplyCarryOverSemanticMatches(review, validated);
             RefreshCarryOverScreen();
-            Activity.SetProgress(100, "Semantic check complete.");
             _carryOverSemanticStatusText = promoted switch
             {
                 0 => "Checked uncertain candidates; no additional Certain matches.",

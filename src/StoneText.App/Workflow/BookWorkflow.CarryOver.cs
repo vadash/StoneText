@@ -60,7 +60,8 @@ public sealed partial class BookWorkflow
             if (selected && !candidate.CanSelect)
                 return;
             candidates[index] = candidate with { Selected = selected };
-            facts.CarryOverReview = review with { Candidates = candidates, Pending = true };
+            CarryOverReview updated = review with { Candidates = candidates };
+            facts.CarryOverReview = updated with { Pending = updated.HasSelectedPending || updated.HasStaleApplied };
             SaveCarryOver(facts);
             changed = true;
         });

@@ -344,6 +344,43 @@ public sealed class CarryOverScreenShellTests
     }
 
     [Fact]
+    public async Task Semantic_in_flight_keeps_progress_only_in_Activity_without_page_status_or_percentage()
+    {
+        BookWorkflow workflow = AliasWorkflow(WorkPaths.NewCaseDirectory("carryover-shell-semantic-inflight"));
+        CarryOverReview reviewed = workflow.ReadSnapshot().CarryOverReview!;
+        CarryOverCandidate candidate = reviewed.Candidates.Single();
+        var completion = new TaskCompletionSource<IReadOnlyList<CarryOverSemanticMatch>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var model = Model(workflow, (current, _) =>
+        {
+            Assert.Same(reviewed, current);
+            return completion.Task;
+        });
+        model.AfterCarryOverAnalysis();
+        model.Activity.ProblemsOnly = false;
+
+        Task checking = model.CheckUncertainCarryOverAsync();
+
+        Assert.False(checking.IsCompleted);
+        Assert.Equal("", model.CarryOverSemanticStatusText);
+        Assert.False(model.HasCarryOverSemanticStatus);
+        Assert.Equal("", model.CarryOverSemanticFailureText);
+        Assert.Null(model.Activity.ProgressPercent);
+        Assert.False(model.Activity.HasProgress);
+        Assert.NotNull(model.Activity.CurrentRun);
+        Assert.Equal(ActivityScope.CarryOver, model.Activity.CurrentRun.Scope);
+        Assert.Contains(model.Activity.CurrentRun.Entries, entry => entry.Text.Contains("Checking 1 uncertain candidate.", StringComparison.Ordinal));
+
+        completion.SetResult([
+            new(candidate.CharacterId, candidate.SourceCharacterId, CarryOverSemanticDecision.Match, CarryOverSemanticConfidence.High, "Same distinctive alias."),
+        ]);
+        await checking;
+
+        Assert.Equal("1 candidate promoted to Certain.", model.CarryOverSemanticStatusText);
+        Assert.Equal("", model.CarryOverSemanticFailureText);
+        Assert.Null(model.Activity.ProgressPercent);
+    }
+
+    [Fact]
     public async Task Semantic_failure_keeps_local_matching_and_selection_usable_with_inline_activity_failure()
     {
         BookWorkflow workflow = AliasWorkflow(WorkPaths.NewCaseDirectory("carryover-shell-semantic-failure"));

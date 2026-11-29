@@ -251,12 +251,12 @@ internal static class CarryOverReviewBuilder
             });
         }
 
-        return fresh with
+        CarryOverReview updated = fresh with
         {
             Candidates = candidates,
             MinorHiddenCount = candidates.Count(candidate => !candidate.Eligible && !candidate.ImportantUnmatched && !candidate.Applied),
-            Pending = true,
         };
+        return updated with { Pending = updated.HasSelectedPending || updated.HasStaleApplied };
     }
 
     internal static string? ValidateVoice(
