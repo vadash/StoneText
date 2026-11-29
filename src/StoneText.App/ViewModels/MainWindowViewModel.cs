@@ -148,12 +148,26 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         ShowCarryOverCommand = new RelayCommand(
             () => ShowScreen(AppScreen.CarryOver),
             () => _workflow.ReadSnapshot().CarryOver is not null);
+        SelectCertainCarryOverCommand = new RelayCommand(
+            () => SelectCertainCarryOver(),
+            () => CanEditCarryOver(_workflow.ReadSnapshot())
+                && _workflow.ReadSnapshot().CarryOverReview!.Candidates.Any(candidate => candidate.IsCertain && candidate.CanSelect));
+        ApplySelectedCarryOverCommand = new RelayCommand(
+            () => ApplySelectedCarryOver(),
+            () => CanEditCarryOver(_workflow.ReadSnapshot())
+                && _workflow.ReadSnapshot().CarryOverReview!.HasSelectedPending);
+        RefreshCarryOverMatchesCommand = new RelayCommand(
+            () => RefreshCarryOverMatches(),
+            () => CanRefreshCarryOver(_workflow.ReadSnapshot()));
+        ToggleCarryOverCandidateCommand = new RelayCommand(
+            parameter => ToggleCarryOverCandidate(parameter as string),
+            parameter => parameter is string && CanEditCarryOver(_workflow.ReadSnapshot()));
         DropCarriedVoiceCommand = new RelayCommand(
             parameter => DropCarriedVoice(parameter as string),
-            parameter => parameter is string && !_workflow.ReadSnapshot().IsBookLocked);
-        RestoreCarriedVoiceCommand = new RelayCommand(
-            parameter => RestoreCarriedVoice(parameter as string),
-            parameter => parameter is string && !_workflow.ReadSnapshot().IsBookLocked);
+            parameter => parameter is string && CanEditCarryOver(_workflow.ReadSnapshot()));
+        ReconfirmCarriedVoiceCommand = new RelayCommand(
+            parameter => ReconfirmCarriedVoice(parameter as string),
+            parameter => parameter is string && CanEditCarryOver(_workflow.ReadSnapshot()));
         ShowCastingCommand = new RelayCommand(() => ShowScreen(AppScreen.Casting));
         ShowConversionCommand = new RelayCommand(() => ShowScreen(AppScreen.Conversion));
         ShowSettingsCommand = new RelayCommand(() => ShowScreen(AppScreen.Settings));

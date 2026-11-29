@@ -26,12 +26,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public ICommand CarryOverCommand { get; }
 
     /// <summary>
-    /// The one carry-over gate: a live import, no analysis, no analysis in flight, no book lock,
-    /// and no read of this command already running. An analysis keeps the button disabled for the
-    /// rest of the book; only a fresh import or Replace reaches another book, per ADR-0022.
+    /// The carry-over gate requires a live, unlocked import and no active read. Analysis may already
+    /// have run; attaching another source invalidates its review without changing any voice.
     /// </summary>
     internal static bool CanCarryOver(BookSnapshot book, bool reading) =>
-        book.HasImport && book.Analysis is null && !book.AnalysisInFlight && !book.IsBookLocked && !reading;
+        book.HasImport && !book.AnalysisInFlight && !book.IsBookLocked && !reading;
 
     /// <summary>The attached source's file name, empty while no source is attached.</summary>
     public string CarryOverSourceName => _workflow.ReadSnapshot().CarryOver?.FileName ?? "";
@@ -54,7 +53,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// Picks one document on the caller's context, reads it off the dispatcher, and attaches the
     /// result to the conversion it was read for. A refusal names its reason on the Book failure
     /// line and keeps the previous source and the book as they stand; an attach that lost its
-    /// conversion, because a new import or a finished analysis replaced it, is dropped silently.
+    /// conversion to a new import or a book lock is dropped silently.
     /// </summary>
     internal async Task CarryOverAsync()
     {

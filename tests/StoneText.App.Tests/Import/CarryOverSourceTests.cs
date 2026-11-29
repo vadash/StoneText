@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using StoneText.App.Conversion;
 using StoneText.App.Analysis;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Conversion;
@@ -11,10 +12,9 @@ using Xunit;
 namespace StoneText.App.Tests.Import;
 
 /// <summary>
-/// The Book screen's carry-over command: one picked exported metadata document is read off the
-/// caller's thread, accepted only when it carries both arrays, published on the book snapshot with
-/// its file name, replaced by a second pick before an analysis, and cleared by a fresh import or a
-/// confirmed Replace. The cast itself never moves.
+/// The Book screen's carry-over command reads one exported metadata document, records its path,
+/// attaches it before or after analysis while unlocked, replaces it without moving the cast, and
+/// clears it on a fresh import or confirmed Replace.
 /// </summary>
 public sealed class CarryOverSourceTests
 {
@@ -299,7 +299,7 @@ public sealed class CarryOverSourceTests
     }
 
     [Fact]
-    public void The_carry_over_button_stays_disabled_once_an_analysis_exists()
+    public void The_carry_over_button_stays_enabled_after_an_analysis()
     {
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(),
@@ -309,6 +309,18 @@ public sealed class CarryOverSourceTests
         MainWindowViewModel model = Model(ready.Workflow, new TtsProviderRegistry(provider));
 
         Assert.NotNull(ready.Workflow.ReadSnapshot().Analysis);
-        Assert.False(model.CarryOverCommand.CanExecute(null));
+        Assert.True(model.CarryOverCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void The_reader_records_the_picked_source_path()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("carry-over-source-path");
+        string path = SourceDocument(caseDirectory, "carried.json", "Tom", 12);
+
+        CarryOverSource source = CarryOverSourceReader.Read(path);
+
+        Assert.Equal(path, source.SourcePath);
+        Assert.Equal("carried.json", source.FileName);
     }
 }

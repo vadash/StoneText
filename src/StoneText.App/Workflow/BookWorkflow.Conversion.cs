@@ -73,6 +73,13 @@ public sealed partial class BookWorkflow
             problems.Add("An analysis is running; wait for it before starting a conversion.");
         else if (book.Analysis is null)
             problems.Add("Nothing to convert: analyze the included chapters first.");
+        if (book.CarryOverReview is { } review)
+        {
+            if (review.HasSelectedPending)
+                problems.Add("Apply or clear the selected carry-over candidates before starting a conversion.");
+            if (review.HasStaleApplied)
+                problems.Add("Reconfirm or drop stale carry-over matches before starting a conversion.");
+        }
         CastReadiness readiness = book.Cast.Readiness;
         if (!readiness.Complete)
         {
@@ -157,6 +164,16 @@ public sealed partial class BookWorkflow
                 identity,
                 _requestedConcurrency, widths.Total, _requestedConcurrency > widths.Total, _outputPolicy);
             byte[] snapshotBytes = snapshot.Serialize();
+            try
+            {
+                if (book.CarryOverReview is { } carryOverReview)
+                    CarryOverReviewStore.Save(import.Tree, carryOverReview);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new ConversionFailedException(
+                    ConversionStage.Checkpoint, $"The carry-over review checkpoint could not be written: {ex.Message}");
+            }
             try
             {
                 AtomicFile.WriteAllBytesAtomic(import.Tree.Snapshot, snapshotBytes, overwrite: false);

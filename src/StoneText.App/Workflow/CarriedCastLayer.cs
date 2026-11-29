@@ -25,10 +25,13 @@ internal sealed record CarriedCastRow(
     VoiceReference? Voice,
     VoiceProvenance? Provenance,
     string? DropReason,
-    bool UserDropped = false)
+    bool UserDropped = false,
+    CastAssignment? PreviousAssignment = null,
+    bool Stale = false,
+    bool Replaced = false)
 {
     /// <summary>Whether this row wrote its voice into the cast.</summary>
-    internal bool Applied => Voice is not null && DropReason is null && !UserDropped;
+    internal bool Applied => Voice is not null && DropReason is null && !UserDropped && !Replaced;
 
     /// <summary>The assignment this row wrote, or null when it wrote none.</summary>
     internal CastAssignment? Assignment =>
@@ -46,6 +49,8 @@ internal sealed record CarriedCastRow(
     /// </summary>
     internal CarryOverRowState StateOf(CastSnapshot cast)
     {
+        if (Replaced)
+            return CarryOverRowState.Replaced;
         if (DropReason is not null || UserDropped)
             return CarryOverRowState.Dropped;
         CastRoleState? state = cast.RoleStates.FirstOrDefault(candidate => candidate.Role.RoleKey == RoleKey);
@@ -70,6 +75,7 @@ internal enum CarryOverRowState
     Moved,
     Yours,
     Dropped,
+    Replaced,
 }
 
 /// <summary>
@@ -193,6 +199,9 @@ internal sealed record CarriedCastLayer(
                     moved++;
                     break;
                 case CarryOverRowState.Yours:
+                    yours++;
+                    break;
+                case CarryOverRowState.Replaced:
                     yours++;
                     break;
                 default:

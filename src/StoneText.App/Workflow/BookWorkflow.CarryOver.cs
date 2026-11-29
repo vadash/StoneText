@@ -1,27 +1,25 @@
+using StoneText.App.Speech;
+
 namespace StoneText.App.Workflow;
 
-/// <summary>
-/// The carry-over source the Book screen attaches to the live book. A source belongs to the import
-/// it was picked for and to an unanalyzed book, so a read that settles after a new import or after
-/// an analysis finished is dropped silently instead of landing on a book it does not describe.
-/// </summary>
+/// <summary>The carry-over source, candidate decisions, and explicit apply/drop/refresh commands.</summary>
 public sealed partial class BookWorkflow
 {
-    /// <summary>
-    /// Attaches the picked source to the book it was read for. The write lands only while the
-    /// book still holds that conversion and has no analysis; otherwise it is a no-op, which is the
-    /// stale read after a new import or the read that outlived its own analysis.
-    /// </summary>
+    private static readonly IReadOnlySet<VoiceReference> NoReservedVoices = new HashSet<VoiceReference>();
+
     internal void AttachCarryOver(string conversionId, CarryOverSource source)
     {
+        ArgumentNullException.ThrowIfNull(source);
         bool attached = false;
-        _state.Update(facts =>
+        _state.UpdateIfUnlocked(facts =>
         {
-            if (facts.Import?.ConversionId == conversionId && facts.Analysis is null)
-            {
-                facts.CarryOver = source;
-                attached = true;
-            }
+            if (facts.Import?.ConversionId != conversionId)
+                return;
+            facts.CarryOver = source;
+            attached = true;
+            facts.CarryOverReview = null;
+            facts.CarriedCast = null;
+            SaveCarryOver(facts);
         });
         Log.Information(
             "Carry over {BookEvent}: {ConversionId} source {SourceFileName} ({Attached}).",
@@ -31,64 +29,249 @@ public sealed partial class BookWorkflow
             attached);
     }
 
-    /// <summary>
-    /// Drops the carried assignment one row wrote: the cast loses the assignment while the role
-    /// still holds the carried voice, the row reads as dropped, and its automatic hint stops
-    /// feeding the next randomize pass. A row that is already dropped, a conflict-dropped row, and
-    /// a role the layer does not hold are silent no-ops. When a pass has already moved the role to
-    /// another voice the cast keeps that voice and only the hint goes, because the drop removes
-    /// what the carry-over wrote, not what a later pass decided. No cast round opens, no other
-    /// role is touched, and a frozen book takes nothing: this is the screen's own write, so it
-    /// publishes the unchanged layer instead of throwing into a binding.
-    /// </summary>
+    public void SelectCertainCarryOver()
+    {
+        _state.UpdateIfUnlocked(facts =>
+        {
+            if (facts.CarryOverReview is not { } review)
+                return;
+            CarryOverCandidate[] candidates = review.Candidates
+                .Select(candidate => candidate.IsCertain && candidate.CanSelect
+                    ? candidate with { Selected = true }
+                    : candidate)
+                .ToArray();
+            facts.CarryOverReview = review with { Candidates = candidates, Pending = true };
+            SaveCarryOver(facts);
+        });
+    }
+
+    public bool SetCarryOverCandidateSelected(string roleKey, bool selected)
+    {
+        bool changed = false;
+        _state.UpdateIfUnlocked(facts =>
+        {
+            if (facts.CarryOverReview is not { } review)
+                return;
+            var candidates = review.Candidates.ToList();
+            int index = candidates.FindIndex(candidate => candidate.RoleKey == roleKey);
+            if (index < 0)
+                return;
+            CarryOverCandidate candidate = candidates[index];
+            if (selected && !candidate.CanSelect)
+                return;
+            candidates[index] = candidate with { Selected = selected };
+            facts.CarryOverReview = review with { Candidates = candidates, Pending = true };
+            SaveCarryOver(facts);
+            changed = true;
+        });
+        return changed;
+    }
+
+    public bool ApplySelectedCarryOver()
+    {
+        bool applied = false;
+        _state.UpdateIfUnlocked(facts =>
+        {
+            if (facts.CarryOverReview is not { } review)
+                return;
+            CarryOverApplyResult result = CarriedCast.ApplySelected(
+                review,
+                ReadCastCore(facts),
+                _excludedVoices(),
+                _providers,
+                facts.Assignments,
+                facts.CarriedCast);
+            facts.CarryOverReview = result.Review;
+            if (result.Applied)
+            {
+                applied = true;
+                facts.CarriedCast = result.Layer;
+                foreach (CarryOverCandidate candidate in result.Review.Candidates.Where(candidate => candidate.Applied))
+                    facts.CastingNotes.Remove(candidate.CharacterId);
+            }
+            SaveCarryOver(facts);
+        });
+        return applied;
+    }
+
     public bool DropCarriedVoice(string roleKey)
     {
         bool dropped = false;
         _state.UpdateIfUnlocked(facts =>
         {
-            if (facts.CarriedCast is not { } layer)
+            if (facts.CarryOverReview is not { } review)
                 return;
-            CarriedCastRow? row = layer.Rows.FirstOrDefault(candidate =>
-                candidate.RoleKey == roleKey && candidate.Applied);
-            if (row is null)
+            var candidates = review.Candidates.ToList();
+            int index = candidates.FindIndex(candidate => candidate.RoleKey == roleKey && candidate.Applied);
+            if (index < 0)
                 return;
-            // The carried voice, not its provenance, is what a drop removes: a manual choice of
-            // that same voice is the carried voice re-adopted, while a voice a pass moved to
-            // differs and stays.
-            if (facts.Assignments.TryGetValue(roleKey, out CastAssignment? assignment)
-                && assignment.Voice == row.Voice)
-            {
+            CarryOverCandidate candidate = candidates[index];
+            if (candidate.PreviousAssignment is { } previous)
+                facts.Assignments[roleKey] = previous;
+            else
                 facts.Assignments.Remove(roleKey);
-            }
-            facts.CarriedCast = layer.WithRow(row with { UserDropped = true });
+            facts.CastingNotes.Remove(roleKey);
+            candidates[index] = candidate with
+            {
+                Selected = false,
+                Applied = false,
+                Stale = false,
+                Dropped = true,
+                Replaced = false,
+                ConflictReason = null,
+            };
+            facts.CarriedCast = facts.CarriedCast?.WithoutRow(roleKey);
+            CarryOverReview updated = review with { Candidates = candidates };
+            facts.CarryOverReview = updated with
+            {
+                Pending = updated.HasSelectedPending || updated.HasStaleApplied,
+            };
+            SaveCarryOver(facts);
             dropped = true;
         });
         return dropped;
     }
 
-    /// <summary>
-    /// Restores a row the user dropped: the assignment the row carried goes back into the cast
-    /// with the provenance it had, its note clears, and the row reads as applied again so an
-    /// automatic hint returns. A row that is not user-dropped, and a conflict-dropped row, are
-    /// silent no-ops, because a conflict row was never the user's to restore. A frozen book takes
-    /// nothing, like <see cref="DropCarriedVoice"/>.
-    /// </summary>
-    public bool RestoreCarriedVoice(string roleKey)
+    public bool ReconfirmCarriedVoice(string roleKey)
     {
-        bool restored = false;
+        bool reconfirmed = false;
         _state.UpdateIfUnlocked(facts =>
         {
-            if (facts.CarriedCast is not { } layer)
+            if (facts.CarryOverReview is not { } review)
                 return;
-            CarriedCastRow? row = layer.Rows.FirstOrDefault(candidate =>
-                candidate.RoleKey == roleKey && candidate.UserDropped);
-            if (row is null || row.Voice is not { } voice || row.Provenance is not { } provenance)
+            var candidates = review.Candidates.ToList();
+            int index = candidates.FindIndex(candidate => candidate.RoleKey == roleKey && candidate.Applied && candidate.Stale);
+            if (index < 0)
                 return;
-            facts.Assignments[roleKey] = new CastAssignment(voice, provenance);
-            facts.CastingNotes.Remove(roleKey);
-            facts.CarriedCast = layer.WithRow(row with { UserDropped = false });
-            restored = true;
+            CarryOverCandidate candidate = candidates[index];
+            CastSnapshot cast = ReadCastCore(facts);
+            CastRole? role = cast.Roles.FirstOrDefault(current =>
+                current.Kind == CastRoleKind.Character && current.CharacterId == candidate.CharacterId);
+            if (role is null || candidate.Voice is not { } voice || candidate.Provenance is not { } provenance)
+            {
+                candidates[index] = candidate with { ConflictReason = "The accepted character or voice is no longer available." };
+                facts.CarryOverReview = review with { Candidates = candidates };
+                SaveCarryOver(facts);
+                return;
+            }
+            string? reason = CarryOverReviewBuilder.ValidateVoice(
+                role, voice, provenance, cast, _excludedVoices(), _providers, NoReservedVoices);
+            if (reason is not null)
+            {
+                candidates[index] = candidate with { ConflictReason = reason };
+                facts.CarryOverReview = review with { Candidates = candidates };
+                SaveCarryOver(facts);
+                return;
+            }
+            candidates[index] = candidate with { Stale = false, ConflictReason = null };
+            if (facts.CarriedCast?.Rows.FirstOrDefault(row => row.RoleKey == roleKey) is { } row)
+                facts.CarriedCast = facts.CarriedCast.WithRow(row with { Stale = false });
+            CarryOverReview updated = review with { Candidates = candidates };
+            facts.CarryOverReview = updated with
+            {
+                Pending = updated.HasSelectedPending || updated.HasStaleApplied,
+            };
+            SaveCarryOver(facts);
+            reconfirmed = true;
         });
-        return restored;
+        return reconfirmed;
+    }
+
+    public bool RefreshCarryOverMatches()
+    {
+        bool refreshed = false;
+        _state.UpdateIfUnlocked(facts =>
+        {
+            if (facts.Analysis is not { } analysis || facts.CarryOver is not { } source)
+                return;
+            CastSnapshot cast = ReadCastCore(facts);
+            CarryOverReview fresh = CarryOverReviewBuilder.Build(
+                analysis, source, cast, _excludedVoices(), _providers);
+            CarryOverReview? previous = facts.CarryOverReview;
+            facts.CarryOverReview = previous is null || facts.CarriedCast is null
+                ? fresh
+                : CarryOverReviewBuilder.Refresh(previous, fresh, facts.CarriedCast);
+            SaveCarryOver(facts);
+            refreshed = true;
+        });
+        return refreshed;
+    }
+
+    internal static void MarkCarryOverStale(BookFacts facts, IEnumerable<string> characterIds)
+    {
+        if (facts.CarryOverReview is not { } review)
+            return;
+        HashSet<string> ids = characterIds.ToHashSet(StringComparer.Ordinal);
+        CarryOverCandidate[] candidates = review.Candidates
+            .Select(candidate => candidate.Applied && ids.Contains(candidate.CharacterId)
+                ? candidate with
+                {
+                    Stale = true,
+                    ConflictReason = "The review changed after this voice was accepted. Refresh matches, then reconfirm or drop it.",
+                }
+                : candidate)
+            .ToArray();
+        facts.CarryOverReview = review with { Candidates = candidates, Pending = true };
+        if (facts.CarriedCast is { } layer)
+        {
+            foreach (CarryOverCandidate candidate in candidates.Where(candidate => candidate.Applied && candidate.Stale))
+            {
+                CarriedCastRow? row = layer.Rows.FirstOrDefault(current => current.PreviousCharacterId == candidate.SourceCharacterId);
+                if (row is not null)
+                    layer = layer.WithRow(row with { Stale = true });
+            }
+            facts.CarriedCast = layer;
+        }
+        SaveCarryOver(facts);
+    }
+
+    internal static void ReconcileCarriedReview(BookFacts facts, string roleKey, VoiceReference voice)
+    {
+        if (facts.CarryOverReview is not { } review)
+            return;
+        var candidates = review.Candidates.ToList();
+        int index = candidates.FindIndex(candidate => candidate.RoleKey == roleKey && candidate.Applied);
+        if (index < 0)
+            return;
+        CarryOverCandidate candidate = candidates[index];
+        if (voice == candidate.Voice)
+        {
+            candidates[index] = candidate with
+            {
+                Provenance = VoiceProvenance.Manual,
+                Stale = false,
+                ConflictReason = null,
+            };
+            if (facts.CarriedCast?.Rows.FirstOrDefault(row => row.RoleKey == roleKey) is { } row)
+                facts.CarriedCast = facts.CarriedCast.WithRow(row with { Provenance = VoiceProvenance.Manual, Stale = false });
+        }
+        else
+        {
+            candidates[index] = candidate with
+            {
+                Selected = false,
+                Applied = false,
+                Stale = false,
+                Replaced = true,
+                ConflictReason = "A manual voice choice replaced this carried match.",
+            };
+            facts.CarriedCast = facts.CarriedCast?.WithoutRow(roleKey);
+        }
+        CarryOverReview updated = review with { Candidates = candidates };
+        facts.CarryOverReview = updated with
+        {
+            Pending = updated.HasSelectedPending || updated.HasStaleApplied,
+        };
+        SaveCarryOver(facts);
+    }
+
+    private static void SaveCarryOver(BookFacts facts)
+    {
+        if (facts.Import is not { } tree)
+            return;
+        if (facts.CarryOverReview is { } review)
+            CarryOverReviewStore.Save(tree.Tree, review);
+        else
+            CarryOverReviewStore.Delete(tree.Tree);
     }
 }

@@ -1,183 +1,127 @@
-using StoneText.App.Analysis;
 using StoneText.App.Speech;
 
 namespace StoneText.App.Workflow;
 
-/// <summary>
-/// Applies the picked carry-over to the cast a successful analysis just published. The write is
-/// direct into the cast, exactly as a recovery restore writes assignments, so no cast round opens
-/// and no planner runs. A manual choice names a person, so it survives every rule automatic
-/// casting applies; an automatic choice was a plan for the old character list, so it must earn its
-/// place again under the rules of the new cast. A voice a static role holds belongs to that role
-/// and is never taken by a character. Only character roles are carried, so the source's narrator,
-/// fallback, and unknown-speaker rows are never read.
-/// </summary>
+internal sealed record CarryOverApplyResult(
+    bool Applied,
+    CarryOverReview Review,
+    CarriedCastLayer? Layer);
+
+/// <summary>Applies explicitly selected review rows after one conflict-free validation pass.</summary>
 internal static class CarriedCast
 {
-    private const string ManualProvenance = "manual";
-
-    private static readonly HashSet<string> StaticRoleKeys = new(StringComparer.Ordinal)
-    {
-        "narrator",
-        "fallback-female",
-        "fallback-male",
-        "unknown-speaker",
-    };
-
-    /// <summary>
-    /// Matches the analysis to the source, then writes each matched character's previous voice
-    /// into <paramref name="assignments"/> unless the voice is dropped. The dictionary is the cast
-    /// after the reset and the remembered static voices, and this method only adds character
-    /// assignments to it; accents, notes, the round, static rows, and the catalog stay untouched.
-    /// A dropped row keeps the voice it would have carried, so the screen can show what the book
-    /// lost, while <see cref="CarriedCastRow.Assignment"/> stays null and no hint is published.
-    /// </summary>
-    internal static CarriedCastLayer Apply(
-        AnalysisResult analysis,
-        CarryOverSource source,
-        IReadOnlyList<CastRole> roles,
-        Dictionary<string, CastAssignment> assignments,
-        TtsCatalogResult? catalog,
-        AccentSelection accents,
+    internal static CarryOverApplyResult ApplySelected(
+        CarryOverReview review,
+        CastSnapshot cast,
         IReadOnlySet<VoiceReference> banned,
-        TtsProviderRegistry providers)
+        TtsProviderRegistry providers,
+        Dictionary<string, CastAssignment> assignments,
+        CarriedCastLayer? layer)
     {
-        IReadOnlyList<CarryOverMatch> matches = CarryOverMatching.Match(analysis, source);
-        var rows = new List<CarriedCastRow>(matches.Count);
-        foreach (CarryOverMatch match in matches)
+        CarryOverCandidate[] selected = review.Candidates
+            .Where(candidate => candidate.Selected && !candidate.Applied && !candidate.Dropped && !candidate.Replaced && !candidate.Stale)
+            .ToArray();
+        if (selected.Length == 0)
+            return new CarryOverApplyResult(false, review, layer);
+
+        var plans = new List<(CarryOverCandidate Candidate, CastRole Role, VoiceReference Voice, VoiceProvenance Provenance, CastAssignment? Previous)>(selected.Length);
+        var reasons = new Dictionary<CarryOverCandidate, string>();
+        var reservedVoices = new HashSet<VoiceReference>();
+        foreach (CarryOverCandidate candidate in selected)
         {
-            CastRole? role = roles.FirstOrDefault(candidate =>
-                candidate.Kind == CastRoleKind.Character
-                && string.Equals(candidate.CharacterId, match.CharacterId, StringComparison.Ordinal));
+            CastRole? role = cast.Roles.FirstOrDefault(current =>
+                current.Kind == CastRoleKind.Character && current.CharacterId == candidate.CharacterId);
             if (role is null)
-                continue;
-
-            CarriedAssignment? previous = PreviousAssignment(source, match.Previous.CharacterId);
-            if (previous is null)
             {
-                rows.Add(Row(match, role, voice: null, provenance: null, dropReason: null));
+                reasons[candidate] = "The destination character is no longer in the cast.";
                 continue;
             }
-
-            var voice = new VoiceReference(previous.Provider, previous.VoiceId);
-            VoiceProvenance provenance = string.Equals(previous.Provenance, ManualProvenance, StringComparison.OrdinalIgnoreCase)
-                ? VoiceProvenance.Manual
-                : VoiceProvenance.Automatic;
-            string? staticHolder = StaticHolderOf(roles, assignments, voice);
-            if (staticHolder is not null)
+            if (candidate.Voice is not { } voice || candidate.Provenance is not { } provenance)
             {
-                rows.Add(Row(match, role, voice, provenance, $"Dropped: {staticHolder} already holds this voice."));
+                reasons[candidate] = "The source character has no voice assignment.";
                 continue;
             }
-
-            if (provenance == VoiceProvenance.Manual)
+            string? reason = CarryOverReviewBuilder.ValidateVoice(
+                role, voice, provenance, cast, banned, providers, reservedVoices);
+            if (reason is not null)
             {
-                assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
-                rows.Add(Row(match, role, voice, provenance, dropReason: null));
+                reasons[candidate] = reason;
                 continue;
             }
-
-            string? automaticDrop = AutomaticDropReason(role, voice, catalog, accents, banned, providers);
-            if (automaticDrop is not null)
-            {
-                rows.Add(Row(match, role, voice, provenance, automaticDrop));
-                continue;
-            }
-
-            assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Automatic);
-            rows.Add(Row(match, role, voice, provenance, dropReason: null));
+            reservedVoices.Add(voice);
+            plans.Add((candidate, role, voice, provenance, cast.StateOf(role)?.Assignment));
         }
-        return new CarriedCastLayer(source.FileName, rows, rows.Count);
-    }
 
-    /// <summary>
-    /// The source row that made a voice choice for the previous character: the assignment whose
-    /// role is the previous character id, or failing that the assignment that names the id as its
-    /// character. A static role's assignment never answers, because static roles are not carried.
-    /// </summary>
-    private static CarriedAssignment? PreviousAssignment(CarryOverSource source, string previousCharacterId)
-    {
-        CarriedAssignment? byCharacter = null;
-        foreach (CarriedAssignment assignment in source.Assignments)
+        if (reasons.Count > 0)
         {
-            if (StaticRoleKeys.Contains(assignment.Role))
-                continue;
-            if (string.Equals(assignment.Role, previousCharacterId, StringComparison.Ordinal))
-                return assignment;
-            if (byCharacter is null
-                && string.Equals(assignment.CharacterId, previousCharacterId, StringComparison.Ordinal))
-            {
-                byCharacter = assignment;
-            }
+            CarryOverCandidate[] refused = review.Candidates
+                .Select(candidate => reasons.TryGetValue(candidate, out string? reason)
+                    ? candidate with { ConflictReason = reason }
+                    : candidate)
+                .ToArray();
+            return new CarryOverApplyResult(false, review with { Candidates = refused, Pending = true }, layer);
         }
-        return byCharacter;
-    }
 
-    /// <summary>
-    /// The display name of the static role that already holds the voice, or null when no static
-    /// role does. A static row is chosen by hand and its voice is reserved, so a carried row that
-    /// wants the same voice loses it whether the row was manual or automatic.
-    /// </summary>
-    private static string? StaticHolderOf(
-        IReadOnlyList<CastRole> roles,
-        Dictionary<string, CastAssignment> assignments,
-        VoiceReference voice)
-    {
-        foreach (CastRole role in roles)
+        var candidates = review.Candidates.ToList();
+        foreach ((CarryOverCandidate candidate, CastRole role, VoiceReference voice, VoiceProvenance provenance, CastAssignment? previous) in plans)
         {
-            if (role.Kind == CastRoleKind.Character)
-                continue;
-            if (assignments.TryGetValue(role.RoleKey, out CastAssignment? held) && held.Voice == voice)
-                return role.DisplayName;
+            assignments[role.RoleKey] = new CastAssignment(voice, provenance);
+            int index = candidates.FindIndex(current => current == candidate);
+            candidates[index] = candidate with
+            {
+                Selected = true,
+                Applied = true,
+                Stale = false,
+                Dropped = false,
+                Replaced = false,
+                ConflictReason = null,
+                PreviousAssignment = previous,
+            };
+            var row = new CarriedCastRow(
+                role.RoleKey,
+                role.CharacterId!,
+                role.DisplayName,
+                role.PassageCount,
+                candidate.SourceCharacterId,
+                candidate.SourceDisplayName,
+                candidate.SourcePassageCount,
+                candidate.MatchBand,
+                candidate.Ambiguous,
+                voice,
+                provenance,
+                DropReason: null,
+                PreviousAssignment: previous);
+            layer = layer is null
+                ? new CarriedCastLayer(SourceFileName(review), [row], 1)
+                : layer.WithRow(row);
         }
-        return null;
+
+        CarryOverReview updated = review with { Candidates = candidates };
+        return new CarryOverApplyResult(true, updated with { Pending = updated.HasStaleApplied }, layer);
     }
 
-    /// <summary>
-    /// Why an automatic carried voice cannot join the new cast, in the order the rules are
-    /// evaluated: its provider cannot run, the catalog does not list it, then the eligible-pool
-    /// rules the module owns (multilingual, banned, outside the accent selection, wrong gender for
-    /// the role's casting preference). Null means the voice may join. The reason names the one rule
-    /// that dropped the voice, so the screen can state it.
-    /// </summary>
-    private static string? AutomaticDropReason(
-        CastRole role,
-        VoiceReference voice,
-        TtsCatalogResult? catalog,
-        AccentSelection accents,
-        IReadOnlySet<VoiceReference> banned,
-        TtsProviderRegistry providers)
+    internal static CarriedCastLayer? FromReview(CarryOverReview review)
     {
-        VoiceFacts.VoiceFact facts = VoiceFacts.For(voice, catalog, providers);
-        if (!facts.ProviderAvailable)
-            return facts.AvailabilityReason ?? $"The {voice.Provider} provider cannot run.";
-        VoiceCatalogRecord? record = facts.Record;
-        if (record is null)
-            return $"{voice.VoiceId} is not in the current voice catalog.";
-        return CastingEligibility.IneligibleVoiceReason(
-            record,
-            role.Preference ?? CastingPreference.Unrestricted,
-            accents,
-            banned);
+        CarriedCastRow[] rows = review.Candidates
+            .Where(candidate => candidate.Applied && !candidate.Replaced && !candidate.Dropped && candidate.Voice is not null)
+            .Select(candidate => new CarriedCastRow(
+                candidate.CharacterId,
+                candidate.CharacterId,
+                candidate.DisplayName,
+                candidate.PassageCount,
+                candidate.SourceCharacterId,
+                candidate.SourceDisplayName,
+                candidate.SourcePassageCount,
+                candidate.MatchBand,
+                candidate.Ambiguous,
+                candidate.Voice,
+                candidate.Provenance,
+                DropReason: null,
+                PreviousAssignment: candidate.PreviousAssignment,
+                Stale: candidate.Stale))
+            .ToArray();
+        return rows.Length == 0 ? null : new CarriedCastLayer(SourceFileName(review), rows, rows.Length);
     }
 
-    private static CarriedCastRow Row(
-        CarryOverMatch match,
-        CastRole role,
-        VoiceReference? voice,
-        VoiceProvenance? provenance,
-        string? dropReason) =>
-        new(
-            role.RoleKey,
-            role.CharacterId!,
-            role.DisplayName,
-            role.PassageCount,
-            match.Previous.CharacterId,
-            match.Previous.DisplayName,
-            match.Previous.PassageCount,
-            match.Band,
-            match.Ambiguous,
-            voice,
-            provenance,
-            dropReason);
+    private static string SourceFileName(CarryOverReview review) => Path.GetFileName(review.SourcePath);
 }

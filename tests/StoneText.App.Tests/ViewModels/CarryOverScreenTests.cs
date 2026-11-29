@@ -140,6 +140,48 @@ public sealed class CarryOverScreenTests
         Assert.Equal("—", row.VoiceText);
         Assert.False(row.CanSelect);
     }
+    [Fact]
+    public void Selected_applied_stale_replaced_and_dropped_states_project_to_rows_and_actions()
+    {
+        CarryOverReview review = new(
+            "previous.json",
+            [
+                Candidate("applied", "Tom", "Tom", selected: true, applied: true),
+                Candidate("stale", "Anna", "Anna", selected: true, applied: true, stale: true, conflictReason: "Refresh changed the match."),
+                Candidate("replaced", "Bella", "Bella", applied: true, replaced: true, conflictReason: "A manual voice replaced this match."),
+                Candidate("dropped", "Cara", "Cara", dropped: true),
+            ],
+            MinorHiddenCount: 0);
+
+        CarryOverScreen screen = CarryOverScreen.From(Book(review));
+        Dictionary<string, CarryOverRow> rows = screen.Rows.ToDictionary(row => row.RoleKey);
+
+        Assert.Equal(2, screen.Selected);
+        Assert.Equal("applied", rows["applied"].StateText);
+        Assert.True(rows["applied"].CanDrop);
+        Assert.False(rows["applied"].CanReconfirm);
+        Assert.Equal("stale", rows["stale"].StateText);
+        Assert.True(rows["stale"].CanReconfirm);
+        Assert.Equal("replaced", rows["replaced"].StateText);
+        Assert.False(rows["replaced"].CanDrop);
+        Assert.Equal("dropped", rows["dropped"].StateText);
+        Assert.False(rows["dropped"].CanSelect);
+    }
+    [Fact]
+    public void A_stale_applied_row_stays_visible_when_refresh_makes_it_minor()
+    {
+        CarryOverReview review = new(
+            "previous.json",
+            [Candidate("stale", "Tom", "Tom", selected: true, applied: true, stale: true) with { Eligible = false }],
+            MinorHiddenCount: 0);
+
+        CarryOverRow row = Assert.Single(CarryOverScreen.From(Book(review)).UncertainRows);
+
+        Assert.Equal("stale", row.StateText);
+        Assert.True(row.CanReconfirm);
+    }
+
+
 
     [Fact]
     public void Each_row_keeps_a_stable_automation_identity()
@@ -197,7 +239,12 @@ public sealed class CarryOverScreenTests
         bool contaminated = false,
         string? conflictReason = null,
         VoiceReference? voice = null,
-        bool importantUnmatched = false) =>
+        bool importantUnmatched = false,
+        bool selected = false,
+        bool applied = false,
+        bool stale = false,
+        bool dropped = false,
+        bool replaced = false) =>
         new(
             CharacterId: importantUnmatched ? "" : roleKey,
             SourceCharacterId: importantUnmatched ? roleKey : $"source-{roleKey}",
@@ -215,7 +262,12 @@ public sealed class CarryOverScreenTests
             Voice: importantUnmatched ? null : voice ?? Lena,
             Provenance: importantUnmatched ? null : VoiceProvenance.Manual,
             ConflictReason: conflictReason,
-            ImportantUnmatched: importantUnmatched);
+            ImportantUnmatched: importantUnmatched,
+            Selected: selected,
+            Applied: applied,
+            Stale: stale,
+            Dropped: dropped,
+            Replaced: replaced);
 
     private static VoiceCatalogRecord Record(VoiceReference voice, string displayName) =>
         new(

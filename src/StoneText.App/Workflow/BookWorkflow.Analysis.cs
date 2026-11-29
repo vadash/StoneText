@@ -456,6 +456,7 @@ public sealed partial class BookWorkflow
             {
                 facts.CarryOverReview = null;
             }
+            SaveCarryOver(facts);
         });
         if (reviewed is not null)
         {
@@ -492,6 +493,7 @@ public sealed partial class BookWorkflow
                     facts.Analysis.Characters.Select(row =>
                         row.CharacterId == characterId ? character with { DisplayName = displayName } : row));
                 facts.Analysis = renamed;
+                MarkCarryOverStale(facts, [characterId]);
                 return renamed;
             });
             Log.Information(
@@ -633,6 +635,7 @@ public sealed partial class BookWorkflow
             analysis.Characters.Where(row => !ids.Contains(row.CharacterId)).Append(merged));
         facts.Analysis = updated;
         ReconcileCastAfterMerge(facts, merged, members);
+        MarkCarryOverStale(facts, ids);
         return updated;
     }
 

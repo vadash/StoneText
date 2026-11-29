@@ -18,6 +18,7 @@ public sealed class CarryOverApplyTests
     private static readonly VoiceReference Aria = new(EdgeId, "en-US-AriaNeural");
     private static readonly VoiceReference Banned = new(EdgeId, "en-US-BannedNeural");
     private static readonly VoiceReference NarratorVoice = new(EdgeId, "en-US-NarratorNeural");
+    private static readonly VoiceReference Mira = new(EdgeId, "en-US-MiraNeural");
 
     [Fact]
     public void Worked_example_builds_pending_groups_without_changing_any_character_assignment()
@@ -235,6 +236,235 @@ public sealed class CarryOverApplyTests
 
         Assert.Equal("second.json", workflow.ReadSnapshot().CarryOverReview!.SourcePath);
     }
+    [Fact]
+    public void Select_certain_leaves_uncertain_unselected_and_apply_preserves_manual_provenance()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100), Character("3", "Huckleberry", 90, aliases: ["Huck"])),
+            CastingRegistry(Catalog(Record(Aria.VoiceId), Record(Mira.VoiceId))),
+            Source(
+                "first.json",
+                [Previous("1", "Tom", 100), Previous("2", "Finn", 100, "Huck")],
+                Manual("1", Aria),
+                Manual("2", Mira)));
+
+        workflow.SelectCertainCarryOver();
+
+        CarryOverReview selected = workflow.ReadSnapshot().CarryOverReview!;
+        Assert.True(selected.Candidates.Single(row => row.CharacterId == "2").Selected);
+        Assert.False(selected.Candidates.Single(row => row.CharacterId == "3").Selected);
+        workflow.SetCarryOverCandidateSelected("3", true);
+        Assert.True(workflow.ApplySelectedCarryOver());
+
+        BookSnapshot book = workflow.ReadSnapshot();
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), AssignmentOf(book, "2"));
+        Assert.Equal(new CastAssignment(Mira, VoiceProvenance.Manual), AssignmentOf(book, "3"));
+        Assert.Equal(0, book.Cast.Round);
+        Assert.All(book.CarryOverReview!.Candidates, row => Assert.True(row.Applied));
+    }
+
+    [Fact]
+    public void Apply_saves_the_prior_assignment_and_drop_restores_it()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100)),
+            CastingRegistry(Catalog(Record(Aria.VoiceId), Record(Mira.VoiceId))),
+            Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Aria)));
+        BookSnapshot before = workflow.ReadSnapshot();
+        workflow.AssignVoice(Role(before, "2"), Mira, CastingChoices.None);
+
+        workflow.SelectCertainCarryOver();
+        Assert.True(workflow.ApplySelectedCarryOver());
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), AssignmentOf(workflow.ReadSnapshot(), "2"));
+        Assert.True(workflow.DropCarriedVoice("2"));
+
+        BookSnapshot restored = workflow.ReadSnapshot();
+        Assert.Equal(new CastAssignment(Mira, VoiceProvenance.Manual), AssignmentOf(restored, "2"));
+        Assert.False(restored.CarryOverReview!.Candidates.Single().Applied);
+        Assert.True(restored.CarryOverReview.Candidates.Single().Dropped);
+        Assert.Empty(restored.CarriedCast!.AutomaticHints);
+    }
+
+    [Fact]
+    public void Apply_preserves_automatic_provenance_and_publishes_its_hint()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100)),
+            CastingRegistry(Catalog(Record(Aria.VoiceId))),
+            Source(
+                "first.json",
+                [Previous("1", "Tom", 100)],
+                new CarriedAssignment("1", "1", Aria.Provider, Aria.VoiceId, "automatic")));
+
+        workflow.SelectCertainCarryOver();
+        Assert.True(workflow.ApplySelectedCarryOver());
+
+        BookSnapshot book = workflow.ReadSnapshot();
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Automatic), AssignmentOf(book, "2"));
+        Assert.Equal(Aria, book.CarriedCast!.AutomaticHints["2"]);
+        Assert.Equal(VoiceProvenance.Automatic, book.CarryOverReview!.Candidates.Single().Provenance);
+    }
+
+    [Fact]
+    public void Apply_refuses_a_voice_that_another_role_took_after_selection()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100)),
+            CastingRegistry(Catalog(Record(Aria.VoiceId))),
+            Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Aria)));
+        workflow.SelectCertainCarryOver();
+        BookSnapshot before = workflow.ReadSnapshot();
+        workflow.AssignVoice(Role(before, CastRoleKind.Narrator), Aria, CastingChoices.None);
+
+        Assert.False(workflow.ApplySelectedCarryOver());
+
+        BookSnapshot book = workflow.ReadSnapshot();
+        Assert.Null(AssignmentOf(book, "2"));
+        Assert.Contains("Narrator", book.CarryOverReview!.Candidates.Single().ConflictReason);
+        Assert.True(book.CarryOverReview.Candidates.Single().Selected);
+        Assert.False(book.CarryOverReview.Candidates.Single().Applied);
+        Assert.True(workflow.SetCarryOverCandidateSelected("2", false));
+        Assert.DoesNotContain(workflow.StartGate(false).Problems, problem => problem.Contains("carry-over", StringComparison.OrdinalIgnoreCase));
+    }
+    [Fact]
+    public void Apply_refuses_two_selected_candidates_that_would_share_one_voice()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100), Character("3", "Anna", 90)),
+            CastingRegistry(Catalog(Record(Aria.VoiceId))),
+            Source(
+                "first.json",
+                [Previous("1", "Tom", 100), Previous("2", "Anna", 90)],
+                Manual("1", Aria),
+                Manual("2", Aria)));
+        workflow.SelectCertainCarryOver();
+
+        Assert.False(workflow.ApplySelectedCarryOver());
+
+        BookSnapshot book = workflow.ReadSnapshot();
+        Assert.Null(AssignmentOf(book, "2"));
+        Assert.Null(AssignmentOf(book, "3"));
+        Assert.Contains(book.CarryOverReview!.Candidates, candidate => candidate.ConflictReason?.Contains("Another selected", StringComparison.Ordinal) == true);
+    }
+
+
+    [Fact]
+    public void A_later_manual_voice_marks_the_carried_match_replaced_and_keeps_the_manual_voice()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100)),
+            CastingRegistry(Catalog(Record(Aria.VoiceId), Record(Mira.VoiceId))),
+            Source(
+                "first.json",
+                [Previous("1", "Tom", 100)],
+                new CarriedAssignment("1", "1", Aria.Provider, Aria.VoiceId, "automatic")));
+        workflow.SelectCertainCarryOver();
+        Assert.True(workflow.ApplySelectedCarryOver());
+        BookSnapshot applied = workflow.ReadSnapshot();
+        workflow.AssignVoice(Role(applied, "2"), Mira, CastingChoices.None);
+
+        BookSnapshot replaced = workflow.ReadSnapshot();
+        CarryOverCandidate candidate = replaced.CarryOverReview!.Candidates.Single();
+        Assert.Equal(new CastAssignment(Mira, VoiceProvenance.Manual), AssignmentOf(replaced, "2"));
+        Assert.True(candidate.Replaced);
+        Assert.False(candidate.Stale);
+        Assert.False(candidate.Applied);
+        Assert.DoesNotContain("2", replaced.CarriedCast?.AutomaticHints.Keys ?? []);
+    }
+
+    [Fact]
+    public void Refresh_after_rename_keeps_the_voice_stale_until_explicit_reconfirm()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100)),
+            CastingRegistry(Catalog(Record(Aria.VoiceId))),
+            Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Aria)));
+        workflow.SelectCertainCarryOver();
+        Assert.True(workflow.ApplySelectedCarryOver());
+
+        workflow.RenameCharacter("2", "Tommy");
+
+        BookSnapshot renamed = workflow.ReadSnapshot();
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), AssignmentOf(renamed, "2"));
+        Assert.True(renamed.CarryOverReview!.Candidates.Single().Stale);
+        Assert.Contains("stale", workflow.StartGate(false).Problems.Single(problem => problem.Contains("carry-over", StringComparison.OrdinalIgnoreCase)), StringComparison.OrdinalIgnoreCase);
+        Assert.True(workflow.RefreshCarryOverMatches());
+        Assert.True(workflow.ReadSnapshot().CarryOverReview!.Candidates.Single(row => row.Applied).Stale);
+        Assert.True(workflow.ReconfirmCarriedVoice("2"));
+
+        BookSnapshot confirmed = workflow.ReadSnapshot();
+        Assert.False(confirmed.CarryOverReview!.Candidates.Single(row => row.Applied).Stale);
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), AssignmentOf(confirmed, "2"));
+        Assert.DoesNotContain(workflow.StartGate(false).Problems, problem => problem.Contains("carry-over", StringComparison.OrdinalIgnoreCase));
+    }
+    [Fact]
+    public void Merge_keeps_the_accepted_voice_and_requires_refresh_then_reconfirm()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100), Character("3", "Anna", 90)),
+            CastingRegistry(Catalog(Record(Aria.VoiceId))),
+            Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Aria)));
+        workflow.SelectCertainCarryOver();
+        Assert.True(workflow.ApplySelectedCarryOver());
+
+        workflow.MergeCharacters("2", "3");
+
+        BookSnapshot merged = workflow.ReadSnapshot();
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), AssignmentOf(merged, "2"));
+        Assert.True(merged.CarryOverReview!.Candidates.Single(row => row.Applied).Stale);
+        Assert.True(workflow.RefreshCarryOverMatches());
+        Assert.True(workflow.ReadSnapshot().CarryOverReview!.Candidates.Single(row => row.Applied).Stale);
+        Assert.True(workflow.ReconfirmCarriedVoice("2"));
+        Assert.False(workflow.ReadSnapshot().CarryOverReview!.Candidates.Single(row => row.Applied).Stale);
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), AssignmentOf(workflow.ReadSnapshot(), "2"));
+    }
+
+
+    [Fact]
+    public void Source_attachment_after_analysis_requires_refresh_and_source_change_invalidates_without_moving_voice()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100)),
+            CastingRegistry(Catalog(Record(Aria.VoiceId), Record(Mira.VoiceId))));
+        BookSnapshot analyzed = workflow.ReadSnapshot();
+        workflow.AssignVoice(Role(analyzed, "2"), Mira, CastingChoices.None);
+
+        workflow.AttachCarryOver(analyzed.Import!.ConversionId, Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Aria)));
+
+        Assert.Null(workflow.ReadSnapshot().CarryOverReview);
+        Assert.True(workflow.RefreshCarryOverMatches());
+        Assert.Single(workflow.ReadSnapshot().CarryOverReview!.Candidates);
+        workflow.AttachCarryOver(analyzed.Import.ConversionId, Source("second.json", [Previous("1", "Ada", 100)], Manual("1", Aria)));
+
+        BookSnapshot changed = workflow.ReadSnapshot();
+        Assert.Null(changed.CarryOverReview);
+        Assert.Equal(new CastAssignment(Mira, VoiceProvenance.Manual), AssignmentOf(changed, "2"));
+    }
+
+    [Fact]
+    public void Selected_pending_blocks_conversion_but_unresolved_uncertain_does_not()
+    {
+        BookWorkflow workflow = Analyze(
+            Analysis(Character("2", "Tom", 100)),
+            CastingRegistry(Catalog(Record(Aria.VoiceId))),
+            Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Aria)));
+
+        Assert.DoesNotContain(workflow.StartGate(false).Problems, problem => problem.Contains("carry-over", StringComparison.OrdinalIgnoreCase));
+        workflow.SetCarryOverCandidateSelected("2", true);
+        Assert.Contains(workflow.StartGate(false).Problems, problem => problem.Contains("selected carry-over", StringComparison.OrdinalIgnoreCase));
+        Assert.True(workflow.ApplySelectedCarryOver());
+        Assert.DoesNotContain(workflow.StartGate(false).Problems, problem => problem.Contains("carry-over", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static CastAssignment? AssignmentOf(BookSnapshot book, string roleKey) =>
+        book.Cast.StateOf(book.Cast.Roles.Single(role => role.RoleKey == roleKey))!.Assignment;
+
+    private static CastRole Role(BookSnapshot book, string roleKey) =>
+        book.Cast.Roles.Single(role => role.RoleKey == roleKey);
+
+    private static CastRole Role(BookSnapshot book, CastRoleKind kind) =>
+        book.Cast.Roles.Single(role => role.Kind == kind);
+
 
     private static BookWorkflow Analyze(
         AnalysisResult analysis,

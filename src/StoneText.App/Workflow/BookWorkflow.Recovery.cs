@@ -104,6 +104,7 @@ public sealed partial class BookWorkflow
     private void RestoreFromSnapshot(ConversionRecoveryRecord record)
     {
         ConversionSnapshot snapshot = record.Snapshot;
+        CarryOverReview? carryOverReview = CarryOverReviewStore.Load(record.Tree);
         _state.Update(facts =>
         {
             facts.ConversionStarted = true;
@@ -122,8 +123,11 @@ public sealed partial class BookWorkflow
             facts.CastingNotes.Clear();
             facts.AccentSelection = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
             facts.CastRound = snapshot.CastRound;
-            facts.CarriedCast = null;
-            facts.CarryOverReview = null;
+            facts.CarriedCast = carryOverReview is null ? null : CarriedCast.FromReview(carryOverReview);
+            facts.CarryOverReview = carryOverReview;
+            facts.CarryOver = carryOverReview is null
+                ? null
+                : new CarryOverSource(Path.GetFileName(carryOverReview.SourcePath), [], [], carryOverReview.SourcePath);
             facts.ConversionSynthesisSettled = false;
             facts.ConversionStatus = IdleStatus() with
             {

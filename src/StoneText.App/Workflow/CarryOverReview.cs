@@ -3,7 +3,7 @@ using StoneText.App.Speech;
 
 namespace StoneText.App.Workflow;
 
-/// <summary>The pending candidate review one successful analysis builds from an attached source.</summary>
+/// <summary>The candidate review one successful analysis builds from an attached source.</summary>
 internal sealed record CarryOverReview(
     string SourcePath,
     IReadOnlyList<CarryOverCandidate> Candidates,
@@ -13,8 +13,9 @@ internal sealed record CarryOverReview(
     internal int SelectedCount => Candidates.Count(candidate => candidate.Selected);
     internal int CertainCount => Candidates.Count(candidate => candidate.IsCertain);
     internal int UncertainCount => Candidates.Count(candidate => !candidate.IsCertain && IsVisible(candidate));
-
-    private static bool IsVisible(CarryOverCandidate candidate) => candidate.Eligible || candidate.ImportantUnmatched;
+    internal bool HasSelectedPending => Candidates.Any(candidate => candidate.Selected && !candidate.Applied);
+    internal bool HasStaleApplied => Candidates.Any(candidate => candidate.Applied && candidate.Stale);
+    private static bool IsVisible(CarryOverCandidate candidate) => candidate.Eligible || candidate.ImportantUnmatched || candidate.Applied;
 }
 
 /// <summary>One destination candidate or important unmatched source issue.</summary>
@@ -38,7 +39,10 @@ internal sealed record CarryOverCandidate(
     bool ImportantUnmatched = false,
     bool Selected = false,
     bool Applied = false,
-    bool Stale = false)
+    bool Stale = false,
+    CastAssignment? PreviousAssignment = null,
+    bool Dropped = false,
+    bool Replaced = false)
 {
     internal bool IsCertain =>
         Eligible
@@ -46,14 +50,23 @@ internal sealed record CarryOverCandidate(
         && MatchBand == CarryOverBand.Exact
         && !Ambiguous
         && !Contaminated
+        && !Stale
+        && !Dropped
+        && !Replaced
         && Voice is not null
         && ConflictReason is null;
+
+    internal string RoleKey => CharacterId.Length == 0 ? $"source:{SourceCharacterId}" : CharacterId;
 
     internal bool CanSelect =>
         Eligible
         && !ImportantUnmatched
         && !Ambiguous
         && !Contaminated
+        && !Applied
+        && !Stale
+        && !Dropped
+        && !Replaced
         && Voice is not null
         && ConflictReason is null;
 
@@ -65,10 +78,11 @@ internal sealed record CarryOverCandidate(
     };
 }
 
-/// <summary>Builds review candidates without changing the analyzed cast.</summary>
+/// <summary>Builds and reconciles review candidates without changing the analyzed cast.</summary>
 internal static class CarryOverReviewBuilder
 {
     private const string ManualProvenance = "manual";
+    private const string StaleReason = "The accepted match changed in the current review. Reconfirm it or drop it before conversion.";
 
     private static readonly HashSet<string> StaticRoleKeys = new(StringComparer.Ordinal)
     {
@@ -77,6 +91,8 @@ internal static class CarryOverReviewBuilder
         "fallback-male",
         "unknown-speaker",
     };
+
+    private static readonly IReadOnlySet<VoiceReference> NoReservedVoices = new HashSet<VoiceReference>();
 
     internal static CarryOverReview Build(
         AnalysisResult analysis,
@@ -158,6 +174,121 @@ internal static class CarryOverReviewBuilder
             matches.Count(match => !match.Eligible));
     }
 
+    internal static CarryOverReview Refresh(
+        CarryOverReview previous,
+        CarryOverReview fresh,
+        CarriedCastLayer? layer)
+    {
+        var acceptedBySource = previous.Candidates
+            .Where(candidate => candidate.Applied && !candidate.Replaced && !candidate.Dropped)
+            .ToDictionary(candidate => candidate.SourceCharacterId, StringComparer.Ordinal);
+        CarriedCastRow[] appliedRows = layer?.Rows.Where(row => row.Applied).ToArray() ?? [];
+        var rowsBySource = appliedRows.ToDictionary(row => row.PreviousCharacterId, StringComparer.Ordinal);
+        var consumedSources = new HashSet<string>(StringComparer.Ordinal);
+        var candidates = new List<CarryOverCandidate>(fresh.Candidates.Count + appliedRows.Length);
+        foreach (CarryOverCandidate candidate in fresh.Candidates)
+        {
+            if (!rowsBySource.TryGetValue(candidate.SourceCharacterId, out CarriedCastRow? row)
+                || row.RoleKey != candidate.CharacterId
+                || !acceptedBySource.TryGetValue(candidate.SourceCharacterId, out CarryOverCandidate? accepted))
+            {
+                candidates.Add(candidate);
+                continue;
+            }
+
+            consumedSources.Add(candidate.SourceCharacterId);
+            bool changed = accepted.Stale || !SameAccepted(accepted, candidate);
+            candidates.Add(candidate with
+            {
+                Selected = true,
+                Applied = true,
+                Stale = changed,
+                Voice = row.Voice,
+                Provenance = row.Provenance,
+                PreviousAssignment = accepted.PreviousAssignment ?? row.PreviousAssignment,
+                ConflictReason = changed
+                    ? StaleReason + (candidate.ConflictReason is null ? "" : " " + candidate.ConflictReason)
+                    : candidate.ConflictReason,
+            });
+        }
+
+        foreach (CarriedCastRow row in appliedRows)
+        {
+            if (consumedSources.Contains(row.PreviousCharacterId))
+                continue;
+            CarryOverCandidate accepted = acceptedBySource[row.PreviousCharacterId];
+            candidates.Add(accepted with
+            {
+                CharacterId = row.RoleKey,
+                DisplayName = row.DisplayName,
+                PassageCount = row.PassageCount,
+                Selected = true,
+                Applied = true,
+                Stale = true,
+                ConflictReason = "The accepted character is no longer in the current review. Reconfirm it or drop it before conversion.",
+            });
+        }
+
+        return fresh with
+        {
+            Candidates = candidates,
+            MinorHiddenCount = candidates.Count(candidate => !candidate.Eligible && !candidate.ImportantUnmatched && !candidate.Applied),
+            Pending = true,
+        };
+    }
+
+    internal static string? ValidateVoice(
+        CastRole role,
+        VoiceReference voice,
+        VoiceProvenance provenance,
+        CastSnapshot cast,
+        IReadOnlySet<VoiceReference> banned,
+        TtsProviderRegistry providers,
+        IReadOnlySet<VoiceReference> reservedVoices)
+    {
+        VoiceFacts.VoiceFact facts = VoiceFacts.For(voice, cast.Catalog, providers);
+        if (!facts.ProviderAvailable)
+            return facts.AvailabilityReason ?? $"The {voice.Provider} provider cannot run.";
+        if (facts.Record is null)
+            return $"{voice.VoiceId} is not in the current voice catalog.";
+        if (!facts.Record.Available)
+            return facts.Record.ProblemReason ?? $"{voice.VoiceId} is not usable.";
+
+        CastRoleState? holder = cast.RoleStates.FirstOrDefault(state =>
+            state.Role.RoleKey != role.RoleKey && state.Assignment?.Voice == voice);
+        if (holder is not null)
+            return $"{holder.Role.DisplayName} already holds this voice.";
+        if (reservedVoices.Contains(voice))
+            return "Another selected carry-over candidate already uses this voice.";
+
+        if (provenance == VoiceProvenance.Automatic)
+        {
+            return CastingEligibility.IneligibleVoiceReason(
+                facts.Record,
+                role.Preference ?? CastingPreference.Unrestricted,
+                cast.Accents,
+                banned);
+        }
+        return null;
+    }
+
+    private static bool SameAccepted(CarryOverCandidate accepted, CarryOverCandidate fresh) =>
+        accepted.CharacterId == fresh.CharacterId
+        && accepted.SourceCharacterId == fresh.SourceCharacterId
+        && accepted.DisplayName == fresh.DisplayName
+        && accepted.SourceDisplayName == fresh.SourceDisplayName
+        && accepted.PassageCount == fresh.PassageCount
+        && accepted.SourcePassageCount == fresh.SourcePassageCount
+        && accepted.SharedPassages == fresh.SharedPassages
+        && accepted.DestinationRank == fresh.DestinationRank
+        && accepted.SourceRank == fresh.SourceRank
+        && accepted.MatchBand == fresh.MatchBand
+        && accepted.Ambiguous == fresh.Ambiguous
+        && accepted.Contaminated == fresh.Contaminated
+        && accepted.Eligible == fresh.Eligible
+        && accepted.Voice == fresh.Voice
+        && accepted.Provenance == fresh.Provenance
+        && accepted.ConflictReason == fresh.ConflictReason;
 
     private static bool IsImportant(int passages, int rank) => passages >= 50 || (passages >= 10 && rank <= 10);
 
@@ -191,30 +322,8 @@ internal static class CarryOverReviewBuilder
         VoiceProvenance provenance = string.Equals(previous.Provenance, ManualProvenance, StringComparison.OrdinalIgnoreCase)
             ? VoiceProvenance.Manual
             : VoiceProvenance.Automatic;
-        VoiceFacts.VoiceFact facts = VoiceFacts.For(voice, cast.Catalog, providers);
-        if (!facts.ProviderAvailable)
-            return (voice, provenance, facts.AvailabilityReason ?? $"The {voice.Provider} provider cannot run.");
-        if (facts.Record is null)
-            return (voice, provenance, $"{voice.VoiceId} is not in the current voice catalog.");
-        if (!facts.Record.Available)
-            return (voice, provenance, facts.Record.ProblemReason ?? $"{voice.VoiceId} is not usable.");
-
-        CastRoleState? holder = cast.RoleStates.FirstOrDefault(state =>
-            state.Role.RoleKey != role.RoleKey && state.Assignment?.Voice == voice);
-        if (holder is not null)
-            return (voice, provenance, $"{holder.Role.DisplayName} already holds this voice.");
-
-        if (provenance == VoiceProvenance.Automatic)
-        {
-            string? ineligible = CastingEligibility.IneligibleVoiceReason(
-                facts.Record,
-                role.Preference ?? CastingPreference.Unrestricted,
-                cast.Accents,
-                banned);
-            if (ineligible is not null)
-                return (voice, provenance, ineligible);
-        }
-        return (voice, provenance, null);
+        string? reason = ValidateVoice(role, voice, provenance, cast, banned, providers, NoReservedVoices);
+        return (voice, provenance, reason);
     }
 
     private static CarriedAssignment? PreviousAssignment(CarryOverSource source, string previousCharacterId)

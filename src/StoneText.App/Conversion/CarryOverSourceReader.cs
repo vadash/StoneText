@@ -51,7 +51,7 @@ internal static class CarryOverSourceReader
                 throw new CarryOverSourceException("Carry over cast refused: the document has no characters array.");
             if (document.Assignments is null)
                 throw new CarryOverSourceException("Carry over cast refused: the document has no assignments array.");
-            var source = new CarryOverSource(fileName, document.Characters, document.Assignments);
+            var source = new CarryOverSource(fileName, document.Characters, document.Assignments, path);
             Log.Information(
                 "Carry over {BookEvent}: {FileName} in {ElapsedMs} ms, {Characters} characters, {Assignments} assignments.",
                 "carry-over-complete",

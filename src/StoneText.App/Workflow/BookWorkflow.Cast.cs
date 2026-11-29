@@ -103,18 +103,8 @@ public sealed partial class BookWorkflow
     /// conflict-dropped row is left alone: its voice never joined the cast, so nothing was
     /// replaced.
     /// </summary>
-    private static void ReconcileCarriedRow(BookFacts facts, string roleKey, VoiceReference voice)
-    {
-        if (facts.CarriedCast is not { } layer)
-            return;
-        CarriedCastRow? row = layer.Rows.FirstOrDefault(candidate =>
-            candidate.RoleKey == roleKey && candidate.Voice is not null && candidate.DropReason is null);
-        if (row is null)
-            return;
-        facts.CarriedCast = voice == row.Voice
-            ? layer.WithRow(row with { UserDropped = false })
-            : layer.WithoutRow(roleKey);
-    }
+    private static void ReconcileCarriedRow(BookFacts facts, string roleKey, VoiceReference voice) =>
+        ReconcileCarriedReview(facts, roleKey, voice);
 
     private static AnalysisResult RequireAnalysisForCasting(BookFacts facts, string parameterName) =>
         facts.Analysis

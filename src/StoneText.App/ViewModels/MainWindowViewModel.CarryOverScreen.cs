@@ -4,9 +4,8 @@ using StoneText.App.Workflow;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The Carry-over screen projects one pending review snapshot. The rail reads the live book, while
-/// the screen keeps the rows, counts, caption, and notice from one visit. The first analysis that
-/// builds a review opens the screen once per book.
+/// The Carry-over screen projects one review snapshot and writes explicit candidate decisions
+/// through the workflow. The rail reads the live book; the screen keeps one visit's rows and counts.
 /// </summary>
 internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
@@ -18,13 +17,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private bool _hasCarryOverScreenSource;
     private bool _carryOverSwitchSpent;
 
-    /// <summary>Legacy applied-layer drop command retained until slice 2 replaces the actions.</summary>
+    public ICommand SelectCertainCarryOverCommand { get; }
+    public ICommand ApplySelectedCarryOverCommand { get; }
+    public ICommand RefreshCarryOverMatchesCommand { get; }
+    public ICommand ToggleCarryOverCandidateCommand { get; }
     public ICommand DropCarriedVoiceCommand { get; }
+    public ICommand ReconfirmCarriedVoiceCommand { get; }
 
-    /// <summary>Legacy applied-layer restore command retained until slice 2 replaces the actions.</summary>
-    public ICommand RestoreCarriedVoiceCommand { get; }
-
-    /// <summary>The live rail line: source state before analysis, then the pending review counts.</summary>
+    /// <summary>The live rail line: source state before analysis, then the review counts.</summary>
     public string CarryOverScreenStatus
     {
         get
@@ -33,42 +33,81 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             if (book.CarryOver is null)
                 return "No previous cast";
             if (book.CarryOverReview is null)
-                return "Not matched yet";
+                return book.Analysis is null ? "Not matched yet" : "Refresh matches needed";
             return CarryOverScreen.From(book).SummaryText;
         }
     }
 
-    /// <summary>The attached source file name captured with the screen's snapshot.</summary>
     public string CarryOverScreenSourceText => _carryOverSourceText;
-
-    /// <summary>Whether the captured snapshot holds a source file name.</summary>
     public bool HasCarryOverScreenSource => _hasCarryOverScreenSource;
-
-    /// <summary>Whether the captured snapshot holds a review summary, including an all-minor review.</summary>
     public bool HasCarryOverSummary => _carryOverSummaryText.Length > 0;
-
-    /// <summary>Whether the captured snapshot holds a notice line.</summary>
     public bool HasCarryOverNotice => _carryOverNoticeText.Length > 0;
-
-    /// <summary>The Certain rows from the last visit.</summary>
     public IReadOnlyList<CarryOverRow> CarryOverCertainRows => _carryOverCertainRows;
-
-    /// <summary>The Uncertain rows from the last visit.</summary>
     public IReadOnlyList<CarryOverRow> CarryOverUncertainRows => _carryOverUncertainRows;
-
-    /// <summary>Whether the Certain heading and rows are visible.</summary>
     public bool HasCarryOverCertain => _carryOverCertainRows.Count > 0;
-
-    /// <summary>Whether the Uncertain heading and rows are visible.</summary>
     public bool HasCarryOverUncertain => _carryOverUncertainRows.Count > 0;
-
-    /// <summary>The review summary captured from the last visit.</summary>
     public string CarryOverSummaryText => _carryOverSummaryText;
-
-    /// <summary>The notice captured from the last visit, or empty when rows need no explanation.</summary>
     public string CarryOverNoticeText => _carryOverNoticeText;
+    private static bool CanEditCarryOver(BookSnapshot book) =>
+        book.CarryOverReview is not null && !book.IsBookLocked;
 
-    /// <summary>Stores every screen line from one book snapshot.</summary>
+    private static bool CanRefreshCarryOver(BookSnapshot book) =>
+        book.CarryOver is not null && book.Analysis is not null && !book.IsBookLocked;
+
+    private void SelectCertainCarryOver()
+    {
+        _workflow.SelectCertainCarryOver();
+        Casting.RefreshRoles();
+        RefreshCarryOverScreen();
+    }
+
+    private void ApplySelectedCarryOver()
+    {
+        if (!_workflow.ApplySelectedCarryOver())
+        {
+            RefreshCarryOverScreen();
+            return;
+        }
+        Casting.RefreshRoles();
+        RefreshCarryOverScreen();
+    }
+
+    private void RefreshCarryOverMatches()
+    {
+        _workflow.RefreshCarryOverMatches();
+        Casting.RefreshRoles();
+        RefreshCarryOverScreen();
+    }
+
+    private void ToggleCarryOverCandidate(string? roleKey)
+    {
+        if (roleKey is null)
+            return;
+        BookSnapshot book = _workflow.ReadSnapshot();
+        CarryOverCandidate? candidate = book.CarryOverReview?.Candidates.FirstOrDefault(row => row.RoleKey == roleKey);
+        if (candidate is null)
+            return;
+        _workflow.SetCarryOverCandidateSelected(roleKey, !candidate.Selected);
+        RefreshCarryOverScreen();
+    }
+
+    private void DropCarriedVoice(string? roleKey)
+    {
+        if (roleKey is null)
+            return;
+        _workflow.DropCarriedVoice(roleKey);
+        Casting.RefreshRoles();
+        RefreshCarryOverScreen();
+    }
+
+    private void ReconfirmCarriedVoice(string? roleKey)
+    {
+        if (roleKey is null)
+            return;
+        _workflow.ReconfirmCarriedVoice(roleKey);
+        RefreshCarryOverScreen();
+    }
+
     private void RefreshCarryOverScreen()
     {
         BookSnapshot book = _workflow.ReadSnapshot();
@@ -91,30 +130,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Raise(nameof(CarryOverNoticeText));
         Raise(nameof(HasCarryOverNotice));
         Raise(nameof(CarryOverScreenStatus));
+        CommandManager.InvalidateRequerySuggested();
     }
 
-    private void DropCarriedVoice(string? roleKey)
-    {
-        if (roleKey is null)
-            return;
-        _workflow.DropCarriedVoice(roleKey);
-        Casting.RefreshRoles();
-        RefreshCarryOverScreen();
-    }
-
-    private void RestoreCarriedVoice(string? roleKey)
-    {
-        if (roleKey is null)
-            return;
-        _workflow.RestoreCarriedVoice(roleKey);
-        Casting.RefreshRoles();
-        RefreshCarryOverScreen();
-    }
-
-    /// <summary>Re-arms the first-review navigation for a fresh import.</summary>
     internal void ResetCarryOverScreenSwitch() => _carryOverSwitchSpent = false;
 
-    /// <summary>Opens the first pending review once, or refreshes it when already active.</summary>
     internal void AfterCarryOverAnalysis()
     {
         BookSnapshot book = _workflow.ReadSnapshot();
@@ -138,7 +158,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         if (book.AnalysisAttempted && book.Analysis is null)
             return "The analysis has not succeeded.";
         if (book.CarryOverReview is not { } review)
-            return "Analyze the book to match characters.";
+            return book.Analysis is null ? "Analyze the book to match characters." : "Refresh matches to review this source.";
+        if (review.HasStaleApplied)
+            return "Reconfirm or drop stale carry-over matches before conversion.";
         if (review.Candidates.Any(candidate => candidate.ImportantUnmatched))
             return "Important source characters have no destination match.";
         if (screen.IsEmpty && review.MinorHiddenCount > 0)

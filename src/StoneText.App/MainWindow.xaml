@@ -514,9 +514,16 @@
                                             <ColumnDefinition Width="150" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{Binding ThisBookText}"
-                                                   TextWrapping="Wrap"
-                                                   AutomationProperties.AutomationId="CarryOverRowThisBook" />
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                            <CheckBox IsChecked="{Binding Selected}"
+                                                      Command="{Binding DataContext.ToggleCarryOverCandidateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                      CommandParameter="{Binding RoleKey}"
+                                                      Visibility="{Binding CanToggle, Converter={StaticResource BoolToVisibility}}"
+                                                      AutomationProperties.AutomationId="{Binding RoleKey, StringFormat=CarryOverRowSelect:{0}}" />
+                                            <TextBlock Text="{Binding ThisBookText}"
+                                                       TextWrapping="Wrap"
+                                                       AutomationProperties.AutomationId="CarryOverRowThisBook" />
+                                        </StackPanel>
                                         <TextBlock Grid.Column="1" Text="{Binding PreviousBookText}"
                                                    Style="{StaticResource BodyMuted}"
                                                    TextWrapping="Wrap"
@@ -533,8 +540,20 @@
                                         <TextBlock Grid.Column="3" Text="{Binding VoiceText}"
                                                    TextWrapping="Wrap"
                                                    AutomationProperties.AutomationId="CarryOverRowVoice" />
-                                        <TextBlock Grid.Column="4" Text="{Binding StateText}"
-                                                   AutomationProperties.AutomationId="CarryOverRowState" />
+                                        <StackPanel Grid.Column="4" Orientation="Horizontal">
+                                            <TextBlock Text="{Binding StateText}"
+                                                       AutomationProperties.AutomationId="CarryOverRowState" />
+                                            <Button Content="Drop" Style="{StaticResource CompactButton}"
+                                                    Command="{Binding DataContext.DropCarriedVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding RoleKey}"
+                                                    Visibility="{Binding CanDrop, Converter={StaticResource BoolToVisibility}}"
+                                                    AutomationProperties.AutomationId="CarryOverRowDrop" />
+                                            <Button Content="Reconfirm" Style="{StaticResource CompactButton}"
+                                                    Command="{Binding DataContext.ReconfirmCarriedVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding RoleKey}"
+                                                    Visibility="{Binding CanReconfirm, Converter={StaticResource BoolToVisibility}}"
+                                                    AutomationProperties.AutomationId="CarryOverRowReconfirm" />
+                                        </StackPanel>
                                     </Grid>
                                     <Grid Margin="0,4,0,0">
                                         <Grid.ColumnDefinitions>
@@ -576,6 +595,17 @@
                         <TextBlock Text="{Binding CarryOverSummaryText}" TextWrapping="Wrap" Margin="0,8,0,0"
                                    Visibility="{Binding HasCarryOverSummary, Converter={StaticResource BoolToVisibility}}"
                                    AutomationProperties.AutomationId="CarryOverSummary" />
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button Content="Select certain" Style="{StaticResource CompactButton}"
+                                    Command="{Binding SelectCertainCarryOverCommand}"
+                                    AutomationProperties.AutomationId="CarryOverSelectCertain" />
+                            <Button Content="Apply selected" Style="{StaticResource CompactButton}"
+                                    Command="{Binding ApplySelectedCarryOverCommand}"
+                                    AutomationProperties.AutomationId="CarryOverApplySelected" />
+                            <Button Content="Refresh matches" Style="{StaticResource CompactButton}"
+                                    Command="{Binding RefreshCarryOverMatchesCommand}"
+                                    AutomationProperties.AutomationId="CarryOverRefreshMatches" />
+                        </WrapPanel>
                         <Grid Margin="0,12,0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="190" />

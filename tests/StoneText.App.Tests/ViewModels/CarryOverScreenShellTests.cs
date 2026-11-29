@@ -229,6 +229,84 @@ public sealed class CarryOverScreenShellTests
         Assert.Contains("Distinctive aliases also match another character.", row.ConflictText);
         Assert.False(row.IsCertain);
     }
+    [Fact]
+    public void Selection_apply_and_drop_commands_repaint_the_review_without_manual_pairing()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-actions"),
+            AnalysisOf(Character("2", "Tom", passageCount: 100)));
+        Attach(workflow, Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Lena)));
+        workflow.Analyze();
+        var model = Model(workflow);
+        model.AfterCarryOverAnalysis();
+        Assert.False(model.ApplySelectedCarryOverCommand.CanExecute(null));
+
+        model.ToggleCarryOverCandidateCommand.Execute("2");
+
+        Assert.True(model.ApplySelectedCarryOverCommand.CanExecute(null));
+        CarryOverRow selected = Assert.Single(model.CarryOverCertainRows);
+        Assert.True(selected.Selected);
+        Assert.Equal("1 selected · 1 certain · 0 uncertain · 0 minor hidden · pending", model.CarryOverSummaryText);
+        model.ApplySelectedCarryOverCommand.Execute(null);
+        CarryOverRow applied = Assert.Single(model.CarryOverCertainRows);
+        Assert.Equal("applied", applied.StateText);
+        Assert.True(applied.CanDrop);
+        Assert.False(applied.CanSelect);
+
+        model.DropCarriedVoiceCommand.Execute("2");
+
+        CarryOverRow dropped = Assert.Single(model.CarryOverUncertainRows);
+        Assert.Equal("dropped", dropped.StateText);
+        Assert.False(dropped.CanDrop);
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles.Single(role => role.RoleKey == "2"))!.Assignment);
+    }
+
+    [Fact]
+    public void Refresh_and_reconfirm_commands_clear_explicit_staleness()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-reconfirm"),
+            AnalysisOf(Character("2", "Tom", passageCount: 100)));
+        Attach(workflow, Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Lena)));
+        workflow.Analyze();
+        var model = Model(workflow);
+        model.AfterCarryOverAnalysis();
+        model.SelectCertainCarryOverCommand.Execute(null);
+        model.ApplySelectedCarryOverCommand.Execute(null);
+        workflow.RenameCharacter("2", "Tommy");
+        model.AfterCarryOverAnalysis();
+
+        CarryOverRow stale = Assert.Single(model.CarryOverUncertainRows);
+        Assert.Equal("stale", stale.StateText);
+        Assert.True(stale.CanReconfirm);
+        model.RefreshCarryOverMatchesCommand.Execute(null);
+        Assert.True(model.CarryOverUncertainRows.Single(row => row.RoleKey == "2").CanReconfirm);
+        model.ReconfirmCarriedVoiceCommand.Execute("2");
+
+        CarryOverRow confirmed = model.CarryOverCertainRows.Single(row => row.RoleKey == "2");
+        Assert.Equal("applied", confirmed.StateText);
+        Assert.False(confirmed.CanReconfirm);
+    }
+    [Fact]
+    public void Attaching_after_analysis_enables_refresh_and_explains_the_invalidated_review()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-attach-after"),
+            AnalysisOf(Character("2", "Tom", passageCount: 100)));
+        workflow.Analyze();
+        Attach(workflow, Source("first.json", [Previous("1", "Tom", 100)], Manual("1", Lena)));
+        var model = Model(workflow);
+
+        model.ShowScreen(AppScreen.CarryOver);
+
+        Assert.Equal("Refresh matches needed", model.CarryOverScreenStatus);
+        Assert.Equal("Refresh matches to review this source.", model.CarryOverNoticeText);
+        Assert.True(model.RefreshCarryOverMatchesCommand.CanExecute(null));
+        model.RefreshCarryOverMatchesCommand.Execute(null);
+        Assert.Single(model.CarryOverCertainRows);
+    }
+
+
 
     private static MainWindowViewModel Model(BookWorkflow workflow) => new(
         workflow,

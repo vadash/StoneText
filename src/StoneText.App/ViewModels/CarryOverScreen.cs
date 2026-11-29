@@ -17,10 +17,14 @@ internal sealed record CarryOverRow(
     string ConflictText,
     bool IsCertain,
     bool CanSelect,
-    bool Selected)
+    bool Selected,
+    bool CanDrop = false,
+    bool CanReconfirm = false)
 {
     /// <summary>Stable per-role UIA identity, so automation and assistive tools address one row exactly.</summary>
     public string RowAutomationId => $"CarryOverRow:{RoleKey}";
+
+    public bool CanToggle => CanSelect || Selected;
 
 }
 
@@ -43,7 +47,7 @@ internal sealed record CarryOverScreen(
         }
 
         CarryOverCandidate[] visible = review.Candidates
-            .Where(candidate => candidate.Eligible || candidate.ImportantUnmatched)
+            .Where(candidate => candidate.Eligible || candidate.ImportantUnmatched || candidate.Applied)
             .ToArray();
         CarryOverRow[] certain = visible.Where(candidate => candidate.IsCertain).Select(Row).ToArray();
         CarryOverRow[] uncertain = visible.Where(candidate => !candidate.IsCertain).Select(Row).ToArray();
@@ -59,21 +63,21 @@ internal sealed record CarryOverScreen(
             uncertain);
 
         CarryOverRow Row(CarryOverCandidate candidate) => new(
-            candidate.CharacterId.Length == 0
-                ? $"source:{candidate.SourceCharacterId}"
-                : candidate.CharacterId,
+            candidate.RoleKey,
             candidate.ImportantUnmatched ? "—" : $"{candidate.DisplayName} · {candidate.PassageCount}",
             $"{candidate.SourceDisplayName} · {candidate.SourcePassageCount}",
             MatchTextOf(candidate),
             candidate.Ambiguous,
             VoiceTextOf(book, candidate.Voice),
-            candidate.Applied ? "applied" : candidate.Stale ? "stale" : "pending",
+            candidate.Replaced ? "replaced" : candidate.Dropped ? "dropped" : candidate.Stale ? "stale" : candidate.Applied ? "applied" : "pending",
             candidate.SharedPassages,
             candidate.Evidence,
             candidate.ConflictReason ?? "",
             candidate.IsCertain,
             candidate.CanSelect,
-            candidate.Selected);
+            candidate.Selected,
+            candidate.Applied && !candidate.Replaced && !candidate.Dropped,
+            candidate.Applied && candidate.Stale && !candidate.Replaced && !candidate.Dropped);
     }
 
     internal string SummaryText =>
