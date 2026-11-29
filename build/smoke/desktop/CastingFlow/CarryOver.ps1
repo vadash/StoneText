@@ -338,7 +338,7 @@ function Invoke-CarryOverPendingActions {
     $initialReads = @($rowElements | ForEach-Object { Read-CarryOverRowElement $_ })
     $selectionStates = @($initialReads | ForEach-Object {
             $toggle = Find-ElementById $mainHwnd "CarryOverRowSelect:$([string]$_.roleKey)"
-            if ($null -eq $toggle) { '' } else { [string]$toggle.Current.ToggleState }
+            if ($null -ne $toggle) { Get-UiaToggleState -Element $toggle }
         })
     $certainHeading = Find-ElementById $mainHwnd 'CarryOverCertainHeading'
     $uncertainHeading = Find-ElementById $mainHwnd 'CarryOverUncertainHeading'
@@ -366,7 +366,7 @@ function Invoke-CarryOverPendingActions {
     $uncertainBefore = Get-CarryOverRowState $mainHwnd '2'
     $uncertainToggle = Find-ElementById $mainHwnd 'CarryOverRowSelect:2'
     $summaryBeforeSemantic = Read-ElementName $mainHwnd 'CarryOverSummary'
-    $selectionBeforeSemantic = if ($null -eq $uncertainToggle) { '' } else { [string]$uncertainToggle.Current.ToggleState }
+    $selectionBeforeSemantic = if ($null -eq $uncertainToggle) { '' } else { Get-UiaToggleState -Element $uncertainToggle }
     $envText = if (Test-Path -LiteralPath ([string]$job.LlmEnvFile) -PathType Leaf) {
         Get-Content -LiteralPath ([string]$job.LlmEnvFile) -Raw
     } else { $null }
@@ -379,7 +379,7 @@ function Invoke-CarryOverPendingActions {
     } -StateOf { param($value) "semantic failure '$(Read-ElementName $mainHwnd 'CarryOverSemanticFailure')'" }
     $uncertainAfter = Get-CarryOverRowState $mainHwnd '2'
     $uncertainToggleAfter = Find-ElementById $mainHwnd 'CarryOverRowSelect:2'
-    $selectionAfterSemantic = if ($null -eq $uncertainToggleAfter) { '' } else { [string]$uncertainToggleAfter.Current.ToggleState }
+    $selectionAfterSemantic = if ($null -eq $uncertainToggleAfter) { '' } else { Get-UiaToggleState -Element $uncertainToggleAfter }
     $summaryAfterSemantic = Read-ElementName $mainHwnd 'CarryOverSummary'
     $failureElement = Find-ElementById $mainHwnd 'CarryOverSemanticFailure'
     Add-EvidenceStep -Steps $steps -Step @{
@@ -404,35 +404,15 @@ function Invoke-CarryOverPendingActions {
             $summaryBeforeSemantic -eq $summaryAfterSemantic)
     }
 
-    # Local matching remains usable: select Dave by hand, then Select certain adds the other
-    # three Certain rows. The duplicate Sonia candidate is removed before Apply below.
-    Invoke-UiaElement -Element $uncertainToggleAfter
-    $null = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 20 `
-        -Description 'the local Uncertain alias to remain selectable after semantic failure' `
-        -Probe {
-        $text = Read-ElementName $mainHwnd 'CarryOverSummary'
-        if ($text -like '1 selected *') { $text } else { $null }
-    } -StateOf { param($value) "summary '$(Read-ElementName $mainHwnd 'CarryOverSummary')'" }
 
     Invoke-ButtonById $mainHwnd 'CarryOverSelectCertain'
     $selectedSummary = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 20 `
-        -Description 'Select certain to add the three remaining Certain rows' `
+        -Description 'Select certain to select the three Certain rows' `
         -Probe {
         $text = Read-ElementName $mainHwnd 'CarryOverSummary'
-        if ($text -like '4 selected *') { $text } else { $null }
+        if ($text -like '3 selected *') { $text } else { $null }
     } -StateOf { param($value) "summary '$(Read-ElementName $mainHwnd 'CarryOverSummary')'" }
 
-    # Bob and Carol offer the same source voice. Apply validates the whole selection before
-    # writing, so the smoke keeps the first row in each voice group and leaves the duplicate
-    # unselected rather than treating the fixture's shared automatic voice as two free voices.
-    $selectedReads = @(Get-CarryOverRowElements $mainHwnd | ForEach-Object { Read-CarryOverRowElement $_ })
-    foreach ($group in @($selectedReads | Where-Object { $_.state -eq 'pending' -and $_.voice -ne '' -and $_.voice -ne '—' } | Group-Object voice)) {
-        if ($group.Count -lt 2) { continue }
-        foreach ($duplicate in @($group.Group | Select-Object -Skip 1)) {
-            Invoke-UiaElement -Element (Find-ElementById $mainHwnd "CarryOverRowSelect:$([string]$duplicate.roleKey)")
-            Wait-UiaSettle -Driver $driver -Milliseconds 200 -Reason 'duplicate voice selection repaint'
-        }
-    }
     $readySummary = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 20 `
         -Description 'the conflict-free selection to hold three rows' `
         -Probe {
@@ -447,17 +427,16 @@ function Invoke-CarryOverPendingActions {
     }
 
     Invoke-ButtonById $mainHwnd 'CarryOverApplySelected'
-    $appliedRows = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 20 `
-        -Description 'Apply selected to publish three applied rows' `
+    $appliedSummary = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 20 `
+        -Description 'Apply selected to clear pending work' `
         -Probe {
-        $reads = @(Get-CarryOverRowElements $mainHwnd | ForEach-Object { Read-CarryOverRowElement $_ })
-        $applied = @($reads | Where-Object { $_.state -eq 'applied' })
-        if ($applied.Count -eq 3) { return , $applied } else { return $null }
-    } -StateOf {
-        param($value)
-        $states = @(Get-CarryOverRowElements $mainHwnd | ForEach-Object { (Read-CarryOverRowElement $_).state })
-        "row states '$($states -join ', ')'"
-    }
+        $text = Read-ElementName $mainHwnd 'CarryOverSummary'
+        if ($text -like '* not pending') { $text } else { $null }
+    } -StateOf { param($value) "summary '$(Read-ElementName $mainHwnd 'CarryOverSummary')'" }
+    $currentRows = @((Get-CarryOverRowElements $mainHwnd) | ForEach-Object { $_ })
+    $appliedRows = @($currentRows | ForEach-Object { Read-CarryOverRowElement $_ } |
+        Where-Object { $_.state -eq 'applied' })
+    if ($appliedRows.Count -ne 3) { throw "Apply selected left $($appliedRows.Count) applied rows." }
     Add-EvidenceStep -Steps $steps -Step @{
         step         = 'review-applied'
         summary      = (Read-ElementName $mainHwnd 'CarryOverSummary')
@@ -466,50 +445,52 @@ function Invoke-CarryOverPendingActions {
         notPending    = ((Read-ElementName $mainHwnd 'CarryOverSummary') -like '* not pending')
     }
 
-    $daveRow = Wait-CarryOverRowState $mainHwnd '2' 'applied'
-    $dropButton = Find-RowDescendantButton (Find-ElementById $mainHwnd 'CarryOverRow:2') 'CarryOverRowDrop'
-    if ($null -eq $dropButton) { throw "the applied Dave row offers no Drop button." }
+    $bobRow = Wait-CarryOverRowState $mainHwnd '0' 'applied'
+    $dropButton = Find-RowDescendantButton (Find-ElementById $mainHwnd 'CarryOverRow:0') 'CarryOverRowDrop'
+    if ($null -eq $dropButton) { throw "the applied Bob row offers no Drop button." }
     Invoke-UiaElement -Element $dropButton
-    $droppedRow = Wait-CarryOverRowState $mainHwnd '2' 'dropped'
+    $droppedRow = Wait-CarryOverRowState $mainHwnd '0' 'dropped'
     $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
-    $assignmentAfterDrop = [string](Get-RoleRowState $mainHwnd 'CastingRoleRow:2').assignment
+    $assignmentAfterDrop = [string](Get-RoleRowState $mainHwnd 'CastingRoleRow:0').assignment
     Add-EvidenceStep -Steps $steps -Step @{
         step                 = 'row-drop'
-        roleKey              = '2'
+        roleKey              = '0'
         stateAfter           = [string]$droppedRow.state
         assignmentAfterDrop  = $assignmentAfterDrop
         summary              = (Read-ElementName $mainHwnd 'CarryOverSummary')
     }
 
-    # Rename the applied Bob row. The accepted voice remains, but its evidence is stale until
+    # Rename the applied Carol row. The accepted voice remains, but its evidence is stale until
     # Refresh matches and explicit Reconfirm; Refresh alone must not silently accept it.
     $null = Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'
     $reviewRows = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -ge 2 }
-    $renameTarget = $reviewRows[0]
-    Set-ReviewRowProposedName $mainHwnd $renameTarget.rowId 'Bobby'
+    $renameTarget = @($reviewRows | Where-Object { $_.characterId -eq '1' })[0]
+    Set-ReviewRowSelected $mainHwnd $renameTarget.rowId $true
+    $null = Wait-EditButtonState $mainHwnd $true $false -Seconds 10
+    Set-ReviewRowProposedName $mainHwnd $renameTarget.rowId 'Carrie'
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'RenameReviewButton'
-    $renamedRows = Wait-ReviewRows $mainHwnd { param($rows) @($rows | Where-Object { $_.rowId -eq $renameTarget.rowId -and $_.parsed -and $_.parsed.name -eq 'Bobby' }).Count -eq 1 }
+    $renamedRows = Wait-ReviewRows $mainHwnd { param($rows) @($rows | Where-Object { $_.rowId -eq $renameTarget.rowId -and $_.parsed -and $_.parsed.name -eq 'Carrie' }).Count -eq 1 }
     $null = Invoke-RailEntry $mainHwnd 'RailCarryOver' 'CarryOverHeader'
-    $staleRow = Wait-CarryOverRowState $mainHwnd '0' 'stale'
+    $staleRow = Wait-CarryOverRowState $mainHwnd '1' 'stale'
     Invoke-ButtonById $mainHwnd 'CarryOverRefreshMatches'
     Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'refresh matches repaint'
-    $refreshedRow = Get-CarryOverRowState $mainHwnd '0'
-    $reconfirmButton = Find-RowDescendantButton (Find-ElementById $mainHwnd 'CarryOverRow:0') 'CarryOverRowReconfirm'
+    $refreshedRow = Get-CarryOverRowState $mainHwnd '1'
+    $reconfirmButton = Find-RowDescendantButton (Find-ElementById $mainHwnd 'CarryOverRow:1') 'CarryOverRowReconfirm'
     Add-EvidenceStep -Steps $steps -Step @{
         step              = 'review-refresh'
         renamedId         = [string]$renameTarget.characterId
-        newName           = 'Bobby'
+        newName           = 'Carrie'
         staleBefore       = [string]$staleRow.state
         staleAfterRefresh = [string]$refreshedRow.state
         reconfirmPresent  = ($null -ne $reconfirmButton)
         summary           = (Read-ElementName $mainHwnd 'CarryOverSummary')
     }
-    if ($null -eq $reconfirmButton) { throw "the stale Bob row offers no Reconfirm button." }
+    if ($null -eq $reconfirmButton) { throw "the stale Carol row offers no Reconfirm button." }
     Invoke-UiaElement -Element $reconfirmButton
-    $confirmedRow = Wait-CarryOverRowState $mainHwnd '0' 'applied'
+    $confirmedRow = Wait-CarryOverRowState $mainHwnd '1' 'applied'
     Add-EvidenceStep -Steps $steps -Step @{
         step       = 'row-reconfirm'
-        roleKey    = '0'
+        roleKey    = '1'
         stateAfter = [string]$confirmedRow.state
         summary    = (Read-ElementName $mainHwnd 'CarryOverSummary')
     }

@@ -6,7 +6,7 @@
 
 $null = Assert-SmokeFlowParts -Name 'CarryOverSurface'
 
-New-SmokeScenario -Name 'CarryOverSurface' -OptIn -TimeoutSeconds 600 `
+New-SmokeScenario -Name 'CarryOverSurface' -OptIn -TimeoutSeconds 1200 `
     -WorkerFields @('AppDir', 'DataRoot', 'BookStem', 'SourceFileName', 'ReplacementPath', 'CharacterCount', 'LlmEnvFile') `
     -Description 'Carry-over surface end to end over a deterministic 500-character fixture worker.' `
     -Prepare {

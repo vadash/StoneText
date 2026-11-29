@@ -189,7 +189,7 @@ if ($Worker) {
         & $workerFlow $workerContext
         Write-EvidenceDocument -Path $job.ResultFile -Steps $steps
     } catch {
-        Write-EvidenceDocument -Path $job.ResultFile -Steps $steps -Ok $false -ErrorText ([string]$_)
+        Write-EvidenceDocument -Path $job.ResultFile -Steps $steps -Ok $false -ErrorText (([string]$_) + [Environment]::NewLine + $_.ScriptStackTrace)
         exit 1
     }
     exit 0

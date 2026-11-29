@@ -6,236 +6,183 @@
       "exitCode": 0
     },
     {
-      "ok": true,
       "steps": [
         {
-          "mechanism": "WM_DROPFILES",
           "bookStatus": "2 of 2 chapters included",
-          "analyzeEnabled": true,
           "step": "book-import",
-          "failureText": ""
-        },
-        {
           "failureText": "",
-          "step": "catalog-ready",
-          "catalogProblem": "",
-          "surface": "CastingReadiness",
-          "readinessText": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker"
+          "mechanism": "WM_DROPFILES",
+          "analyzeEnabled": true
         },
         {
-          "carryOverStatus": "No previous cast",
+          "readinessText": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker",
+          "catalogProblem": "",
+          "step": "catalog-ready",
+          "failureText": "",
+          "surface": "CastingReadiness"
+        },
+        {
+          "carryOverEnabled": false,
           "bookStatus": "2 of 2 chapters included",
           "step": "surface-rail",
-          "carryOverEnabled": false
+          "carryOverStatus": "No previous cast"
         },
         {
           "itemName": "",
-          "failureText": "",
+          "dialogClosed": true,
           "step": "source-picker",
           "dialogOpened": true,
-          "dialogClosed": true
+          "failureText": ""
         },
         {
-          "railStatus": "No previous cast",
-          "step": "source-attached",
-          "carryOverButtonEnabled": true,
+          "railEnabled": true,
           "sourceName": "series-book-1--0f1e2d.json",
-          "railEnabled": true
+          "step": "source-attached",
+          "railStatus": "No previous cast",
+          "carryOverButtonEnabled": true
         },
         {
-          "clicked": true,
           "step": "analyze",
+          "clicked": true,
           "workerRunning": true,
           "workers": [
-            "23476: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\carry-over-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\carry-over-app\\workers\\booknlp\\worker.py\""
+            "87244: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\carry-over-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\carry-over-app\\workers\\booknlp\\worker.py\""
           ]
         },
         {
-          "sourceLine": "From series-book-1--0f1e2d.json",
-          "screen": "Carry-over",
-          "stepLabel": "Optional",
           "step": "analysis-switch",
-          "summary": "2 kept · 0 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
+          "sourceLine": "From series-book-1--0f1e2d.json",
+          "stepLabel": "Optional",
+          "screen": "Carry-over",
           "markers": [
             "CarryOverHeader"
+          ],
+          "summary": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending"
+        },
+        {
+          "selectEnabled": true,
+          "uncertainVisible": true,
+          "states": [
+            "pending"
+          ],
+          "renderedCount": 5,
+          "applyEnabled": false,
+          "step": "review-initial",
+          "checkEnabled": true,
+          "certainVisible": true,
+          "summary": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
+          "selectionStates": [
+            "Off",
+            "Off",
+            "Off",
+            "Off"
           ]
         },
         {
-          "review": "Step 2 of 4",
-          "casting": "Step 3 of 4",
-          "conversion": "Step 4 of 4",
-          "step": "step-labels",
-          "book": "Step 1 of 4",
-          "carryOver": "Optional"
+          "selectionAfter": "Off",
+          "stateBefore": "pending",
+          "roleKey": "2",
+          "step": "semantic-unavailable",
+          "llmEnvEmpty": true,
+          "failureText": "No online LLM is configured for semantic carry-over checks.",
+          "summaryBefore": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
+          "failureVisible": true,
+          "matchAfter": "distinctive alias",
+          "buttonEnabled": true,
+          "stateAfter": "pending",
+          "matchBefore": "distinctive alias",
+          "buttonName": "Check uncertain with LLM",
+          "summaryAfter": "0 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
+          "selectionBefore": "Off",
+          "localUnchanged": true
         },
         {
-          "fallbackMale": "[M] Phonon-Easton",
+          "selectedSummary": "3 selected · 3 certain · 2 uncertain · 0 minor hidden · pending",
+          "applyEnabled": true,
+          "step": "review-selected",
+          "readySummary": "3 selected · 3 certain · 2 uncertain · 0 minor hidden · pending"
+        },
+        {
+          "appliedRoles": [
+            "0",
+            "1",
+            "3"
+          ],
+          "appliedCount": 3,
+          "step": "review-applied",
+          "notPending": true,
+          "summary": "3 selected · 3 certain · 2 uncertain · 0 minor hidden · not pending"
+        },
+        {
+          "summary": "",
+          "stateAfter": "dropped",
+          "step": "row-drop",
+          "roleKey": "0",
+          "assignmentAfterDrop": "not chosen"
+        },
+        {
+          "step": "review-refresh",
+          "renamedId": "1",
+          "reconfirmPresent": true,
+          "staleBefore": "stale",
+          "staleAfterRefresh": "stale",
+          "newName": "Carrie",
+          "summary": "2 selected · 2 certain · 4 uncertain · 0 minor hidden · pending"
+        },
+        {
+          "stateAfter": "applied",
+          "step": "row-reconfirm",
+          "roleKey": "1",
+          "summary": "2 selected · 3 certain · 3 uncertain · 0 minor hidden · not pending"
+        },
+        {
+          "step": "step-labels",
+          "casting": "Step 3 of 4",
+          "book": "Step 1 of 4",
+          "carryOver": "Optional",
+          "review": "Step 2 of 4",
+          "conversion": "Step 4 of 4"
+        },
+        {
           "fallbackFemale": "[F] Phonon-Zoey",
           "step": "static-roles",
+          "fallbackMale": "[M] Phonon-Easton",
           "narrator": "[F] Edge-Aria",
           "unknownSpeaker": "[M] Phonon-Micah"
         },
         {
-          "measuredBy": "wall time of the workflow's PreviewRandomize read on the UI thread, measured inside the app when the fourth static voice completed the cast",
-          "countText": "Randomize will fill 499 roles.",
-          "characters": 500,
           "step": "preview-duration",
-          "milliseconds": 87.486,
-          "targetMilliseconds": 50
+          "characters": 500,
+          "measuredBy": "wall time of the workflow's PreviewRandomize read on the UI thread, measured inside the app when the fourth static voice completed the cast",
+          "countText": "Randomize will fill 500 roles.",
+          "targetMilliseconds": 50,
+          "milliseconds": 92.168
         },
         {
-          "countAfter": "Randomize will fill 499 roles.",
-          "step": "randomize",
+          "countAfter": "Randomize will fill 500 roles.",
           "blocked": "",
-          "countBefore": "Randomize will fill 499 roles."
+          "step": "randomize",
+          "countBefore": "Randomize will fill 500 roles."
         },
         {
-          "tree": [
-            [
-              "Pane|CarryOverScroll|",
-              "Text|CarryOverHeader|Carry-over",
-              "Text|CarryOverSourceLine|From series-book-1--0f1e2d.json",
-              "Text|CarryOverSummary|1 kept · 1 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
-              "Text|CarryOverRow:0|",
-              "Text|CarryOverRowThisBook|Bob · 500",
-              "Text|CarryOverRowPreviousBook|Bob · 40",
-              "Text|CarryOverRowMatch|exact",
-              "Text|CarryOverRowVoice|Edge-Sonia",
-              "Text|CarryOverRowState|kept",
-              "Button|CarryOverRowDrop:0|Drop",
-              "Text|CarryOverRow:1|",
-              "Text|CarryOverRowThisBook|Carol · 499",
-              "Text|CarryOverRowPreviousBook|Carol · 38",
-              "Text|CarryOverRowMatch|exact",
-              "Text|CarryOverRowVoice|Edge-Sonia",
-              "Text|CarryOverRowState|moved",
-              "Button|CarryOverRowDrop:1|Drop",
-              "Text|CarryOverRow:2|",
-              "Text|CarryOverRowThisBook|Dave · 498",
-              "Text|CarryOverRowPreviousBook|Dave · 30",
-              "Text|CarryOverRowMatch|exact",
-              "Text|CarryOverRowVoice|Edge-Katja",
-              "Text|CarryOverRowState|yours",
-              "Button|CarryOverRowDrop:2|Drop",
-              "Text|CarryOverRow:3|",
-              "Text|CarryOverRowThisBook|Eve · 497",
-              "Text|CarryOverRowPreviousBook|Eve · 28",
-              "Text|CarryOverRowMatch|exact",
-              "Text|CarryOverRowVoice|—",
-              "Text|CarryOverRowState|dropped"
-            ]
-          ],
-          "step": "carry-over-tree",
-          "summary": "1 kept · 1 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice"
-        },
-        {
-          "states": [
-            "kept",
-            "moved",
-            "yours",
-            "dropped"
-          ],
-          "sourceLine": "From series-book-1--0f1e2d.json",
-          "rows": [
-            {
-              "automationId": "CarryOverRow:0",
-              "roleKey": "0",
-              "thisBook": "Bob · 500",
-              "previousBook": "Bob · 40",
-              "match": "exact",
-              "ambiguous": false,
-              "voice": "Edge-Sonia",
-              "state": "kept",
-              "canDrop": true,
-              "canRestore": false
-            },
-            {
-              "automationId": "CarryOverRow:1",
-              "roleKey": "1",
-              "thisBook": "Carol · 499",
-              "previousBook": "Carol · 38",
-              "match": "exact",
-              "ambiguous": false,
-              "voice": "Edge-Sonia",
-              "state": "moved",
-              "canDrop": true,
-              "canRestore": false
-            },
-            {
-              "automationId": "CarryOverRow:2",
-              "roleKey": "2",
-              "thisBook": "Dave · 498",
-              "previousBook": "Dave · 30",
-              "match": "exact",
-              "ambiguous": false,
-              "voice": "Edge-Katja",
-              "state": "yours",
-              "canDrop": true,
-              "canRestore": false
-            },
-            {
-              "automationId": "CarryOverRow:3",
-              "roleKey": "3",
-              "thisBook": "Eve · 497",
-              "previousBook": "Eve · 28",
-              "match": "exact",
-              "ambiguous": false,
-              "voice": "—",
-              "state": "dropped",
-              "canDrop": false,
-              "canRestore": false
-            }
-          ],
-          "step": "carry-over-rows",
-          "summary": "1 kept · 1 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
-          "renderedCount": 4
-        },
-        {
-          "stateAfter": "dropped",
-          "stateBefore": "yours",
-          "roleKey": "2",
-          "canRestore": true,
-          "step": "row-drop",
-          "voice": "—",
-          "restorePresent": true
-        },
-        {
-          "roleKey": "2",
-          "step": "cast-after-drop",
-          "assignment": "not chosen"
-        },
-        {
-          "state": "yours",
-          "roleKey": "2",
-          "step": "row-restore",
-          "voice": "Edge-Katja",
-          "canDrop": true
-        },
-        {
-          "roleKey": "2",
-          "expected": "[F] Edge-Katja",
-          "step": "cast-after-restore",
-          "assignment": "[F] Edge-Katja",
-          "matches": true
-        },
-        {
-          "mechanism": "WM_DROPFILES",
-          "carryOverEnabled": false,
-          "importEnabled": true,
           "step": "import-lock",
+          "replaceBarPresent": true,
+          "carryOverEnabled": true,
           "replaceBarText": "Replace \"alice-tome1.epub\" with \"casting-automatic.epub\"? Replacing clears the analysis and cast of \"alice-tome1.epub\".",
-          "replaceBarPresent": true
+          "importEnabled": true,
+          "mechanism": "WM_DROPFILES"
         },
         {
           "step": "window-closed"
         }
       ],
+      "step": "worker",
       "error": null,
-      "step": "worker"
+      "ok": true
     },
     {
-      "step": "orphan-workers",
-      "pids": []
+      "pids": [],
+      "step": "orphan-workers"
     }
   ]
 }

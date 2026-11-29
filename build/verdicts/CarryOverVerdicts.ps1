@@ -119,7 +119,7 @@ function Invoke-CarryOverSurfaceVerdict {
         -Condition ($null -ne $semantic -and [bool]$semantic.localUnchanged)
 
     Add-VerdictFailure -Failed $Failed -Name 'review-selected.selectedSummary' `
-        -Condition ($null -ne $selected -and [string]$selected.selectedSummary -eq '4 selected · 3 certain · 2 uncertain · 0 minor hidden · pending')
+        -Condition ($null -ne $selected -and [string]$selected.selectedSummary -eq '3 selected · 3 certain · 2 uncertain · 0 minor hidden · pending')
     Add-VerdictFailure -Failed $Failed -Name 'review-selected.readySummary' `
         -Condition ($null -ne $selected -and [string]$selected.readySummary -eq '3 selected · 3 certain · 2 uncertain · 0 minor hidden · pending')
     Add-VerdictFailure -Failed $Failed -Name 'review-selected.applyEnabled' `

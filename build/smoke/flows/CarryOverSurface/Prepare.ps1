@@ -41,6 +41,18 @@ function Invoke-CarryOverSurfacePrepare {
     if ($null -eq $dave) { throw "carry-over source fixture has no prev-dave character." }
     $dave.display_name = 'Davy'
     $dave.aliases = @('Dave')
+    $certainVoices = @{
+        'prev-bob'   = 'uem82D50GRv2Dwma'
+        'prev-carol' = 'zUCxzrOrugTSis03'
+        'prev-eve'   = 'gfP44RlHwr2kEwk7'
+    }
+    foreach ($sourceId in $certainVoices.Keys) {
+        $assignment = $sourceDocument.assignments | Where-Object { $_.character_id -eq $sourceId }
+        if ($null -eq $assignment) { throw "carry-over source fixture has no assignment for $sourceId." }
+        $assignment.provider = 'phonon'
+        $assignment.voice_id = $certainVoices[$sourceId]
+        $assignment.provenance = 'auto'
+    }
     $sourceDocument | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $stagedSourcePath -Encoding UTF8
 
     $stage['SourceFileName'] = $sourceName

@@ -15,6 +15,7 @@ function Invoke-CarryOverSurfaceParentFlow {
         SourceFileName  = $fixture.SourceFileName
         ReplacementPath = $fixture.ReplacementPath
         CharacterCount  = 500
+        LlmEnvFile      = $fixture.LlmEnvFile
     }
 
     # Observations only; the pure verdict decides the scenario.
