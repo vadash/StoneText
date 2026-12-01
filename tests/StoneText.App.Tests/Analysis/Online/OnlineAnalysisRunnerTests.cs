@@ -528,14 +528,13 @@ public sealed class OnlineAnalysisRunnerTests
 
     private static string SpeakerCodeSection(string prompt) =>
         prompt[
-            (prompt.IndexOf("<speaker_codes>\n", StringComparison.Ordinal) + "<speaker_codes>\n".Length)
-            ..prompt.IndexOf("\n</speaker_codes>", StringComparison.Ordinal)];
-
+            (prompt.IndexOf("<roster>\n", StringComparison.Ordinal) + "<roster>\n".Length)
+            ..prompt.IndexOf("\n</roster>", StringComparison.Ordinal)];
     private static string NumberedSection(string prompt) =>
         prompt[
-            (prompt.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)
-                + "<numbered_paragraphs>\n".Length)
-            ..prompt.IndexOf("\n</numbered_paragraphs>", StringComparison.Ordinal)];
+            (prompt.IndexOf("<lines>\n", StringComparison.Ordinal)
+                + "<lines>\n".Length)
+            ..prompt.IndexOf("\n</lines>", StringComparison.Ordinal)];
 
     [Fact]
     public async Task Wire_exhaustion_names_entry_and_block_without_logging_credentials()
@@ -834,22 +833,22 @@ public sealed class OnlineAnalysisRunnerTests
         private string Route(IReadOnlyList<string> roles)
         {
             string user = roles[^1];
-            if (user.Contains("<character_list>", StringComparison.Ordinal))
-            {
-                return _merge;
-            }
-            if (user.Contains("<speaker_codes>", StringComparison.Ordinal))
+            if (user.Contains("<lines>", StringComparison.Ordinal))
             {
                 return AssignmentResponse(user);
+            }
+            if (user.Contains("<roster>", StringComparison.Ordinal))
+            {
+                return _merge;
             }
             return ExtractResponse(user);
         }
 
         private string ExtractResponse(string user)
         {
-            const string startTag = "<input_text>\n";
+            const string startTag = "<text>\n";
             int start = user.IndexOf(startTag, StringComparison.Ordinal) + startTag.Length;
-            int end = user.IndexOf("\n</input_text>", start, StringComparison.Ordinal);
+            int end = user.IndexOf("\n</text>", start, StringComparison.Ordinal);
             return _extractFactory?.Invoke(user[start..end]) ?? _extract;
         }
 
@@ -865,7 +864,7 @@ public sealed class OnlineAnalysisRunnerTests
                 .Select(message => message.GetProperty("content").GetString() ?? "")
                 .ToArray();
             string user = roles[^1];
-            if (user.Contains("<speaker_codes>", StringComparison.Ordinal))
+            if (user.Contains("<lines>", StringComparison.Ordinal))
             {
                 lock (_assignPrompts)
                 {
@@ -891,9 +890,9 @@ public sealed class OnlineAnalysisRunnerTests
 
         internal static (string Key, string Text)[] NumberedLines(string user)
         {
-            int start = user.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)
-                + "<numbered_paragraphs>\n".Length;
-            int end = user.IndexOf("\n</numbered_paragraphs>", start, StringComparison.Ordinal);
+            int start = user.IndexOf("<lines>\n", StringComparison.Ordinal)
+                + "<lines>\n".Length;
+            int end = user.IndexOf("\n</lines>", start, StringComparison.Ordinal);
             return NumberedLine.Matches(user[start..end])
                 .Select(match => (match.Groups[1].Value, match.Groups[2].Value))
                 .ToArray();
@@ -901,9 +900,9 @@ public sealed class OnlineAnalysisRunnerTests
 
         internal static string[] SpeakerCodes(string user)
         {
-            int start = user.IndexOf("<speaker_codes>\n", StringComparison.Ordinal)
-                + "<speaker_codes>\n".Length;
-            int end = user.IndexOf("\n</speaker_codes>", start, StringComparison.Ordinal);
+            int start = user.IndexOf("<roster>\n", StringComparison.Ordinal)
+                + "<roster>\n".Length;
+            int end = user.IndexOf("\n</roster>", start, StringComparison.Ordinal);
             return SpeakerLine.Matches(user[start..end])
                 .Select(match => match.Groups[1].Value)
                 .ToArray();

@@ -15,7 +15,7 @@ public sealed class MergePromptTests
     public void Character_list_preserves_canonical_variations_and_gender_as_structured_facts()
     {
         IReadOnlyList<OnlinePromptMessage> messages = MergePrompt.BuildMergePrompt(MergeCharacters);
-        string list = Section(messages[1].Content, "character_list");
+        string list = Section(messages[1].Content, "roster");
         MatchCollection entries = Regex.Matches(
             list,
             @"(?m)^(\d+)\. canonicalName: ""(?<name>[^""]*)"", variations: (?<variations>\[[^\n]*\]), gender: (?<gender>male|female|unknown)$");

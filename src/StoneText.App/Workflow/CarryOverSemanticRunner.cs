@@ -31,6 +31,49 @@ internal sealed class CarryOverSemanticException(string message) : Exception(mes
 /// <summary>Optional advisory matching over the shared OpenAI-compatible transport.</summary>
 internal sealed class CarryOverSemanticRunner(OnlineWireClient client)
 {
+    private const string SystemPrompt = """
+<role>
+goal: decide whether each proposed source and destination character pair in <data> is the **same identity**, returning one strict JSON "results" array.
+
+method:
+* compare destination and source names, distinctive aliases, passage counts, and bounded destination samples.
+* treat generic titles and relationship aliases as non-identifying -> mark "no_match" or "unresolved".
+* verify every character_id and source_character_id maps **one-to-one**.
+</role>
+""";
+
+    private const string UserConstraints = """
+<rules>
+* when names, distinctive aliases, and sample context clearly align, set decision to "match" with supporting evidence.
+* when a pair shares only generic titles or relationship aliases, treat as non-identity -> set "no_match" or "unresolved".
+* when evidence is insufficient or ambiguous, set "unresolved" and "low" or "medium" confidence.
+* **one-to-one**: emit each character_id and source_character_id **once** with exact IDs copied from <data>.
+* **completeness**: emit **exact count** of one result per candidate in <data> (omitting or adding pairs -> forbidden).
+* **evidence**: short non-empty justification under 240 characters.
+* voice selection or application -> omit (output identity judgments only).
+</rules>
+
+<schema>
+{
+  "results": [
+    {
+      "character_id": "exact character_id from <data>",
+      "source_character_id": "exact source_character_id from <data>",
+      "decision": "match",
+      "confidence": "high",
+      "evidence": "short reason under 240 chars"
+    }
+  ]
+}
+
+* **decision**: strictly "match", "no_match", or "unresolved".
+* **confidence**: strictly "high", "medium", or "low".
+</schema>
+
+goal: return **only** one valid JSON object matching <schema> now.
+* non-json wrappers (markdown fences, thinking tags, tool calls, prose) -> omit.
+""";
+
     internal static IReadOnlyList<CarryOverCandidate> Candidates(CarryOverReview review) =>
         review.Candidates.Where(candidate => candidate.SemanticEligible).ToArray();
 
@@ -57,10 +100,11 @@ internal sealed class CarryOverSemanticRunner(OnlineWireClient client)
                 shared_passages = candidate.SharedPassages,
             }),
         };
+        string payload = Encoding.UTF8.GetString(ConversionJson.SerializeToUtf8(request));
         OnlinePromptMessage[] messages =
         [
-            new("system", "Decide whether each proposed source and destination character is the same identity. Use names, distinctive aliases, passage counts, and the bounded destination samples. Generic titles and relationship aliases are not identity. Return one JSON object with a results array containing exactly one result per candidate. Each result needs character_id, source_character_id, decision (match, no_match, or unresolved), confidence (high, medium, or low), and short evidence. A match must be one-to-one. Do not select or apply a voice."),
-            new("user", Encoding.UTF8.GetString(ConversionJson.SerializeToUtf8(request))),
+            new("system", SystemPrompt),
+            new("user", "<data>\n" + payload + "\n</data>\n\n" + UserConstraints),
         ];
         string content = await client.ChatAsync(
             messages,

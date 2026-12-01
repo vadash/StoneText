@@ -325,27 +325,27 @@ public sealed class AssignStageTests
     private static string[] NumberedKeys(IReadOnlyList<OnlinePromptMessage> messages)
     {
         string user = messages[^1].Content;
-        int start = user.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)
-            + "<numbered_paragraphs>\n".Length;
-        int end = user.IndexOf("\n</numbered_paragraphs>", StringComparison.Ordinal);
+        int start = user.IndexOf("<lines>\n", StringComparison.Ordinal)
+            + "<lines>\n".Length;
+        int end = user.IndexOf("\n</lines>", start, StringComparison.Ordinal);
         string block = user[start..end];
         return NumberedLine.Matches(block).Select(match => match.Groups[1].Value).ToArray();
     }
 
     private static string NumberedSection(string user)
     {
-        int start = user.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)
-            + "<numbered_paragraphs>\n".Length;
-        int end = user.IndexOf("\n</numbered_paragraphs>", StringComparison.Ordinal);
+        int start = user.IndexOf("<lines>\n", StringComparison.Ordinal)
+            + "<lines>\n".Length;
+        int end = user.IndexOf("\n</lines>", start, StringComparison.Ordinal);
         return user[start..end];
     }
 
     private static string[] OverlapKeys(IReadOnlyList<OnlinePromptMessage> messages)
     {
         string user = messages[^1].Content;
-        int start = user.IndexOf("<previous_context_do_not_assign>\n", StringComparison.Ordinal)
-            + "<previous_context_do_not_assign>\n".Length;
-        int end = user.IndexOf("\n</previous_context_do_not_assign>", StringComparison.Ordinal);
+        int start = user.IndexOf("<prev>\n", StringComparison.Ordinal)
+            + "<prev>\n".Length;
+        int end = user.IndexOf("\n</prev>", start, StringComparison.Ordinal);
         return NumberedLine.Matches(user[start..end])
             .Select(match => match.Groups[1].Value)
             .ToArray();

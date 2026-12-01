@@ -17,11 +17,11 @@ public sealed class AssignPromptTests
             AssignCharacters, AssignCodes, AssignParagraphs, overlap);
         string user = messages[1].Content;
         MatchCollection overlapEntries = Regex.Matches(
-            Section(user, "previous_context_do_not_assign"),
+            Section(user, "prev"),
             @"(?m)^\[([0-9a-z]{2})\] (.*)$");
         string[] overlapKeys = overlapEntries.Select(entry => entry.Groups[1].Value).ToArray();
         string[] numberedKeys = Regex.Matches(
-                Section(user, "numbered_paragraphs"),
+                Section(user, "lines"),
                 @"(?m)^\[([0-9a-z]{2,3})\] ")
             .Select(match => match.Groups[1].Value)
             .ToArray();
@@ -31,8 +31,8 @@ public sealed class AssignPromptTests
         Assert.DoesNotContain(numberedKeys, key => overlapKeys.Contains(key, StringComparer.Ordinal));
 
         string withoutOverlap = AssignPrompt.BuildAssignPrompt(AssignCharacters, AssignCodes, AssignParagraphs)[1].Content;
-        string body = withoutOverlap[..withoutOverlap.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)];
-        Assert.False(body.Contains("<previous_context_do_not_assign>", StringComparison.Ordinal));
+        string body = withoutOverlap[..withoutOverlap.IndexOf("<lines>\n", StringComparison.Ordinal)];
+        Assert.False(body.Contains("<prev>", StringComparison.Ordinal));
     }
 
     private static string Section(string prompt, string name)

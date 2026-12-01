@@ -15,7 +15,7 @@ public sealed class ExtractPromptTests
     {
         string[] overlap = ["Prev one.", "Prev two."];
         string context = PromptTopology.FormatOverlapContext(overlap);
-        string[] lines = Section(context, "previous_context_do_not_assign").Split('\n');
+        string[] lines = Section(context, "prev").Split('\n');
         MatchCollection entries = Regex.Matches(
             string.Join('\n', lines),
             @"(?m)^\[([0-9a-z]{2})\] (.*)$");

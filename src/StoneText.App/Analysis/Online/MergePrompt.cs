@@ -1,47 +1,39 @@
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>
-/// The edgetts merge stage: groups numbered character entries that name the same person.
-/// The system message carries the role plus few-shot examples and the user message carries the
-/// numbered list plus grouping instruction plus schema plus rules plus trigger, with the schema
-/// and rules placed after the content.
+/// The merge stage: groups numbered character entries that name the same person.
+/// Goal first, method second; constraints and schema sit at the end.
 /// </summary>
 public static class MergePrompt
 {
     public const string MergeRole = """
-You are a simple deduplication bot. Your job is to look at a numbered list of characters and group together the ones that are actually the EXACT SAME person.
+goal: deduplicate the numbered character list by grouping IDs that belong to the **exact same person** into a JSON "merges" array.
 
-Read the list of extracted characters.
-Output an array of "merges". Each merge is a list of ID numbers that belong to the same person.
+method:
+* compare canonicalName, variations, and gender across all entries.
+* group verified duplicates together, placing the best **proper name** ID first.
+* when uncertain, keep entries separate.
 """;
 
     public const string MergeRules = """
-1. CHECK VARIATIONS AND CONTEXT:
-   If Character A and Character B share a name in their variations, MERGE them.
-   A variation may mistakenly name another character, so only merge when the canonical names match or overlap.
-   If they do not share an exact name, but context clearly proves they are the same entity (e.g., "The Purple Man" and "The Registrar" in the same scene), MERGE them.
-   Example: 0 has ["Marcus", "Marc"], 1 has ["Marcus Stone", "Marcus"]. They both have "Marcus". -> MERGE [1, 0].
+## Merge triggers
+* when two entries share a **variation** and their canonical names match or overlap, merge them (0: ["Marcus", "Marc"], 1: ["Marcus Stone", "Marcus"] -> [1, 0]).
+* when context proves two aliases denote one entity in the same scene ("The Purple Man", "The Registrar"), merge them.
+* when one entry is "Protagonist" and another matches the main character's gender and role, merge them.
+* when entries represent game interface labels ("System", "Interface", "Blue Box", "Notification", "Quest"), merge them under **System**.
 
-2. PROTAGONIST LINKING:
-   If one character is "Protagonist" and another is clearly the main character of the story (same gender/context), MERGE them.
+## Separation guards
+* mismatched genders ("male" vs "female") -> keep separate.
+* distinct social or royal roles ("The King" vs "The Prince") -> keep separate.
+* family relations ("John" vs "John's Father") -> keep separate.
+* any uncertainty -> keep separate.
 
-3. SYSTEM LINKING:
-   "System", "Interface", "Blue Box", "Notification" are all the same game system. -> MERGE them.
+## Group ordering
+* require at least **2 IDs** per inner list.
+* place the entry with the **proper name** first ("Irogh" beats "The Most Handsome Man" -> [0, 1]).
+* when no proper name exists, place the most descriptive title first.
 
-4. DIFFERENT PEOPLE (DO NOT MERGE):
-   - If one is "male" and the other is "female", DO NOT MERGE. They are different people.
-   - "The King" and "The Prince" are different roles. DO NOT MERGE.
-   - "John" and "John's Father" are different people. DO NOT MERGE.
-   - If you are not 100% sure, DO NOT MERGE.
-
-5. HOW TO ORDER THE MERGE GROUP:
-   A merge group must have AT LEAST 2 numbers.
-   The FIRST number in the group must be the character's ACTUAL PROPER NAME (e.g., "Irogh", "Bacci").
-   Proper nouns ALWAYS beat descriptive titles (e.g., "The Purple Man", "The Most Handsome Man"), even if the descriptor is longer.
-   If no proper name exists, use the most descriptive title.
-   Example: 0 is "Irogh". 1 is "The Most Handsome Man". The group should be [0, 1] because "Irogh" is the proper name.
-
-Reasoning policy: set "reasoning" to null by default. Use one terse note, at most 5 words, only for an ambiguous identity or a corrected merge. Never enumerate merges or obvious cases. This overrides any general instruction to write reasoning.
+reasoning: set "reasoning" to null by default; when a merge is ambiguous or corrected, write one terse note (max 5 words).
 """;
 
     public const string MergeSchemaText = """
@@ -53,11 +45,9 @@ Reasoning policy: set "reasoning" to null by default. Use one terse note, at mos
   ]
 }
 
-CRITICAL FORMAT RULES:
-- "merges" is a list of lists of numbers.
-- Every inner list MUST have at least 2 numbers. Single numbers are INVALID.
-- If no characters should be merged, return an empty array: "merges": []
-- DO NOT invent numbers. Only use the index numbers provided in the input.
+* **merges**: list of integer ID lists, minimum 2 IDs per group (singletons -> omit).
+* **no duplicates**: return "merges": [].
+* **ID source**: use only exact index numbers from <roster> (invented IDs -> omit).
 """;
 
     public static IReadOnlyList<OnlinePromptExample> GetMergeExamples() =>
@@ -136,15 +126,13 @@ CRITICAL FORMAT RULES:
         string constraints = PromptTopology.AssembleUserConstraints(MergeRules, MergeSchemaText);
         string characterList = string.Join("\n", characters.Select((character, index) => index + ". canonicalName: \"" + character.CanonicalName + "\", variations: " + FormatVariations(character.Variations) + ", gender: " + character.Gender));
         string user =
-            "<character_list>\n"
+            "<roster>\n"
             + characterList
-            + "\n"
-            + "</character_list>\n"
-            + "\n"
-            + "Find the duplicates in the numbered list above.\n"
-            + "If characters share a variation, or are clearly the same entity (like System and Interface), group their numbers together.\n"
-            + "The first number in each group must be the best/longest name.\n"
-            + "If no merges are needed, output \"merges\": [].";
+            + "\n</roster>\n\n"
+            + "goal: find duplicate character IDs in <roster>.\n"
+            + "* group entries sharing a variation or representing the same entity.\n"
+            + "* place the best proper name ID first in each group.\n"
+            + "* when no merges apply, output \"merges\": [].";
         return PromptTopology.BuildMessages(systemBody, user + "\n\n" + constraints, repeatPrompt);
     }
 

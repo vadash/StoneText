@@ -1,81 +1,44 @@
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>
-/// The edgetts assign stage: maps bracketed sentence keys to short speaker codes from the roster.
-/// The system message carries the role plus few-shot examples and the user message carries the
-/// shared skeleton (speaker codes plus overlap context plus numbered paragraphs plus final
-/// instruction) plus schema plus rules plus trigger, with empty overlap omitted as in edgetts.
+/// The assign stage: maps bracketed sentence keys to short speaker codes from the roster.
+/// Goal first, method second; constraints and schema sit at the end.
 /// </summary>
 public static class AssignPrompt
 {
     public const string AssignRole = """
-You are a dialogue matching bot.
-Your job is to read the numbered sentences and assign a speaker code from the roster to every sentence that contains dialogue, thought, or a system message.
+goal: map every keyed line in <lines> that contains **dialogue**, **thought**, or a **system message** to its **speaker code** from <roster>.
 
-1. Read the speaker code list: one short code per character.
-2. Read the numbered paragraphs. Each line is "[key] sentence", where the key is a shuffled lowercase base36 key: two characters, or three in a very large block. Keys carry no order. A line that starts with "(narration)" has no key: it is context for tracking the scene and is never assigned.
-3. Decide who is speaking in each keyed paragraph.
-4. Output a JSON mapping each bracketed key to the correct speaker code.
+method:
+* read <roster> for speaker codes, gender tags, aliases, and viewpoint notes.
+* read <prev> as read-only scene context, then track turns through <lines>.
+* each keyed line starts with "[key]" (2 or 3 shuffled lowercase base36 chars carrying no order).
+* lines marked "(narration)" are tracking context only -> omit from output.
+* output a JSON object mapping each spoken key to its uppercase speaker code.
 """;
 
     public const string AssignRules = """
-1. SKIP NON-DIALOGUE:
-   A line marked "(narration)" has no key and is never assigned; it is context for tracking the scene.
-   A keyed line in a mixed paragraph follows rule 11. Never invent a speaker for pure narration, even when it names a character.
+## Context and exclusions
+* lines marked "(narration)" in <lines> -> omit (context only).
+* lines inside <prev> -> read-only context (never map their keys).
+* pure narration naming a character -> omit (assign speech, thought, or system text only).
+* game messages in brackets ([Level Up!]) -> assign **System** code.
 
-2. SYSTEM MESSAGES = SYSTEM:
-   If the text is a game message in brackets like [Level Up!], assign it to the System code.
+## Explicit evidence priority
+* **tags outrank guesses**: when a tag names a speaker ("said X", "she said", "I said"), assign that speaker (never swap "she" to Protagonist).
+* **directives belong to issuer**: orders, demands, threats, and questions ("Explain.", "Leave us.") belong to the issuer, not the listener.
+* **second person**: "you" and "your" target the listener -> assign the other party.
+* **first person**: "I", "me", "my" inside quotes refer to the speaker; self-answers keep that speaker.
+* **action beats**: a beat beside a quote (Mary smiled. "Welcome.") marks the speaker; when tag and beat conflict, the **tag wins**.
+* **vocative trap**: a name inside quotes ("John, run!") usually marks the listener -> verify tag or directive before flipping.
+* **protagonist restraint**: assign Protagonist only when "I", "me", "my", or a tag supports it -> default to tag or directive evidence instead.
 
-3. EXPLICIT TAGS OUTRANK EVERYTHING:
-   A tag names the speaker: "said X", "asked Y", "she said", "he replied", "I said".
-   Do not override the tag with a guess. If the tag says "she", the speaker is that female character, never the Protagonist.
-   Example: "Hello," said John. -> Assign to John's code.
+## Turn flow and mixed paragraphs
+* **turn continuation**: adjacent lines in one scene keep the current speaker until a tag, beat, address, or handoff shifts the turn (continuity wins ties).
+* **paragraph unity**: one speech tag governs all quotes in its paragraph; an inner pronoun ("I", "my") yields to that tag, and a second tag updates the turn from that point.
+* **mixed paragraphs**: when a paragraph holds quoted dialogue with a clear speaker, quoteless continuation lines in that turn take the **quote's speaker** (a name merely mentioned in narration never steals the turn).
 
-4. DIRECTIVE / AUTHORITY:
-   An order, demand, threat, question, or declaration belongs to the character who issues it.
-   An imperative addressed to "you" ("Explain.", "Call me by my name.", "Leave us.") is the speaker's line, not the listener's.
-   Rank, authority, or a male listener never moves the line to the listener.
-
-5. SECOND PERSON = LISTENER:
-   "you" and "your" address the listener. The speaker is the other party.
-   Do not give a "you" line to the character it addresses.
-
-6. SELF-REFERENCE = SPEAKER:
-   "I", "me", and "my" inside a quote refer to the speaker: "my name", "my question", "my Domina", "I will not".
-   A line that answers the speaker's own earlier question stays with that speaker.
-
-7. ACTION BEATS:
-   An action beat next to the quote marks the speaker: Mary smiled. "Welcome." -> Assign to Mary.
-   A reaction after the quote ("She nodded.") can belong to the listener. When a tag and a beat disagree, the tag wins.
-
-8. VOCATIVE TRAP (WARNING):
-   A name INSIDE the quotes is usually the person being spoken TO, not the speaker.
-   Example: "John, run!" -> John is NOT speaking. The other person in the scene is speaking.
-   Check for a tag or a directive before you flip: never hand an addressed character's own line to the listener.
-
-9. TURN CONTINUATION (DEFAULT):
-   Adjacent sentences in one scene keep the same speaker unless a tag, beat, address, or handoff signal names another speaker.
-   A short question, answer, or reply that follows a quote with no new speaker named stays with the current speaker. Continuity wins ties.
-   Example: "Explain." "What do you need first?" -> both belong to the same speaker until another character is tagged or answers.
-
-10. PARAGRAPH UNITY:
-   A speech tag governs every quote in its paragraph. An action beat never transfers the turn; only a new tag, address, or handoff starts one.
-   A pronoun ("I", "my") inside a tagged paragraph loses to the tag: the tag owns the paragraph.
-   When a paragraph holds two tags, explicit tag priority still applies and the newer tag wins. Across paragraphs, rule 9 continues the turn.
-
-11. MIXED PARAGRAPHS (DIALOGUE + NARRATION):
-   A paragraph that contains ANY quoted dialogue with a clear speaker belongs to that speaker, even if most of the paragraph is narration after the quote.
-   Quoteless sentences inside that paragraph stay assignable because they continue the speaker's turn (dialogue adjacency), not because a name appears in them.
-   The narration tail does not start a new turn and does NOT change the speaker. A character merely mentioned in narration is never the speaker; a mention counts only when a tag or beat ties a quote to that character.
-
-12. READ-ONLY CONTEXT:
-   Lines inside <previous_context_do_not_assign> are context only. Their keys are never assignment keys.
-
-13. PROTAGONIST BIAS (WARNING):
-   Do not default to the Protagonist. Assign the Protagonist only when the text names them ("I", "me", "my") or a tag does.
-   When unsure, keep the evidence from the tag or the directive. Never swap a tagged female or authority speaker for the male Protagonist.
-
-Reasoning policy: set "reasoning" to null by default. Use one terse note, at most 5 words, only for an ambiguous sentence or a corrected assignment. Never enumerate narration or obvious assignments. This overrides any general instruction to write reasoning.
+reasoning: set "reasoning" to null by default; when a line is ambiguous or corrected, write one terse note (max 5 words).
 """;
 
     public const string AssignSchemaText = """
@@ -87,27 +50,28 @@ Reasoning policy: set "reasoning" to null by default. Use one terse note, at mos
   }
 }
 
-CRITICAL FORMAT RULES:
-- The keys in "assignments" MUST be the exact bracketed keys shown before each sentence in <numbered_paragraphs>, two or three lowercase base36 characters (e.g., "q3", "7v"). Never renumber, never use sentence positions.
-- The values MUST be the short Speaker Codes listed in <speaker_codes>, one uppercase base36 character or two when the roster is large (e.g., "A", "B", "F7"). NEVER use the character's full name.
-- Include only keys whose sentence has dialogue, thought, or a system message. Omit narration keys entirely. Never assign a "(narration)" line.
-- Never include a key from <previous_context_do_not_assign>.
+* **keys**: exact lowercase base36 bracketed keys from <lines> (renumbering or line positions -> forbidden).
+* **values**: exact uppercase speaker codes from <roster> (full character names -> forbidden).
+* **scope**: include only keys with dialogue, thought, or system text; pure narration and "(narration)" lines -> omit.
+* **context boundary**: keys inside <prev> -> omit.
 """;
 
     public static IReadOnlyList<OnlinePromptExample> GetAssignExamples() =>
     [
         new(
             """
-[Speaker Codes]:
+<roster>
 - A = John [male]
 - B = Mary [female]
 - C = System [female]
+</roster>
 
-[Numbered Paragraphs]:
+<lines>
 [k7] John walked into the room.
 [3q] He looked around. "Where is everyone?"
 [v9] "I'm right here," Mary said.
 [b2] [Quest Updated]
+</lines>
 """.Trim(),
             """
 {
@@ -122,20 +86,22 @@ CRITICAL FORMAT RULES:
             "(EN/Simple)"),
         new(
             """
-[Speaker Codes]:
+<roster>
 - F = Protagonist [male]
 - D = Guard [unknown]
 - E = Captain [male]
+</roster>
 
-[Numbered Paragraphs]:
+<lines>
 [h4] "Halt!" the guard shouted.
 [p8] "What is it?" I asked.
 [2m] "Show your papers, Captain," the guard ordered.
 [x5] "Of course."
+</lines>
 """.Trim(),
             """
 {
-  "reasoning": "x5: guard continues after his order.",
+  "reasoning": "x5: guard continues after order.",
   "assignments": {
     "h4": "D",
     "p8": "F",
@@ -147,17 +113,19 @@ CRITICAL FORMAT RULES:
             "(EN/VocativeTrap)"),
         new(
             """
-[Speaker Codes]:
+<roster>
 - 5 = Protagonist [female]
 - 7 = Marcus [male]
 - 3 = Elena [female]
+</roster>
 
-[Numbered Paragraphs]:
+<lines>
 [a6] I stared at the notification.
 [w3] "This can't be right." I shook my head.
 [t8] Marcus placed a hand on my shoulder. "It is."
 [c1] Elena sighed. "We need to tell the others."
 [r4] "Agreed," I said.
+</lines>
 """.Trim(),
             """
 {
@@ -173,17 +141,19 @@ CRITICAL FORMAT RULES:
             "(EN/FirstPersonContext)"),
         new(
             """
-[Speaker Codes]:
+<roster>
 - 9 = Kira [female]
 - 4 = System [female]
+</roster>
 
-[Numbered Paragraphs]:
+<lines>
 [d9] The dungeon door creaked open.
 [n2] [Dungeon Entered: Shadow Crypt -- Level 3]
 [4k] "Finally," Kira whispered.
 [y7] A skeleton charged toward her.
 [g6] [Warning: Enemy Level 15 -- Retreat Recommended]
 [u1] "Not today." She drew her blade.
+</lines>
 """.Trim(),
             """
 {
@@ -199,15 +169,17 @@ CRITICAL FORMAT RULES:
             "(EN/SystemAndMixed)"),
         new(
             """
-[Speaker Codes]:
+<roster>
 - 6 = Professor Viridian [male]
 - 2 = Mirian [female]
+</roster>
 
-[Numbered Paragraphs]:
+<lines>
 [e3] "Observe," Professor Viridian said. He put on a heavy steel gauntlet plated with glowing runes, which looked ridiculous on his thin boney frame. He then reached through the magic barrier and plucked a single leaf.
 [8f] The plant erupted in golden light.
 [s6] "Observe, the golden crown," the professor said, "hence regal cordyline. Wear proper protective gear, or you're likely to lose your arm."
 [j0] Mirian could feel the heat even from the second row. The golden light spun in a circle, crackling with energy.
+</lines>
 """.Trim(),
             """
 {
@@ -221,21 +193,23 @@ CRITICAL FORMAT RULES:
             "(EN/DialogueWithLongNarration)"),
         new(
             """
-[Speaker Codes]:
+<roster>
 - D = Domina [female]
 - P = Protagonist [male]
+</roster>
 
-[Numbered Paragraphs]:
+<lines>
 [q5] "Explain." She folded her arms.
 [7z] "I will not suffer an illiterate educator in my house."
 [h2] "What do you need to make a working prototype?"
 [p7] "A simple spell," she said around the grape in her mouth. "My question?"
 [b1] I swallowed. "I can read, my Domina."
 [4n] The fire cracked in the hearth.
+</lines>
 """.Trim(),
             """
 {
-  "reasoning": "q5: directive + 'She'=Domina. p7: tag owns both quotes.",
+  "reasoning": "q5: directive+'She'=Domina. p7: tag owns quotes.",
   "assignments": {
     "q5": "D",
     "7z": "D",
@@ -259,16 +233,11 @@ CRITICAL FORMAT RULES:
             PromptTopology.FormatSpeakerCodeList(characters, nameToCode, viewpointNames),
             PromptTopology.FormatOverlapContext(overlapSentences),
             numberedParagraphs,
-            "[FINAL INSTRUCTION]:\n"
-            + "1. Assign a speaker code from <speaker_codes> to every keyed sentence that has dialogue, thought, or a system message.\n"
-            + "2. Lines marked (narration) have no key: never assign them; they are tracking context only.\n"
-            + "3. SKIP pure narration. In a mixed paragraph, the quote and the quoteless sentences in its turn take the quote's speaker; a name merely mentioned in narration is not a speaker.\n"
-            + "4. A name inside quotes is usually the listener. Check the tag or directive before flipping.\n"
-            + "5. ONLY use the codes in <speaker_codes>. NEVER use names.\n"
-            + "6. Use the exact bracketed keys from <numbered_paragraphs>. Never assign keys from <previous_context_do_not_assign>.\n"
-            + "7. Do not default to the Protagonist. Text evidence decides.\n"
-            + "8. Adjacent sentences keep the current speaker unless a tag, beat, address, or handoff names another. Continuity wins ties.\n"
-            + "Output the raw JSON now.");
+            "goal: assign the **speaker code** from <roster> to every spoken, thought, or system key in <lines>.\n"
+            + "* use exact bracketed keys from <lines> and exact codes from <roster>.\n"
+            + "* pure narration, (narration) lines, and <prev> keys -> omit.\n"
+            + "* when evidence conflicts, tags and directives outrank vocatives and Protagonist defaults.\n"
+            + "* when no new speaker is signaled, keep turn continuity across adjacent lines.");
         return PromptTopology.BuildMessages(systemBody, user + "\n\n" + constraints, repeatPrompt);
     }
 }

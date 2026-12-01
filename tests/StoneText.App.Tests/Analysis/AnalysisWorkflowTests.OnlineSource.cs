@@ -115,9 +115,9 @@ public sealed partial class AnalysisWorkflowTests
 
     private static string[] NumberedKeys(string user)
     {
-        int start = user.IndexOf("<numbered_paragraphs>\n", StringComparison.Ordinal)
-            + "<numbered_paragraphs>\n".Length;
-        int end = user.IndexOf("\n</numbered_paragraphs>", StringComparison.Ordinal);
+        int start = user.IndexOf("<lines>\n", StringComparison.Ordinal)
+            + "<lines>\n".Length;
+        int end = user.IndexOf("\n</lines>", start, StringComparison.Ordinal);
         return NumberedLine.Matches(user[start..end])
             .Select(match => match.Groups[1].Value)
             .ToArray();
@@ -125,9 +125,9 @@ public sealed partial class AnalysisWorkflowTests
 
     private static string[] SpeakerCodes(string user)
     {
-        int start = user.IndexOf("<speaker_codes>\n", StringComparison.Ordinal)
-            + "<speaker_codes>\n".Length;
-        int end = user.IndexOf("\n</speaker_codes>", StringComparison.Ordinal);
+        int start = user.IndexOf("<roster>\n", StringComparison.Ordinal)
+            + "<roster>\n".Length;
+        int end = user.IndexOf("\n</roster>", start, StringComparison.Ordinal);
         return SpeakerLine.Matches(user[start..end])
             .Select(match => match.Groups[1].Value)
             .ToArray();
@@ -178,9 +178,9 @@ public sealed partial class AnalysisWorkflowTests
                 .Select(message => message.GetProperty("content").GetString() ?? "")
                 .ToArray();
             string user = roles[^1];
-            bool isExtract = !user.Contains("<character_list>", StringComparison.Ordinal)
-                && !user.Contains("<speaker_codes>", StringComparison.Ordinal);
-            bool isAssign = user.Contains("<speaker_codes>", StringComparison.Ordinal);
+            bool isExtract = !user.Contains("<roster>", StringComparison.Ordinal)
+                && !user.Contains("<lines>", StringComparison.Ordinal);
+            bool isAssign = user.Contains("<lines>", StringComparison.Ordinal);
             int current = Interlocked.Increment(ref _active);
             int observed = Volatile.Read(ref _maxInFlight);
             while (current > observed
@@ -203,10 +203,10 @@ public sealed partial class AnalysisWorkflowTests
             {
                 if (sendDelayMilliseconds > 0)
                     await Task.Delay(sendDelayMilliseconds, CancellationToken.None).ConfigureAwait(false);
-                string content = user.Contains("<character_list>", StringComparison.Ordinal)
-                    ? merge
-                    : user.Contains("<speaker_codes>", StringComparison.Ordinal)
-                        ? assign(user)
+                string content = user.Contains("<lines>", StringComparison.Ordinal)
+                    ? assign(user)
+                    : user.Contains("<roster>", StringComparison.Ordinal)
+                        ? merge
                         : extract;
                 string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
                 return new HttpResponseMessage(HttpStatusCode.OK)

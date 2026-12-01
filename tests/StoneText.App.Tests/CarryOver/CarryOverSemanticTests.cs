@@ -40,7 +40,11 @@ public sealed class CarryOverSemanticTests
         string requestBody = Assert.Single(handler.Requests);
         using JsonDocument document = JsonDocument.Parse(requestBody);
         JsonElement messages = document.RootElement.GetProperty("messages");
-        using JsonDocument promptDocument = JsonDocument.Parse(messages[1].GetProperty("content").GetString()!);
+        string payload = messages[1].GetProperty("content").GetString()!;
+        string promptJson = payload[
+            (payload.IndexOf("<data>\n", StringComparison.Ordinal) + "<data>\n".Length)
+            ..payload.IndexOf("\n</data>", StringComparison.Ordinal)];
+        using JsonDocument promptDocument = JsonDocument.Parse(promptJson);
         JsonElement prompt = promptDocument.RootElement;
         JsonElement candidate = prompt.GetProperty("candidates")[0];
         Assert.Equal(1, prompt.GetProperty("candidates").GetArrayLength());
