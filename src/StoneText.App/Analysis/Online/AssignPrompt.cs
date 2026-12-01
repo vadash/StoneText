@@ -13,7 +13,7 @@ method:
 * read <roster> for speaker codes, gender tags, aliases, and viewpoint notes.
 * read <prev> as read-only scene context, then track turns through <lines>.
 * each keyed line starts with "[key]" (2 or 3 shuffled lowercase base36 chars carrying no order).
-* lines marked "(narration)" are tracking context only -> omit from output.
+* unkeyed "(narration)" lines provide tracking context only.
 * output a JSON object mapping each dialogue, thought, or system key to its uppercase **speaker code**.
 """;
 
@@ -26,17 +26,17 @@ method:
 
 ## Explicit evidence priority
 * **tags outrank guesses**: when a speech tag names a speaker ("said X", "she said", "I said"), assign that **tagged speaker**.
-* **pronoun tags**: swapping a tagged "she" to Protagonist -> keep the **tagged female speaker**.
+* **pronoun tags**: swapping a third-person "she said" tag to Protagonist -> keep the **tagged female speaker**.
 * **directives belong to issuer**: attributing orders, demands, threats, or questions ("Explain.", "Leave us.") to the listener -> assign the **issuer**.
 * **second person**: attributing "you" or "your" to the addressed listener -> assign the **other party** who is speaking.
-* **first person**: when "I", "me", or "my" appears inside quotes, keep the **speaking character** (self-answers keep that speaker).
+* **first person**: when "I", "me", or "my" appears inside quotes, assign the **quote's speaker** (self-answers keep that speaker).
 * **action beats**: when an action beat sits beside a quote (Mary smiled. "Welcome."), assign the **acting character**.
 * **tag vs beat**: when a speech tag conflicts with an action beat, the **speech tag** wins.
 * **vocative trap**: assigning a vocative name inside quotes ("John, run!") as speaker -> verify the **tag** or **directive** and assign the issuer.
 * **protagonist restraint**: defaulting to Protagonist without "I", "me", "my", or a tag -> assign via **tag** or **directive** evidence instead.
 
 ## Turn flow and mixed paragraphs
-* **turn continuation**: adjacent spoken or thought lines in one scene keep the current speaker until a tag, beat, address, or handoff shifts the turn (continuity wins ties).
+* **turn continuation**: when no tag, beat, address, or handoff shifts the turn, keep the **current speaker** across adjacent spoken or thought lines (continuity wins ties).
 * **paragraph unity**: one speech tag governs all quotes in its paragraph, so an inner pronoun ("I", "my") yields to that tag.
 * **tag update**: when a second speech tag appears in the same paragraph, update the turn from that point.
 * **mixed paragraphs**: when a paragraph holds quoted dialogue with a clear speaker, quoteless continuation lines in that turn take the **quote's speaker**.
@@ -180,7 +180,7 @@ method:
 
 <lines>
 [e3] "Observe," Professor Viridian said. He put on a heavy steel gauntlet plated with glowing runes, which looked ridiculous on his thin boney frame. He then reached through the magic barrier and plucked a single leaf.
-[8f] The plant erupted in golden light.
+(narration) The plant erupted in golden light.
 [s6] "Observe, the golden crown," the professor said, "hence regal cordyline. Wear proper protective gear, or you're likely to lose your arm."
 [j0] Mirian could feel the heat even from the second row. The golden light spun in a circle, crackling with energy.
 </lines>

@@ -34,7 +34,7 @@ when scanning for utterances, include these markers:
 
 ## Exclusions and substitutions
 * mentioned-only names -> skip, extract **active speakers** only.
-* when a name is only vocative inside quotes ("John, come here!" said Mary), extract **Mary** and skip John.
+* extracting a vocative-only name inside quotes ("John, come here!" said Mary) -> extract **Mary** and skip John.
 * environmental sound effects ([Bang!], *Crash*) -> skip.
 * communicative vocalizations (grunts, screams, sighs, "hmm" used as a reply) -> extract the **speaker**.
 

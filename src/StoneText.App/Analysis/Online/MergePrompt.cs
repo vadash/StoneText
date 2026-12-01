@@ -18,7 +18,7 @@ method:
     public const string MergeRules = """
 ## Merge triggers
 * when two entries share a **variation** and their canonical names match or overlap, merge them (0: ["Marcus", "Marc"] and 1: ["Marcus Stone", "Marcus"] become [1, 0]).
-* when context proves two aliases denote one entity in the same scene ("The Purple Man" and "The Registrar"), merge them.
+* when one entry's **variations** include another entry's canonical name or distinctive alias, merge them.
 * when one entry is "Protagonist" and another matches the main character's gender and role, merge them.
 * when entries represent game interface labels ("System", "Interface", "Blue Box", "Notification", "Quest"), merge them under **System**.
 
