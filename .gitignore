@@ -7,3 +7,5 @@ __pycache__/
 .env
 !.env.example
 node_modules/
+# Generated repomix packs (regenerate with `npm run repomix`); the *.json configs stay tracked.
+/repomix-*.md
