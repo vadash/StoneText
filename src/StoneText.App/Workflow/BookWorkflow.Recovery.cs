@@ -101,6 +101,23 @@ public sealed partial class BookWorkflow
     private static void PublishRecoveryCore(BookFacts facts, IReadOnlyList<UnfinishedConversion> candidates) =>
         facts.UnfinishedWork = candidates.Count == 0 ? null : candidates[0];
 
+    /// <summary>
+    /// Restores the committed review rows of the newest conversion work tree when no unfinished
+    /// conversion is offered. Only the analysis lands: the cast stays empty at round zero, no
+    /// assignment is carried, and nothing imports, casts, or converts by itself. A missing or
+    /// unreadable checkpoint restores nothing.
+    /// </summary>
+    private void RestoreAnalysisCheckpoint()
+    {
+        if (AnalysisCheckpointStore.LoadNewest(_workspace.WorkParent) is not { } restored)
+            return;
+        _state.Update(facts => facts.Analysis = restored);
+        Log.Information(
+            "Analysis {BookEvent}: restored {Characters} review rows from the newest conversion checkpoint.",
+            "analysis-checkpoint-restored",
+            restored.Characters.Count);
+    }
+
     private void RestoreFromSnapshot(ConversionRecoveryRecord record)
     {
         ConversionSnapshot snapshot = record.Snapshot;

@@ -315,6 +315,19 @@ public sealed class AnalysisResult
         {
             string characterId = character.CharacterId
                 ?? throw new AnalysisFailedException($"Character without identity in {sourceName}.", AnalysisFailureKind.MalformedResponse);
+            IReadOnlyList<string> originalIds = character.OriginalIds is { Length: > 0 } ids
+                ? ids
+                : [characterId];
+            IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> pronouns =
+                character.PronounsByOriginalId is { } byOriginal
+                    ? byOriginal.ToDictionary(
+                        entry => entry.Key,
+                        entry => (IReadOnlyDictionary<string, int>)entry.Value,
+                        StringComparer.Ordinal)
+                    : new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal)
+                    {
+                        [characterId] = character.Pronouns ?? new Dictionary<string, int>(),
+                    };
             characters.Add(new CharacterReview(
                 characterId,
                 character.DisplayName ?? "Unknown",
@@ -322,19 +335,55 @@ public sealed class AnalysisResult
                 character.Aliases ?? [],
                 character.Samples ?? [],
                 (character.Spans ?? []).Select(span => new SourceSpan(span.SpineIndex, span.CharStart, span.CharEnd)).ToArray(),
-                [characterId],
-                new Dictionary<string, IReadOnlyDictionary<string, int>>
-                {
-                    [characterId] = character.Pronouns ?? new Dictionary<string, int>(),
-                },
-                new Dictionary<string, string>(),
-                new Dictionary<string, CastingPreference>()));
+                originalIds,
+                pronouns,
+                character.GenderTags ?? new Dictionary<string, string>(),
+                character.Overrides ?? new Dictionary<string, CastingPreference>()));
         }
         IReadOnlyList<SourceSpan> unknownSpans = (raw.UnknownSpans ?? [])
             .Select(span => new SourceSpan(span.SpineIndex, span.CharStart, span.CharEnd))
             .ToArray();
         return FromRows(characters, unknownSpans, raw.Measurements);
     }
+
+    /// <summary>
+    /// The durable checkpoint document, in the same snake-case shape <see cref="FromJson"/>
+    /// reads. It carries every row's spans, original identities, pronoun counts, gender tags, and
+    /// explicit overrides, so a restored review row keeps the evidence and preference it showed.
+    /// </summary>
+    public string ToJson() => JsonSerializer.Serialize(
+        new RawResult
+        {
+            Characters = Characters.Select(character => new RawCharacter
+            {
+                CharacterId = character.CharacterId,
+                DisplayName = character.DisplayName,
+                PassageCount = character.PassageCount,
+                Aliases = [.. character.Aliases],
+                Samples = [.. character.Samples],
+                Spans = [.. character.Spans.Select(span => new RawSpan
+                {
+                    SpineIndex = span.SpineIndex,
+                    CharStart = span.CharStart,
+                    CharEnd = span.CharEnd,
+                })],
+                OriginalIds = [.. character.OriginalIds],
+                PronounsByOriginalId = character.PronounsByOriginalId.ToDictionary(
+                    entry => entry.Key,
+                    entry => new Dictionary<string, int>(entry.Value, StringComparer.Ordinal),
+                    StringComparer.Ordinal),
+                GenderTags = new Dictionary<string, string>(character.GenderTagByOriginalId, StringComparer.Ordinal),
+                Overrides = new Dictionary<string, CastingPreference>(character.Overrides, StringComparer.Ordinal),
+            }).ToArray(),
+            Measurements = Measurements,
+            UnknownSpans = [.. UnknownSpans.Select(span => new RawSpan
+            {
+                SpineIndex = span.SpineIndex,
+                CharStart = span.CharStart,
+                CharEnd = span.CharEnd,
+            })],
+        },
+        Options);
 
     /// <summary>
     /// The ordered dialogue-passage sequence over the current review rows: every attributed
@@ -400,6 +449,18 @@ public sealed class AnalysisResult
 
         [JsonPropertyName("pronouns")]
         public Dictionary<string, int>? Pronouns { get; set; }
+
+        [JsonPropertyName("original_ids")]
+        public string[]? OriginalIds { get; set; }
+
+        [JsonPropertyName("pronouns_by_original_id")]
+        public Dictionary<string, Dictionary<string, int>>? PronounsByOriginalId { get; set; }
+
+        [JsonPropertyName("gender_tags")]
+        public Dictionary<string, string>? GenderTags { get; set; }
+
+        [JsonPropertyName("overrides")]
+        public Dictionary<string, CastingPreference>? Overrides { get; set; }
     }
 
     private sealed class RawSpan

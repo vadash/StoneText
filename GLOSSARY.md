@@ -33,6 +33,10 @@ _Avoid_: carried assignment
 The smaller of a source character's and destination character's dialogue-passage counts.
 _Avoid_: replies, combined passages
 
+**Analysis checkpoint**:
+The committed analysis result restored on launch before casting, so the Review rows survive an application restart.
+_Avoid_: session restore
+
 **Review row**:
 One analyzed character in the Review list, with its display name, dialogue-passage count, aliases, and samples.
 

@@ -72,6 +72,9 @@ internal sealed class ConversionWorkTree
         Path.Combine(Root, "analysis", "output"),
         Path.Combine(Root, "analysis", "result.json"));
 
+    /// <summary>The committed analysis the next launch restores before casting.</summary>
+    public string AnalysisCheckpoint => Path.Combine(AnalysisDirectory, "analysis-checkpoint.json");
+
     /// <summary>The immutable conversion checkpoint: the one file that freezes the book.</summary>
     public string Snapshot => Path.Combine(Root, "snapshot.json");
 

@@ -73,8 +73,10 @@ public sealed record ConversionRecoveryOffer(
 /// Review edits operate on the live analysis: rename, explicit merge, and casting-preference
 /// edits replace the live analysis with a new ranked result and never re-import or re-run the
 /// worker.
-/// Neither import nor analysis keeps persisted progress: an interrupted stage is a visible
-/// failure, and a new attempt begins at import with a fresh conversion identity.
+/// Import keeps no persisted progress: an interrupted import is a visible failure, and a new
+/// attempt begins with a fresh conversion identity. A successful analysis writes its committed
+/// review rows as a checkpoint inside the conversion work tree, which the next launch may restore
+/// before casting.
 /// The conversion checkpoint is the one durable boundary: once it is written, the book is frozen
 /// for the lifetime of this conversion (until it completes, fails, or is cancelled) and every
 /// cast, review, and import state change is refused, while progress remains readable.
@@ -154,9 +156,13 @@ public sealed partial class BookWorkflow
         _state = new BookState(IdleStatus(), ReadCastCore);
         RefreshRecoveryOffers();
         // A recovered book resumes from its own snapshot and must still fail when a catalog read
-        // fails, so the display cache is published only for an ordinary launch.
+        // fails, so the display cache and the analysis checkpoint are published only for an
+        // ordinary launch.
         if (ReadSnapshot().Unfinished is null)
+        {
+            RestoreAnalysisCheckpoint();
             LoadCachedCatalog();
+        }
     }
 
     /// <summary>

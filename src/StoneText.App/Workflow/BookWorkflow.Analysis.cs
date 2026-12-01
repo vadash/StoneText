@@ -425,6 +425,9 @@ public sealed partial class BookWorkflow
 
     private AnalysisResult CommitResult(ImportResult import, AnalysisResult result)
     {
+        // The checkpoint lands before the state publishes the result, so a failed write cannot
+        // leave a committed analysis with no durable copy beside it.
+        AnalysisCheckpointStore.Save(import.Tree, result);
         CarryOverReview? reviewed = null;
         string? sourceFileName = null;
         // The roles and the assignments they are keyed against publish together: the analysis
