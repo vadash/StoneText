@@ -148,7 +148,7 @@ The finished audiobook folder under `<DATA>/books`, named from the book stem and
 The analysis Review takes: offline BookNLP or online analysis.
 
 **Online analysis**:
-The LLM attribution source that reads raw chapter text through extract, auto-merge, and assign.
+The LLM attribution source that reads chapter text through local speaker attribution and grounded linking.
 
 **Audio processing chain**:
 The fixed six-stage export filter: EQ, De-Ess, Compressor, Silence removal, Normalize, Fade-In.
