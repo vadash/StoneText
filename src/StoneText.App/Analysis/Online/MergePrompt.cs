@@ -29,11 +29,11 @@ method:
 * any uncertainty -> keep separate.
 
 ## Group ordering
-* require at least **2 IDs** per inner list.
+* singletons (fewer than **2 IDs**) -> omit from "merges".
 * place the entry with the **proper name** first ("Irogh" beats "The Most Handsome Man" in [0, 1]).
 * when no proper name exists, place the most descriptive title first.
 
-**reasoning**: set "reasoning" to null by default; when a merge is ambiguous or corrected, write one terse note (max 5 words).
+**reasoning**: when a merge is ambiguous or corrected, write one terse note (max 5 words), otherwise set null.
 """;
 
     public const string MergeSchemaText = """

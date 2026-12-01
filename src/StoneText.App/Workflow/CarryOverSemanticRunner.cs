@@ -47,9 +47,9 @@ method:
 * when names, **distinctive aliases**, and sample context align, set decision to "match" with supporting **evidence**.
 * when a pair shares only **generic titles** or relationship aliases, set decision to "no_match" or "unresolved".
 * when evidence is insufficient or **ambiguous**, set decision to "unresolved" and confidence to "low" or "medium".
-* **one-to-one**: emit each character_id and source_character_id **once** with exact IDs copied from <data>.
+* **one-to-one**: duplicate or altered IDs -> emit each character_id and source_character_id **once** using exact IDs from <data>.
 * **completeness**: omitting or adding pairs -> emit **exact count** of one result per candidate in <data>.
-* **evidence**: write one short non-empty justification under 240 characters.
+* **evidence**: empty or overlong text -> write one short non-empty justification under 240 characters.
 * voice selection or application -> omit, output **identity judgments** only.
 </rules>
 

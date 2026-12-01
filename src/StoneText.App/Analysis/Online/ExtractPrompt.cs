@@ -44,10 +44,11 @@ when scanning for utterances, include these markers:
 * bare pronouns, standalone honorifics, or generics in variations -> omit.
 * when two labels clearly name one speaker ("The Dark Lord" and "Azaroth"), combine them into one entry's variations.
 * **gender**: translating gender -> keep strictly "male", "female", or "unknown".
-* **gender cues**: he him his -> "male"; she her hers -> "female"; "System" -> "female"; unclear cues -> "unknown".
-* **viewpoint**: true only for the single character narrating as "I" in this block; uncertain or third-person narration -> false for all entries.
+* **gender cues**: assign "male" for he him his, "female" for she her hers or "System", and "unknown" when unclear.
+* **viewpoint**: when one character narrates as "I" in this block, set **viewpoint** to true for that entry only.
+* **viewpoint fallback**: uncertain or third-person narration -> set **viewpoint** to false for all entries.
 
-**reasoning**: set "reasoning" to null by default; when a speaker is ambiguous or corrected, write one terse note (max 5 words).
+**reasoning**: when a speaker is ambiguous or corrected, write one terse note (max 5 words), otherwise set null.
 """;
 
     public const string ExtractSchemaText = """
@@ -198,7 +199,8 @@ The old wizard raised his staff. "You shall not pass!"
             + "goal: extract every **active speaker** from <text>.\n"
             + "* include only characters who actually **speak**, **think**, or emit a **system message**.\n"
             + "* characters merely addressed or mentioned -> skip.\n"
-            + "* **gender**: strictly \"male\", \"female\", or \"unknown\".";
+            + "* **gender**: strictly \"male\", \"female\", or \"unknown\".\n"
+            + "* **viewpoint**: true only for the first-person \"I\" narrator in <text>, otherwise false.";
         return PromptTopology.BuildMessages(systemBody, user + "\n\n" + constraints, repeatPrompt);
     }
 }

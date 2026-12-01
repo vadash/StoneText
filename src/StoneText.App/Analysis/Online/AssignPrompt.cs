@@ -14,7 +14,7 @@ method:
 * read <prev> as read-only scene context, then track turns through <lines>.
 * each keyed line starts with "[key]" (2 or 3 shuffled lowercase base36 chars carrying no order).
 * lines marked "(narration)" are tracking context only -> omit from output.
-* output a JSON object mapping each spoken key to its uppercase **speaker code**.
+* output a JSON object mapping each dialogue, thought, or system key to its uppercase **speaker code**.
 """;
 
     public const string AssignRules = """
@@ -25,22 +25,24 @@ method:
 * game messages in brackets ([Level Up!]) -> assign the **System** code.
 
 ## Explicit evidence priority
-* **tags outrank guesses**: when a tag names a speaker ("said X", "she said", "I said"), assign that speaker; swapping "she" to Protagonist -> keep the tagged female speaker.
+* **tags outrank guesses**: when a speech tag names a speaker ("said X", "she said", "I said"), assign that **tagged speaker**.
+* **pronoun tags**: swapping a tagged "she" to Protagonist -> keep the **tagged female speaker**.
 * **directives belong to issuer**: attributing orders, demands, threats, or questions ("Explain.", "Leave us.") to the listener -> assign the **issuer**.
-* **second person**: "you" and "your" target the listener -> assign the **other party**.
-* **first person**: "I", "me", "my" inside quotes refer to the speaker; self-answers keep that speaker.
-* **action beats**: a beat beside a quote (Mary smiled. "Welcome.") marks the speaker; when tag and beat conflict, the **tag wins**.
-* **vocative trap**: a name inside quotes ("John, run!") usually marks the listener -> verify tag or directive before flipping.
+* **second person**: attributing "you" or "your" to the addressed listener -> assign the **other party** who is speaking.
+* **first person**: when "I", "me", or "my" appears inside quotes, keep the **speaking character** (self-answers keep that speaker).
+* **action beats**: when an action beat sits beside a quote (Mary smiled. "Welcome."), assign the **acting character**.
+* **tag vs beat**: when a speech tag conflicts with an action beat, the **speech tag** wins.
+* **vocative trap**: assigning a vocative name inside quotes ("John, run!") as speaker -> verify the **tag** or **directive** and assign the issuer.
 * **protagonist restraint**: defaulting to Protagonist without "I", "me", "my", or a tag -> assign via **tag** or **directive** evidence instead.
 
 ## Turn flow and mixed paragraphs
-* **turn continuation**: adjacent lines in one scene keep the current speaker until a tag, beat, address, or handoff shifts the turn (continuity wins ties).
+* **turn continuation**: adjacent spoken or thought lines in one scene keep the current speaker until a tag, beat, address, or handoff shifts the turn (continuity wins ties).
 * **paragraph unity**: one speech tag governs all quotes in its paragraph, so an inner pronoun ("I", "my") yields to that tag.
 * **tag update**: when a second speech tag appears in the same paragraph, update the turn from that point.
 * **mixed paragraphs**: when a paragraph holds quoted dialogue with a clear speaker, quoteless continuation lines in that turn take the **quote's speaker**.
 * **narration names**: mentioned-only names in narration -> keep the **quote's speaker** instead of stealing the turn.
 
-**reasoning**: set "reasoning" to null by default; when a line is ambiguous or corrected, write one terse note (max 5 words).
+**reasoning**: when a line is ambiguous or corrected, write one terse note (max 5 words), otherwise set null.
 """;
 
     public const string AssignSchemaText = """
@@ -54,7 +56,7 @@ method:
 
 * **keys**: renumbering or line positions -> exact lowercase base36 bracketed keys from <lines>.
 * **values**: full character names -> exact uppercase speaker codes from <roster>.
-* **scope**: include only keys with dialogue, thought, or system text; pure narration and "(narration)" lines -> omit.
+* **scope**: pure narration and "(narration)" lines -> omit, include only dialogue, thought, or system keys.
 * **context boundary**: keys inside <prev> -> omit.
 """;
 
@@ -116,7 +118,7 @@ method:
         new(
             """
 <roster>
-* 5: Protagonist, female
+* 5: Protagonist, female (point of view: speaks as "I")
 * 7: Marcus, male
 * 3: Elena, female
 </roster>
@@ -172,7 +174,7 @@ method:
         new(
             """
 <roster>
-* 6: Professor Viridian, male
+* 6: Professor Viridian, male (aliases: the professor)
 * 2: Mirian, female
 </roster>
 
@@ -235,11 +237,11 @@ method:
             PromptTopology.FormatSpeakerCodeList(characters, nameToCode, viewpointNames),
             PromptTopology.FormatOverlapContext(overlapSentences),
             numberedParagraphs,
-            "goal: assign the **speaker code** from <roster> to every spoken, thought, or system key in <lines>.\n"
+            "goal: assign the **speaker code** from <roster> to every dialogue, thought, or system key in <lines>.\n"
             + "* use exact bracketed keys from <lines> and exact codes from <roster>.\n"
             + "* pure narration, \"(narration)\" lines, and <prev> keys -> omit.\n"
             + "* when evidence conflicts, **tags** and **directives** outrank vocatives and Protagonist defaults.\n"
-            + "* when no new speaker is signaled, keep **turn continuity** across adjacent lines.");
+            + "* when no new speaker is signaled, keep **turn continuity** across adjacent spoken lines.");
         return PromptTopology.BuildMessages(systemBody, user + "\n\n" + constraints, repeatPrompt);
     }
 }
