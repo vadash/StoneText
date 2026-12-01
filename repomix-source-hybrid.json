@@ -5,7 +5,7 @@
         "filePath": "repomix-source-hybrid.md",
         "style": "markdown",
         "filePathStyle": "cwd-relative",
-        "headerText": "StoneText source, hybrid detail (200k budget). Full content: online-analysis prompts and domain core (Analysis, Voice, Speech, BookProcessing, Persistence) plus Python workers; Tree-sitter compressed: Workflow, Conversion, WorkerClient, Audio, and app plumbing; directory-structure-only: ViewModels, provider adapters (Edge/OmniVoice/Phonon/Stt), XAML markup, themes, and controls. Excludes tests, fixtures, design docs, build scratch, local voices, and Repomix output.",
+        "headerText": "StoneText source, hybrid detail (200k budget). Full content: online-analysis prompts and domain core (Analysis, Voice, Speech, BookProcessing, Persistence) plus Python workers and Workflow/CarryOverSemanticRunner.cs; Tree-sitter compressed: Workflow, Conversion, WorkerClient, Audio, and app plumbing; directory-structure-only: ViewModels, provider adapters (Edge/OmniVoice/Phonon/Stt), XAML markup, themes, and controls. Excludes tests, fixtures, design docs, build scratch, local voices, and Repomix output.",
         "fileSummary": true,
         "directoryStructure": true,
         "files": true,
@@ -26,7 +26,8 @@
             { "pattern": "src/StoneText.App/Voice/**/*" },
             { "pattern": "src/StoneText.App/BookProcessing/**/*" },
             { "pattern": "src/StoneText.App/Persistence/**/*" },
-            { "pattern": "workers/**/*.py" }
+            { "pattern": "workers/**/*.py" },
+            { "pattern": "src/StoneText.App/Workflow/CarryOverSemanticRunner.cs" }
         ],
         "removeComments": false,
         "removeEmptyLines": false,
