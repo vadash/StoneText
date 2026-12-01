@@ -24,8 +24,8 @@ when scanning for utterances, include these markers:
 * internal thoughts in asterisks (*I must run*)
 
 ## Speaker resolution
-* when speech verbs sit near quotes (said, asked, shouted, replied), assign the **named actor** ("Hi," John said -> John).
-* when action beats sit beside quotes, assign the **acting character** (Sarah nodded. "Yes." -> Sarah).
+* when speech verbs sit near quotes (said, asked, replied), assign the **named actor** ("Hi," John said assigns John).
+* when action beats sit beside quotes, assign the **acting character** (Sarah nodded. "Yes." assigns Sarah).
 * when first-person narration speaks ("I said", "I asked"), assign **Protagonist**.
 * when a game bracket message appears ([Level Up!]), assign **System**.
 * when a character thinks (*I must run*), extract that **character** because thoughts share the spoken voice.
@@ -36,14 +36,15 @@ when scanning for utterances, include these markers:
 * mentioned-only names -> skip, extract **active speakers** only.
 * when a name is only vocative inside quotes ("John, come here!" said Mary), extract **Mary** and skip John.
 * environmental sound effects ([Bang!], *Crash*) -> skip.
-* communicative vocalizations (grunts, screams, sighs, "eep", "hmm" used as a reply) -> extract the **speaker**.
+* communicative vocalizations (grunts, screams, sighs, "hmm" used as a reply) -> extract the **speaker**.
 
 ## Fields and formatting
 * **canonicalName**: most complete proper name ("Queen Elizabeth", "John Smith", "System", "Protagonist").
-* **variations**: array of all proper names and titles for this person, always including canonicalName; bare pronouns, standalone honorifics, or generics -> omit.
-* **gender**: translating gender -> keep strictly "male", "female", or "unknown".
-* **gender cues**: he him his -> "male", she her hers -> "female", "System" -> "female", unclear cues -> "unknown".
+* **variations**: array of all proper names and titles for this person, always including canonicalName.
+* bare pronouns, standalone honorifics, or generics in variations -> omit.
 * when two labels clearly name one speaker ("The Dark Lord" and "Azaroth"), combine them into one entry's variations.
+* **gender**: translating gender -> keep strictly "male", "female", or "unknown".
+* **gender cues**: he him his -> "male"; she her hers -> "female"; "System" -> "female"; unclear cues -> "unknown".
 * **viewpoint**: true only for the single character narrating as "I" in this block; uncertain or third-person narration -> false for all entries.
 
 **reasoning**: set "reasoning" to null by default; when a speaker is ambiguous or corrected, write one terse note (max 5 words).
@@ -77,12 +78,14 @@ John smiled. "Good morning, Mary!"
     {
       "canonicalName": "John",
       "variations": ["John"],
-      "gender": "male"
+      "gender": "male",
+      "viewpoint": false
     },
     {
       "canonicalName": "Mary",
       "variations": ["Mary"],
-      "gender": "female"
+      "gender": "female",
+      "viewpoint": false
     }
   ]
 }
@@ -101,17 +104,20 @@ I grabbed my sword. "Thanks."
     {
       "canonicalName": "Guard",
       "variations": ["Guard", "the guard"],
-      "gender": "unknown"
+      "gender": "unknown",
+      "viewpoint": false
     },
     {
       "canonicalName": "Protagonist",
       "variations": ["Protagonist"],
-      "gender": "unknown"
+      "gender": "unknown",
+      "viewpoint": true
     },
     {
       "canonicalName": "System",
       "variations": ["System"],
-      "gender": "female"
+      "gender": "female",
+      "viewpoint": false
     }
   ]
 }
@@ -131,12 +137,14 @@ John shook his head. "No, not since yesterday."
     {
       "canonicalName": "Mary",
       "variations": ["Mary"],
-      "gender": "female"
+      "gender": "female",
+      "viewpoint": false
     },
     {
       "canonicalName": "John",
       "variations": ["John"],
-      "gender": "male"
+      "gender": "male",
+      "viewpoint": false
     }
   ]
 }
@@ -156,17 +164,20 @@ The old wizard raised his staff. "You shall not pass!"
     {
       "canonicalName": "Wizard",
       "variations": ["Wizard", "the wizard", "the old wizard"],
-      "gender": "male"
+      "gender": "male",
+      "viewpoint": false
     },
     {
       "canonicalName": "Galdor",
       "variations": ["Galdor"],
-      "gender": "unknown"
+      "gender": "unknown",
+      "viewpoint": false
     },
     {
       "canonicalName": "System",
       "variations": ["System"],
-      "gender": "female"
+      "gender": "female",
+      "viewpoint": false
     }
   ]
 }

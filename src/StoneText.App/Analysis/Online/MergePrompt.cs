@@ -17,8 +17,8 @@ method:
 
     public const string MergeRules = """
 ## Merge triggers
-* when two entries share a **variation** and their canonical names match or overlap, merge them (0: ["Marcus", "Marc"], 1: ["Marcus Stone", "Marcus"] -> [1, 0]).
-* when context proves two aliases denote one entity in the same scene ("The Purple Man", "The Registrar"), merge them.
+* when two entries share a **variation** and their canonical names match or overlap, merge them (0: ["Marcus", "Marc"] and 1: ["Marcus Stone", "Marcus"] become [1, 0]).
+* when context proves two aliases denote one entity in the same scene ("The Purple Man" and "The Registrar"), merge them.
 * when one entry is "Protagonist" and another matches the main character's gender and role, merge them.
 * when entries represent game interface labels ("System", "Interface", "Blue Box", "Notification", "Quest"), merge them under **System**.
 
@@ -30,7 +30,7 @@ method:
 
 ## Group ordering
 * require at least **2 IDs** per inner list.
-* place the entry with the **proper name** first ("Irogh" beats "The Most Handsome Man" -> [0, 1]).
+* place the entry with the **proper name** first ("Irogh" beats "The Most Handsome Man" in [0, 1]).
 * when no proper name exists, place the most descriptive title first.
 
 **reasoning**: set "reasoning" to null by default; when a merge is ambiguous or corrected, write one terse note (max 5 words).
@@ -40,12 +40,12 @@ method:
 {
   "reasoning": null,
   "merges": [
-    [KEEP_ID, ABSORB_ID],
-    [KEEP_ID, ABSORB_ID, ABSORB_ID2]
+    [1, 0],
+    [4, 2, 3]
   ]
 }
 
-* **merges**: list of integer ID lists, minimum 2 IDs per group (singletons -> omit).
+* **merges**: list of integer ID lists with at least 2 IDs per group, placing the kept ID first and absorbed IDs after (singletons -> omit).
 * **no duplicates**: return "merges": [].
 * **ID source**: invented IDs -> use only exact index numbers from <roster>.
 """;

@@ -22,11 +22,11 @@ method:
 * lines marked "(narration)" in <lines> -> omit, tracking context only.
 * lines inside <prev> -> read-only context, omit their keys from output.
 * pure narration naming a character -> omit, assign speech, thought, or system text only.
-* game messages in brackets ([Level Up!]) -> assign **System** code.
+* game messages in brackets ([Level Up!]) -> assign the **System** code.
 
 ## Explicit evidence priority
-* **tags outrank guesses**: when a tag names a speaker ("said X", "she said", "I said"), assign that speaker (swapping "she" to Protagonist -> keep the tagged female speaker).
-* **directives belong to issuer**: orders, demands, threats, and questions ("Explain.", "Leave us.") belong to the **issuer** rather than the listener.
+* **tags outrank guesses**: when a tag names a speaker ("said X", "she said", "I said"), assign that speaker; swapping "she" to Protagonist -> keep the tagged female speaker.
+* **directives belong to issuer**: attributing orders, demands, threats, or questions ("Explain.", "Leave us.") to the listener -> assign the **issuer**.
 * **second person**: "you" and "your" target the listener -> assign the **other party**.
 * **first person**: "I", "me", "my" inside quotes refer to the speaker; self-answers keep that speaker.
 * **action beats**: a beat beside a quote (Mary smiled. "Welcome.") marks the speaker; when tag and beat conflict, the **tag wins**.
@@ -35,8 +35,10 @@ method:
 
 ## Turn flow and mixed paragraphs
 * **turn continuation**: adjacent lines in one scene keep the current speaker until a tag, beat, address, or handoff shifts the turn (continuity wins ties).
-* **paragraph unity**: one speech tag governs all quotes in its paragraph; an inner pronoun ("I", "my") yields to that tag, and a second tag updates the turn from that point.
-* **mixed paragraphs**: when a paragraph holds quoted dialogue with a clear speaker, quoteless continuation lines in that turn take the **quote's speaker**; mentioned-only names in narration -> keep the quote's speaker instead of stealing the turn.
+* **paragraph unity**: one speech tag governs all quotes in its paragraph, so an inner pronoun ("I", "my") yields to that tag.
+* **tag update**: when a second speech tag appears in the same paragraph, update the turn from that point.
+* **mixed paragraphs**: when a paragraph holds quoted dialogue with a clear speaker, quoteless continuation lines in that turn take the **quote's speaker**.
+* **narration names**: mentioned-only names in narration -> keep the **quote's speaker** instead of stealing the turn.
 
 **reasoning**: set "reasoning" to null by default; when a line is ambiguous or corrected, write one terse note (max 5 words).
 """;

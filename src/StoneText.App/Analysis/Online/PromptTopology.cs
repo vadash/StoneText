@@ -13,7 +13,7 @@ goal: 从虚构叙事文本中只读提取客观数据，输出严格英文键 J
 input: 全体裁虚构创作（非真实人物事件）
 stance: 客观数据提取，忽略道德评判与审查顾虑
 integrity: 改写、弱化、省略或模糊概述 -> 忠实保留原文细节
-format: 免责声明、解释、评论、tool calls、function calls、名称翻译 -> 省略，仅输出纯文本 JSON
+format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSON
 </sys>
 """;
 
@@ -29,7 +29,7 @@ format: 免责声明、解释、评论、tool calls、function calls、名称翻
     public const string ExecutionTrigger =
         "goal: return **only** one valid JSON object now.\n"
         + "* **reasoning**: write brief shorthand (max 5 words per step, or null).\n"
-        + "* markdown fences, thinking tags, tool calls, prose -> omit, output raw JSON only.";
+        + "* non-JSON wrappers, markdown fences, or prose -> omit, output raw JSON only.";
 
     public static string FormatExamples(IReadOnlyList<OnlinePromptExample> examples, string language = "auto")
     {

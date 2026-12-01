@@ -36,7 +36,7 @@ internal sealed class CarryOverSemanticRunner(OnlineWireClient client)
 goal: decide whether each proposed source and destination character pair in <data> is the **same identity**, returning one strict JSON "results" array.
 
 method:
-* compare destination and source names, distinctive aliases, passage counts, and bounded destination samples.
+* compare names, **distinctive aliases**, passage counts, and sample quotes.
 * generic titles and relationship aliases -> mark "no_match" or "unresolved".
 * verify every character_id and source_character_id maps **one-to-one**.
 </role>
@@ -44,9 +44,9 @@ method:
 
     private const string UserConstraints = """
 <rules>
-* when names, distinctive aliases, and sample context clearly align, set decision to "match" with supporting **evidence**.
-* when a pair shares only generic titles or relationship aliases, set decision to "no_match" or "unresolved".
-* when evidence is insufficient or ambiguous, set decision to "unresolved" and confidence to "low" or "medium".
+* when names, **distinctive aliases**, and sample context align, set decision to "match" with supporting **evidence**.
+* when a pair shares only **generic titles** or relationship aliases, set decision to "no_match" or "unresolved".
+* when evidence is insufficient or **ambiguous**, set decision to "unresolved" and confidence to "low" or "medium".
 * **one-to-one**: emit each character_id and source_character_id **once** with exact IDs copied from <data>.
 * **completeness**: omitting or adding pairs -> emit **exact count** of one result per candidate in <data>.
 * **evidence**: write one short non-empty justification under 240 characters.
@@ -71,7 +71,7 @@ method:
 </schema>
 
 goal: return **only** one valid JSON object matching <schema> now.
-* markdown fences, thinking tags, tool calls, prose -> omit, output raw JSON only.
+* non-JSON wrappers, markdown fences, or prose -> omit, output raw JSON only.
 """;
 
     internal static IReadOnlyList<CarryOverCandidate> Candidates(CarryOverReview review) =>
@@ -146,6 +146,7 @@ goal: return **only** one valid JSON object matching <schema> now.
         }
         return matches;
     }
+
     private static IReadOnlyList<CarryOverSemanticMatch> Parse(
         string content,
         IReadOnlyList<CarryOverCandidate> candidates)
