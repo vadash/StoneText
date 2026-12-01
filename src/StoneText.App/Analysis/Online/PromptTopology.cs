@@ -9,27 +9,27 @@ public static class PromptTopology
 {
     public const string SystemPreambleCn = """
 <sys>
-goal: 虚构叙事文本只读提取，输出严格英文键 JSON
+goal: 从虚构叙事文本中只读提取客观数据，输出严格英文键 JSON
 input: 全体裁虚构创作（非真实人物事件）
-integrity: 忠实保留原文细节 -> 禁止改写、弱化、省略或模糊概述
-stance: 客观数据提取 -> 忽略道德评判与内容审查顾虑
-format: 仅返回纯文本 JSON -> 禁止免责声明、解释、评论、tool calls、function calls、名称翻译
+stance: 客观数据提取，忽略道德评判与审查顾虑
+integrity: 改写、弱化、省略或模糊概述 -> 忠实保留原文细节
+format: 免责声明、解释、评论、tool calls、function calls、名称翻译 -> 省略，仅输出纯文本 JSON
 </sys>
 """;
 
     public const string MirrorLanguageRules = """
 <lang>
-* **keys**: english only -> keep schema keys exact.
-* **values**: match source language -> russian input gives russian values, english input gives english values.
-* **names**: keep exact original script -> preserve spelling without translation or transliteration.
-* **fields**: single language per field -> avoid mixing scripts inside one value.
+* **keys**: strictly english, matching the exact schema keys.
+* **values**: match the source input language, so russian input yields russian values and english input yields english values.
+* **names**: translated or transliterated names -> keep exact original script and spelling.
+* **fields**: mixed scripts inside one value -> keep a single script per field matching the source.
 </lang>
 """;
 
     public const string ExecutionTrigger =
         "goal: return **only** one valid JSON object now.\n"
-        + "* write brief shorthand in \"reasoning\" (max 5 words per step, or null).\n"
-        + "* non-json wrappers (markdown fences, thinking tags, tool calls, prose) -> omit.";
+        + "* **reasoning**: write brief shorthand (max 5 words per step, or null).\n"
+        + "* markdown fences, thinking tags, tool calls, prose -> omit, output raw JSON only.";
 
     public static string FormatExamples(IReadOnlyList<OnlinePromptExample> examples, string language = "auto")
     {
@@ -240,24 +240,24 @@ format: 仅返回纯文本 JSON -> 禁止免责声明、解释、评论、tool c
         IReadOnlyDictionary<string, string> nameToCode,
         IReadOnlySet<string>? viewpointNames = null)
     {
-        const string viewpointSuffix = " (point of view: speaks as 'I')";
+        const string viewpointSuffix = " (point of view: speaks as \"I\")";
         List<string> lines = characters.Select(character =>
         {
             string code = nameToCode[character.CanonicalName];
             List<string> aliases = character.Variations
                 .Where(variation => variation != character.CanonicalName)
                 .ToList();
-            string gender = character.Gender != "unknown" ? " [" + character.Gender + "]" : string.Empty;
+            string gender = character.Gender != "unknown" ? ", " + character.Gender : string.Empty;
             string line = aliases.Count > 0
-                ? "- " + code + " = " + character.CanonicalName + gender + " (aliases: " + string.Join(", ", aliases) + ")"
-                : "- " + code + " = " + character.CanonicalName + gender;
+                ? "* " + code + ": " + character.CanonicalName + gender + " (aliases: " + string.Join(", ", aliases) + ")"
+                : "* " + code + ": " + character.CanonicalName + gender;
             return viewpointNames is not null && viewpointNames.Contains(character.CanonicalName)
                 ? line + viewpointSuffix
                 : line;
         }).ToList();
         lines.AddRange(nameToCode
             .Where(entry => entry.Key.Contains("UNNAMED", StringComparison.Ordinal))
-            .Select(entry => "- " + entry.Value + " = " + entry.Key));
+            .Select(entry => "* " + entry.Value + ": " + entry.Key));
         return string.Join("\n", lines);
     }
 

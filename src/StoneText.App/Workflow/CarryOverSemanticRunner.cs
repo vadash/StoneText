@@ -37,20 +37,20 @@ goal: decide whether each proposed source and destination character pair in <dat
 
 method:
 * compare destination and source names, distinctive aliases, passage counts, and bounded destination samples.
-* treat generic titles and relationship aliases as non-identifying -> mark "no_match" or "unresolved".
+* generic titles and relationship aliases -> mark "no_match" or "unresolved".
 * verify every character_id and source_character_id maps **one-to-one**.
 </role>
 """;
 
     private const string UserConstraints = """
 <rules>
-* when names, distinctive aliases, and sample context clearly align, set decision to "match" with supporting evidence.
-* when a pair shares only generic titles or relationship aliases, treat as non-identity -> set "no_match" or "unresolved".
-* when evidence is insufficient or ambiguous, set "unresolved" and "low" or "medium" confidence.
+* when names, distinctive aliases, and sample context clearly align, set decision to "match" with supporting **evidence**.
+* when a pair shares only generic titles or relationship aliases, set decision to "no_match" or "unresolved".
+* when evidence is insufficient or ambiguous, set decision to "unresolved" and confidence to "low" or "medium".
 * **one-to-one**: emit each character_id and source_character_id **once** with exact IDs copied from <data>.
-* **completeness**: emit **exact count** of one result per candidate in <data> (omitting or adding pairs -> forbidden).
-* **evidence**: short non-empty justification under 240 characters.
-* voice selection or application -> omit (output identity judgments only).
+* **completeness**: omitting or adding pairs -> emit **exact count** of one result per candidate in <data>.
+* **evidence**: write one short non-empty justification under 240 characters.
+* voice selection or application -> omit, output **identity judgments** only.
 </rules>
 
 <schema>
@@ -71,7 +71,7 @@ method:
 </schema>
 
 goal: return **only** one valid JSON object matching <schema> now.
-* non-json wrappers (markdown fences, thinking tags, tool calls, prose) -> omit.
+* markdown fences, thinking tags, tool calls, prose -> omit, output raw JSON only.
 """;
 
     internal static IReadOnlyList<CarryOverCandidate> Candidates(CarryOverReview review) =>
@@ -146,7 +146,6 @@ goal: return **only** one valid JSON object matching <schema> now.
         }
         return matches;
     }
-
     private static IReadOnlyList<CarryOverSemanticMatch> Parse(
         string content,
         IReadOnlyList<CarryOverCandidate> candidates)

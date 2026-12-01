@@ -14,31 +14,31 @@ method:
 * read <prev> as read-only scene context, then track turns through <lines>.
 * each keyed line starts with "[key]" (2 or 3 shuffled lowercase base36 chars carrying no order).
 * lines marked "(narration)" are tracking context only -> omit from output.
-* output a JSON object mapping each spoken key to its uppercase speaker code.
+* output a JSON object mapping each spoken key to its uppercase **speaker code**.
 """;
 
     public const string AssignRules = """
 ## Context and exclusions
-* lines marked "(narration)" in <lines> -> omit (context only).
-* lines inside <prev> -> read-only context (never map their keys).
-* pure narration naming a character -> omit (assign speech, thought, or system text only).
+* lines marked "(narration)" in <lines> -> omit, tracking context only.
+* lines inside <prev> -> read-only context, omit their keys from output.
+* pure narration naming a character -> omit, assign speech, thought, or system text only.
 * game messages in brackets ([Level Up!]) -> assign **System** code.
 
 ## Explicit evidence priority
-* **tags outrank guesses**: when a tag names a speaker ("said X", "she said", "I said"), assign that speaker (never swap "she" to Protagonist).
-* **directives belong to issuer**: orders, demands, threats, and questions ("Explain.", "Leave us.") belong to the issuer, not the listener.
-* **second person**: "you" and "your" target the listener -> assign the other party.
+* **tags outrank guesses**: when a tag names a speaker ("said X", "she said", "I said"), assign that speaker (swapping "she" to Protagonist -> keep the tagged female speaker).
+* **directives belong to issuer**: orders, demands, threats, and questions ("Explain.", "Leave us.") belong to the **issuer** rather than the listener.
+* **second person**: "you" and "your" target the listener -> assign the **other party**.
 * **first person**: "I", "me", "my" inside quotes refer to the speaker; self-answers keep that speaker.
 * **action beats**: a beat beside a quote (Mary smiled. "Welcome.") marks the speaker; when tag and beat conflict, the **tag wins**.
 * **vocative trap**: a name inside quotes ("John, run!") usually marks the listener -> verify tag or directive before flipping.
-* **protagonist restraint**: assign Protagonist only when "I", "me", "my", or a tag supports it -> default to tag or directive evidence instead.
+* **protagonist restraint**: defaulting to Protagonist without "I", "me", "my", or a tag -> assign via **tag** or **directive** evidence instead.
 
 ## Turn flow and mixed paragraphs
 * **turn continuation**: adjacent lines in one scene keep the current speaker until a tag, beat, address, or handoff shifts the turn (continuity wins ties).
 * **paragraph unity**: one speech tag governs all quotes in its paragraph; an inner pronoun ("I", "my") yields to that tag, and a second tag updates the turn from that point.
-* **mixed paragraphs**: when a paragraph holds quoted dialogue with a clear speaker, quoteless continuation lines in that turn take the **quote's speaker** (a name merely mentioned in narration never steals the turn).
+* **mixed paragraphs**: when a paragraph holds quoted dialogue with a clear speaker, quoteless continuation lines in that turn take the **quote's speaker**; mentioned-only names in narration -> keep the quote's speaker instead of stealing the turn.
 
-reasoning: set "reasoning" to null by default; when a line is ambiguous or corrected, write one terse note (max 5 words).
+**reasoning**: set "reasoning" to null by default; when a line is ambiguous or corrected, write one terse note (max 5 words).
 """;
 
     public const string AssignSchemaText = """
@@ -50,8 +50,8 @@ reasoning: set "reasoning" to null by default; when a line is ambiguous or corre
   }
 }
 
-* **keys**: exact lowercase base36 bracketed keys from <lines> (renumbering or line positions -> forbidden).
-* **values**: exact uppercase speaker codes from <roster> (full character names -> forbidden).
+* **keys**: renumbering or line positions -> exact lowercase base36 bracketed keys from <lines>.
+* **values**: full character names -> exact uppercase speaker codes from <roster>.
 * **scope**: include only keys with dialogue, thought, or system text; pure narration and "(narration)" lines -> omit.
 * **context boundary**: keys inside <prev> -> omit.
 """;
@@ -61,9 +61,9 @@ reasoning: set "reasoning" to null by default; when a line is ambiguous or corre
         new(
             """
 <roster>
-- A = John [male]
-- B = Mary [female]
-- C = System [female]
+* A: John, male
+* B: Mary, female
+* C: System, female
 </roster>
 
 <lines>
@@ -87,9 +87,9 @@ reasoning: set "reasoning" to null by default; when a line is ambiguous or corre
         new(
             """
 <roster>
-- F = Protagonist [male]
-- D = Guard [unknown]
-- E = Captain [male]
+* F: Protagonist, male
+* D: Guard
+* E: Captain, male
 </roster>
 
 <lines>
@@ -114,9 +114,9 @@ reasoning: set "reasoning" to null by default; when a line is ambiguous or corre
         new(
             """
 <roster>
-- 5 = Protagonist [female]
-- 7 = Marcus [male]
-- 3 = Elena [female]
+* 5: Protagonist, female
+* 7: Marcus, male
+* 3: Elena, female
 </roster>
 
 <lines>
@@ -142,8 +142,8 @@ reasoning: set "reasoning" to null by default; when a line is ambiguous or corre
         new(
             """
 <roster>
-- 9 = Kira [female]
-- 4 = System [female]
+* 9: Kira, female
+* 4: System, female
 </roster>
 
 <lines>
@@ -157,7 +157,7 @@ reasoning: set "reasoning" to null by default; when a line is ambiguous or corre
 """.Trim(),
             """
 {
-  "reasoning": "u1: 'She'=Kira beat.",
+  "reasoning": "u1: She is Kira beat.",
   "assignments": {
     "n2": "4",
     "4k": "9",
@@ -170,8 +170,8 @@ reasoning: set "reasoning" to null by default; when a line is ambiguous or corre
         new(
             """
 <roster>
-- 6 = Professor Viridian [male]
-- 2 = Mirian [female]
+* 6: Professor Viridian, male
+* 2: Mirian, female
 </roster>
 
 <lines>
@@ -194,8 +194,8 @@ reasoning: set "reasoning" to null by default; when a line is ambiguous or corre
         new(
             """
 <roster>
-- D = Domina [female]
-- P = Protagonist [male]
+* D: Domina, female
+* P: Protagonist, male
 </roster>
 
 <lines>
@@ -209,7 +209,7 @@ reasoning: set "reasoning" to null by default; when a line is ambiguous or corre
 """.Trim(),
             """
 {
-  "reasoning": "q5: directive+'She'=Domina. p7: tag owns quotes.",
+  "reasoning": "q5: directive and She, Domina. p7: tag owns.",
   "assignments": {
     "q5": "D",
     "7z": "D",
@@ -235,9 +235,9 @@ reasoning: set "reasoning" to null by default; when a line is ambiguous or corre
             numberedParagraphs,
             "goal: assign the **speaker code** from <roster> to every spoken, thought, or system key in <lines>.\n"
             + "* use exact bracketed keys from <lines> and exact codes from <roster>.\n"
-            + "* pure narration, (narration) lines, and <prev> keys -> omit.\n"
-            + "* when evidence conflicts, tags and directives outrank vocatives and Protagonist defaults.\n"
-            + "* when no new speaker is signaled, keep turn continuity across adjacent lines.");
+            + "* pure narration, \"(narration)\" lines, and <prev> keys -> omit.\n"
+            + "* when evidence conflicts, **tags** and **directives** outrank vocatives and Protagonist defaults.\n"
+            + "* when no new speaker is signaled, keep **turn continuity** across adjacent lines.");
         return PromptTopology.BuildMessages(systemBody, user + "\n\n" + constraints, repeatPrompt);
     }
 }

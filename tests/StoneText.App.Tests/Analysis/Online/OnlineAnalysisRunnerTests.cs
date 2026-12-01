@@ -647,7 +647,7 @@ public sealed class OnlineAnalysisRunnerTests
         CharacterReview domina = Assert.Single(result.Characters);
         Assert.Equal("Domina", domina.DisplayName);
         string speakerCodes = SpeakerCodeSection(Assert.Single(wire.AssignPrompts));
-        Assert.Contains(" = Domina [female]", speakerCodes, StringComparison.Ordinal);
+        Assert.Contains(": Domina, female", speakerCodes, StringComparison.Ordinal);
         Assert.DoesNotContain("Domina_1", speakerCodes, StringComparison.Ordinal);
         Assert.DoesNotContain("Domina_2", speakerCodes, StringComparison.Ordinal);
         Assert.Single(speakerCodes.Split('\n'));
@@ -883,7 +883,7 @@ public sealed class OnlineAnalysisRunnerTests
             new(@"^\[([0-9a-z]+)\] (.*)$", RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
         private static readonly Regex SpeakerLine =
-            new(@"^- ([0-9A-Z]+) = (.+?)(?= \[[^\]]+\]| \(aliases:| \(point of view:|$)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            new(@"^\* ([0-9A-Z]+): (.+?)(?=, male\b|, female\b|, unknown\b| \(aliases:| \(point of view:|$)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
         internal static string[] NumberedKeys(string user) =>
             NumberedLines(user).Select(line => line.Key).ToArray();

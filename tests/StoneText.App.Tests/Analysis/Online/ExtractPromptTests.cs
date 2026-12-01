@@ -117,7 +117,7 @@ public sealed class ExtractPromptTests
     private static SpeakerFact[] ParseSpeakerFacts(string roster) =>
         Regex.Matches(
             roster,
-            @"(?m)^- (?<code>[0-9A-Z]+) = (?<name>.+?)(?: \[(?<gender>male|female|unknown)\])?(?: \(aliases: (?<aliases>[^)]*)\))?(?: \(point of view: .*\))?$")
+            @"(?m)^\* (?<code>[0-9A-Z]+): (?<name>.+?)(?:, (?<gender>male|female|unknown))?(?: \(aliases: (?<aliases>[^)]*)\))?(?: \(point of view: .*\))?$")
             .Select(match => new SpeakerFact(
                 match.Groups["code"].Value,
                 match.Groups["name"].Value,

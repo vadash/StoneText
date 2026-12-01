@@ -11,8 +11,8 @@ goal: find every character who **speaks**, **thinks**, or emits a **system messa
 
 method:
 * scan the input for spoken dialogue, internal thoughts, telepathy, and system alerts.
-* identify the active speaker or thinker for each utterance, including secondary or minor speakers.
-* deduplicate obvious aliases of one speaker into a single entry.
+* identify the **active speaker** or **thinker** for each utterance, including secondary or minor speakers.
+* merge **obvious aliases** of one speaker into a single entry.
 """;
 
     public const string ExtractRules = """
@@ -28,25 +28,25 @@ when scanning for utterances, include these markers:
 * when action beats sit beside quotes, assign the **acting character** (Sarah nodded. "Yes." -> Sarah).
 * when first-person narration speaks ("I said", "I asked"), assign **Protagonist**.
 * when a game bracket message appears ([Level Up!]), assign **System**.
-* when a character thinks (*I must run*), extract that **character** (thoughts share the spoken voice).
+* when a character thinks (*I must run*), extract that **character** because thoughts share the spoken voice.
 * when a group speaks in unison ("Kill the monster!" the crowd chanted), extract one **group entity** ("The Crowd", gender: "unknown").
-* extract every **named speaker**, including shopkeepers, mentors, and minor actors with dialogue.
+* when secondary actors speak (shopkeepers, mentors, guards), extract every **named speaker**.
 
 ## Exclusions and substitutions
-* mentioned-only names -> skip (extract speakers only).
-* vocative names inside quotes ("John, come here!" said Mary) -> extract **Mary**, skip John unless he speaks elsewhere.
+* mentioned-only names -> skip, extract **active speakers** only.
+* when a name is only vocative inside quotes ("John, come here!" said Mary), extract **Mary** and skip John.
 * environmental sound effects ([Bang!], *Crash*) -> skip.
 * communicative vocalizations (grunts, screams, sighs, "eep", "hmm" used as a reply) -> extract the **speaker**.
 
 ## Fields and formatting
 * **canonicalName**: most complete proper name ("Queen Elizabeth", "John Smith", "System", "Protagonist").
 * **variations**: array of all proper names and titles for this person, always including canonicalName; bare pronouns, standalone honorifics, or generics -> omit.
-* **gender**: strictly "male", "female", or "unknown" (never translate).
-* pronoun cues he him his -> "male"; she her hers -> "female"; "System" -> "female"; unclear cues -> "unknown".
+* **gender**: translating gender -> keep strictly "male", "female", or "unknown".
+* **gender cues**: he him his -> "male", she her hers -> "female", "System" -> "female", unclear cues -> "unknown".
 * when two labels clearly name one speaker ("The Dark Lord" and "Azaroth"), combine them into one entry's variations.
-* **viewpoint**: true only for the single character narrating as "I" in this block; third-person text -> false for all entries (never guess).
+* **viewpoint**: true only for the single character narrating as "I" in this block; uncertain or third-person narration -> false for all entries.
 
-reasoning: set "reasoning" to null by default; when a speaker is ambiguous or corrected, write one terse note (max 5 words).
+**reasoning**: set "reasoning" to null by default; when a speaker is ambiguous or corrected, write one terse note (max 5 words).
 """;
 
     public const string ExtractSchemaText = """
@@ -151,7 +151,7 @@ The old wizard raised his staff. "You shall not pass!"
 """.Trim(),
             """
 {
-  "reasoning": "'He'=wizard, not voc.",
+  "reasoning": "He is wizard, not voc.",
   "characters": [
     {
       "canonicalName": "Wizard",
@@ -185,9 +185,9 @@ The old wizard raised his staff. "You shall not pass!"
             + textBlock
             + "\n</text>\n\n"
             + "goal: extract every **active speaker** from <text>.\n"
-            + "* only extract characters who actually speak, think, or emit a system message.\n"
+            + "* include only characters who actually **speak**, **think**, or emit a **system message**.\n"
             + "* characters merely addressed or mentioned -> skip.\n"
-            + "* gender -> strictly \"male\", \"female\", or \"unknown\".";
+            + "* **gender**: strictly \"male\", \"female\", or \"unknown\".";
         return PromptTopology.BuildMessages(systemBody, user + "\n\n" + constraints, repeatPrompt);
     }
 }

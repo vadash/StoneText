@@ -33,7 +33,7 @@ method:
 * place the entry with the **proper name** first ("Irogh" beats "The Most Handsome Man" -> [0, 1]).
 * when no proper name exists, place the most descriptive title first.
 
-reasoning: set "reasoning" to null by default; when a merge is ambiguous or corrected, write one terse note (max 5 words).
+**reasoning**: set "reasoning" to null by default; when a merge is ambiguous or corrected, write one terse note (max 5 words).
 """;
 
     public const string MergeSchemaText = """
@@ -47,7 +47,7 @@ reasoning: set "reasoning" to null by default; when a merge is ambiguous or corr
 
 * **merges**: list of integer ID lists, minimum 2 IDs per group (singletons -> omit).
 * **no duplicates**: return "merges": [].
-* **ID source**: use only exact index numbers from <roster> (invented IDs -> omit).
+* **ID source**: invented IDs -> use only exact index numbers from <roster>.
 """;
 
     public static IReadOnlyList<OnlinePromptExample> GetMergeExamples() =>
@@ -109,7 +109,7 @@ reasoning: set "reasoning" to null by default; when a merge is ambiguous or corr
 """.Trim(),
             """
 {
-  "reasoning": "0+1: protag=Marcus.",
+  "reasoning": "0 and 1: both Marcus.",
   "merges": [
     [1, 0]
   ]
@@ -130,8 +130,8 @@ reasoning: set "reasoning" to null by default; when a merge is ambiguous or corr
             + characterList
             + "\n</roster>\n\n"
             + "goal: find duplicate character IDs in <roster>.\n"
-            + "* group entries sharing a variation or representing the same entity.\n"
-            + "* place the best proper name ID first in each group.\n"
+            + "* group entries sharing a **variation** or representing the **same entity**.\n"
+            + "* place the best **proper name** ID first in each group.\n"
             + "* when no merges apply, output \"merges\": [].";
         return PromptTopology.BuildMessages(systemBody, user + "\n\n" + constraints, repeatPrompt);
     }
@@ -139,7 +139,7 @@ reasoning: set "reasoning" to null by default; when a merge is ambiguous or corr
     private static string FormatVariations(IReadOnlyList<string> variations) =>
         variations.Count == 0
             ? "[]"
-            : "[\"" + string.Join("\",\"", variations.Select(EscapeVariation)) + "\"]";
+            : "[\"" + string.Join("\", \"", variations.Select(EscapeVariation)) + "\"]";
 
     private static string EscapeVariation(string variation) =>
         variation.Replace("\\", "\\\\").Replace("\"", "\\\"");

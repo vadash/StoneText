@@ -111,7 +111,7 @@ public sealed partial class AnalysisWorkflowTests
         new(@"^\[([0-9a-z]+)\] ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
     private static readonly Regex SpeakerLine =
-        new(@"^- ([0-9A-Z]+) = ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+        new(@"^\* ([0-9A-Z]+): ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
     private static string[] NumberedKeys(string user)
     {
