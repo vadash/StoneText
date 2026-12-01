@@ -26,11 +26,17 @@ internal static class EpubNavigation
             ZipArchiveEntry tocEntry = archive.GetEntry(ResolveEntry(packageDirectory, tocHref))
                 ?? throw new InvalidDataException("The EPUB navigation document is missing.");
             XDocument navigation = Load(tocEntry);
+            string navigationDirectory = tocEntry.FullName.Contains('/')
+                ? tocEntry.FullName[..(tocEntry.FullName.LastIndexOf('/') + 1)]
+                : "";
             return navigation.Descendants()
                 .Where(element => element.Name.LocalName == "navPoint")
-                .Select(point => Element(point, "navLabel") is { } label ? Element(label, "text")?.Value : null)
-                .Where(title => !string.IsNullOrWhiteSpace(title))
-                .Select(title => title!.Trim())
+                .Select(point => (
+                    Title: Element(point, "navLabel") is { } label ? Element(label, "text")?.Value : null,
+                    Source: point.Elements().FirstOrDefault(element => element.Name.LocalName == "content")?.Attribute("src")?.Value))
+                .Where(point => !string.IsNullOrWhiteSpace(point.Title))
+                .Where(point => HasEntry(archive, navigationDirectory, point.Source))
+                .Select(point => point.Title!.Trim())
                 .ToArray();
         }
         catch (Exception failure) when (failure is InvalidDataException or XmlException or InvalidOperationException
@@ -38,6 +44,22 @@ internal static class EpubNavigation
         {
             // Navigation is an optional source of split points. Calibre detection remains the fallback.
             return [];
+        }
+    }
+
+    /// <summary>Keeps points whose target file still exists. Deleted documents leave stale
+    /// navigation entries behind; their titles cannot occur in the converted text.</summary>
+    private static bool HasEntry(ZipArchive archive, string navigationDirectory, string? source)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+            return true;
+        try
+        {
+            return archive.GetEntry(ResolveEntry(navigationDirectory, source)) is not null;
+        }
+        catch (InvalidDataException)
+        {
+            return false;
         }
     }
 

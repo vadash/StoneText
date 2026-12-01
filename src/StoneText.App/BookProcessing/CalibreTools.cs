@@ -138,8 +138,43 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
             {
                 // Navigation labels need not match visible headings. Keep Calibre's detection as fallback.
             }
+            if (TryParsePresent(text, navigationTitles) is { } chapters)
+                return chapters;
         }
+        if (TryParsePresent(text, detectedTitles) is { } detected)
+            return detected;
         return CalibreText.Parse(text, detectedTitles);
+    }
+
+    /// <summary>Retries a stale title list without the titles absent from the converted text.
+    /// Deleted documents leave stale navigation and detection entries behind; a title with no
+    /// standalone line cannot be a split point. Missing-retry order and duplicate semantics stay strict.</summary>
+    private static IReadOnlyList<CalibreChapter>? TryParsePresent(string text, IReadOnlyList<string> titles)
+    {
+        if (titles.Count == 0)
+            return null;
+        var lines = new HashSet<string>(StringComparer.Ordinal);
+        int lineStart = 0;
+        while (lineStart <= text.Length)
+        {
+            int newline = text.IndexOf('\n', lineStart);
+            int lineEnd = newline < 0 ? text.Length : newline;
+            lines.Add(text[lineStart..lineEnd]);
+            if (newline < 0)
+                break;
+            lineStart = newline + 1;
+        }
+        string[] present = titles.Where(lines.Contains).ToArray();
+        if (present.Length == 0 || present.SequenceEqual(titles))
+            return null;
+        try
+        {
+            return CalibreText.Parse(text, present);
+        }
+        catch (CalibreTextException)
+        {
+            return null;
+        }
     }
 
     private static List<string> DetectedChapterTitles(string output)

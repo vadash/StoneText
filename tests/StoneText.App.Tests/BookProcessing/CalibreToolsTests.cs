@@ -107,6 +107,52 @@ public sealed class CalibreToolsTests
     }
 
     [Fact]
+    public void Import_skips_chapters_deleted_from_the_EPUB()
+    {
+        const string text = "Alpha\n\nFirst body.\n\nGamma\n\nThird body.";
+        var book = EpubBuilder.Book()
+            .AddChapterParagraphs("Text/ch01.xhtml", "Alpha", ["First body."])
+            .AddChapterParagraphs("Text/ch02.xhtml", "Beta", ["Second body."])
+            .AddChapterParagraphs("Text/ch03.xhtml", "Gamma", ["Third body."])
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml", "Text/ch03.xhtml")
+            .SetTocOrder("Text/ch01.xhtml", "Text/ch02.xhtml", "Text/ch03.xhtml");
+        var arranged = ArrangeEpubFixture(book, text,
+            "\tDetected chapter: Alpha\n\tDetected chapter: Beta\n\tDetected chapter: Gamma\n",
+            ["Alpha", "Beta", "Gamma"], "OEBPS/Text/ch02.xhtml");
+        var importer = new CalibreImporter(arranged.Tools);
+
+        CalibreImportResult result = importer.Import(arranged.InputPath, arranged.WorkDirectory, CancellationToken.None);
+
+        Assert.Collection(result.Chapters,
+            chapter => Assert.Equal("Alpha", chapter.Title),
+            chapter => Assert.Equal("Gamma", chapter.Title));
+        Assert.Equal(text, result.Text);
+    }
+
+    [Fact]
+    public void Import_skips_deleted_chapters_when_navigation_labels_differ_from_headings()
+    {
+        const string text = "Alpha\n\nFirst body.\n\nGamma\n\nThird body.";
+        var book = EpubBuilder.Book()
+            .AddChapterParagraphs("Text/ch01.xhtml", "Alpha", ["First body."])
+            .AddChapterParagraphs("Text/ch02.xhtml", "Beta", ["Second body."])
+            .AddChapterParagraphs("Text/ch03.xhtml", "Gamma", ["Third body."])
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml", "Text/ch03.xhtml")
+            .SetTocOrder("Text/ch01.xhtml", "Text/ch02.xhtml", "Text/ch03.xhtml");
+        var arranged = ArrangeEpubFixture(book, text,
+            "\tDetected chapter: Alpha\n\tDetected chapter: Beta\n\tDetected chapter: Gamma\n",
+            ["One", "Two", "Three"], "OEBPS/Text/ch02.xhtml");
+        var importer = new CalibreImporter(arranged.Tools);
+
+        CalibreImportResult result = importer.Import(arranged.InputPath, arranged.WorkDirectory, CancellationToken.None);
+
+        Assert.Collection(result.Chapters,
+            chapter => Assert.Equal("Alpha", chapter.Title),
+            chapter => Assert.Equal("Gamma", chapter.Title));
+        Assert.Equal(text, result.Text);
+    }
+
+    [Fact]
     public void Import_reads_only_english_detected_chapter_lines()
     {
         var arranged = ArrangeFixture(
@@ -207,12 +253,19 @@ public sealed class CalibreToolsTests
     private static (CalibreTools Tools, string InputPath, string WorkDirectory) ArrangeEpubFixture(
         EpubBuilder book,
         string output,
-        string stdout)
+        string stdout,
+        IReadOnlyList<string>? tocTitles = null,
+        string? deletedEntry = null)
     {
         string root = WorkPaths.NewCaseDirectory("calibre-epub");
         CalibreTools tools = ScriptedCalibre.CopyTo(root);
         string inputPath = book.Build(root, "book.epub");
-        SetTocTitles(inputPath, ["1.1. Night Shift", "1.2. Batty", "Volume 1 Epilogue"]);
+        SetTocTitles(inputPath, tocTitles ?? ["1.1. Night Shift", "1.2. Batty", "Volume 1 Epilogue"]);
+        if (deletedEntry is not null)
+        {
+            using ZipArchive archive = ZipFile.Open(inputPath, ZipArchiveMode.Update);
+            archive.GetEntry(deletedEntry)!.Delete();
+        }
         string workDirectory = Path.Combine(root, "work");
         Directory.CreateDirectory(workDirectory);
         var request = new Dictionary<string, object?>
