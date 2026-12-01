@@ -1,15 +1,21 @@
 <#
 .SYNOPSIS
-    Settings fixture staging: one empty data root.
+    Settings fixture staging: a staged app copy plus one empty data root.
 
 .DESCRIPTION
-    The app rewrites its own config.json on every launch through Write-AppConfig, so the
-    seeded values come from that file and no saved settings need staging here.
+    The scenario launches from its own app copy, never from the publish folder:
+    Start-StoneText rewrites the launched config.json in place, so running on the
+    publish folder would leave a scratch data_root in the shipping bundle.
 #>
 
 function Invoke-SettingsPrepare {
     param($smoke)
+    $appDir = Join-Path $smoke.SmokeRoot 'settings-app'
+    New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+    Invoke-Robocopy -Name 'settings app staging' `
+        -Source $smoke.PublishDir -Destination $appDir `
+        -ArgumentList @('/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 600
     $dataRoot = Join-Path $smoke.SmokeRoot 'data-settings'
     New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-    return @{ DataRoot = $dataRoot }
+    return @{ AppDir = $appDir; DataRoot = $dataRoot }
 }

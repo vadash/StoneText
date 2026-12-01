@@ -26,7 +26,7 @@ pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke
 
 `-Scenario All` runs every non-opt-in scenario in registry order. `-PublishDir` overrides the bundle folder; the default is `.work/portable/StoneText-win-x64`.
 
-Scenarios that run the bundle in place rewrite its `config.json` (`data_root` points at the run's scratch root); the harness snapshots that file before the first scenario and restores it after the last, so a run never leaves the portable config behind. A `data_root` already pointing into a smoke root means a previous run died mid-flight, and the harness resets it to `src/StoneText.App/config.json` with a warning.
+Every scenario launches from its own app copy under `.work/scratch/smoke/` (mirrored from the publish folder), never from the publish folder itself: `Start-StoneText` rewrites the launched `config.json` in place, so launching from the publish folder would leave a scratch `data_root` in the shipping bundle and break the next portable start. The harness still snapshots the publish folder's `config.json` before the first scenario and restores it after the last as a belt-and-braces guard. A `data_root` already pointing under any `scratch/smoke` root means a previous run died mid-flight (or dates from the older `work/scratch` layout), and the harness resets it to `src/StoneText.App/config.json` with a warning.
 
 ## Picking a scenario
 

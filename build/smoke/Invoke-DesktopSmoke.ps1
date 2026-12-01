@@ -357,7 +357,12 @@ if ($portableConfigExisted) {
     $portableConfigBackup = [System.IO.File]::ReadAllBytes($portableConfigPath)
     try {
         $beforeRoot = [string](([System.Text.Encoding]::UTF8.GetString($portableConfigBackup) | ConvertFrom-Json).data_root)
-        if ($beforeRoot -ne '' -and (Get-DataRootKey $beforeRoot).StartsWith((Get-DataRootKey $SmokeRoot) + '/', [System.StringComparison]::OrdinalIgnoreCase)) {
+        $beforeKey = Get-DataRootKey $beforeRoot
+        # Dirt is any data_root under a smoke scratch root: the current SmokeRoot prefix
+        # plus the 'scratch/smoke' segment, which also catches stale dirt from an older
+        # work/scratch layout after the tree moved to .work/scratch. A stale absolute
+        # root breaks the next portable launch, so it heals to the repo default here.
+        if ($beforeRoot -ne '' -and ($beforeKey.StartsWith((Get-DataRootKey $SmokeRoot) + '/', [System.StringComparison]::OrdinalIgnoreCase) -or $beforeKey -like '*scratch/smoke/*')) {
             $portableConfigWasDirt = $true
         }
     } catch {

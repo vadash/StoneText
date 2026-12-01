@@ -10,18 +10,27 @@ New-SmokeScenario -Name 'SecondCopy' -TimeoutSeconds 60 -WorkerFields @() `
     $dataA = Join-Path $smoke.SmokeRoot 'data-second-copy-a'
     $dataB = Join-Path $smoke.SmokeRoot 'data-second-copy-b'
     New-Item -ItemType Directory -Force -Path $dataA, $dataB | Out-Null
+    # Both copies launch from one staged app copy, never from the publish folder:
+    # Start-StoneText rewrites the launched config.json in place, so running on the
+    # publish folder would leave a scratch data_root in the shipping bundle. The
+    # second "copy" stays a junction, now pointing at the staged copy instead.
+    $appCopy = Join-Path $smoke.SmokeRoot 'second-copy-app'
+    New-Item -ItemType Directory -Force -Path $appCopy | Out-Null
     $app2Dir = Join-Path $smoke.SmokeRoot 'app2'
-    if (-not (Test-Path $app2Dir)) {
-        New-Item -ItemType Junction -Path $app2Dir -Target $smoke.PublishDir | Out-Null
-    }
-    return @{ DataA = $dataA; DataB = $dataB; App2Dir = $app2Dir }
-} `
+    if (Test-Path $app2Dir) { Remove-Item -LiteralPath $app2Dir -Force }
+    New-Item -ItemType Junction -Path $app2Dir -Target $appCopy | Out-Null
+    return @{ DataA = $dataA; DataB = $dataB; AppCopy = $appCopy; App2Dir = $app2Dir }
+    } `
     -ParentFlow {
     param($smoke, $fixture)
     $dataA = $fixture.DataA
     $dataB = $fixture.DataB
+    New-Item -ItemType Directory -Force -Path $fixture.AppCopy | Out-Null
+    Invoke-Robocopy -Name 'second copy app staging' `
+        -Source $smoke.PublishDir -Destination $fixture.AppCopy `
+        -ArgumentList @('/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 600
     $first = $smoke.StartApp(@{
-            AppDir = $smoke.PublishDir; DataRoot = $dataA; Tag = 'second-copy-first'
+            AppDir = $fixture.AppCopy; DataRoot = $dataA; Tag = 'second-copy-first'
         })
     try {
         [void](Wait-UiaCondition -Driver $smoke.Driver -TimeoutSeconds 30 -Optional -PollMilliseconds 250 `

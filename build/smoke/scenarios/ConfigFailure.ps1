@@ -7,17 +7,25 @@ New-SmokeScenario -Name 'ConfigFailure' -TimeoutSeconds 60 -WorkerFields @() `
     -Description 'Invalid configuration is refused with the shipped error dialog and exit 1, no work tree.' `
     -Prepare {
     param($smoke)
+    # The scenario launches from its own app copy, never from the publish folder:
+    # Start-StoneText rewrites the launched config.json in place, so running on the
+    # publish folder would leave a scratch data_root in the shipping bundle.
+    $appDir = Join-Path $smoke.SmokeRoot 'config-failure-app'
+    New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+    Invoke-Robocopy -Name 'config failure app staging' `
+        -Source $smoke.PublishDir -Destination $appDir `
+        -ArgumentList @('/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 600
     $dataRoot = Join-Path $smoke.SmokeRoot 'data-config-failure'
     New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-    return @{ DataRoot = $dataRoot }
-} `
+    return @{ AppDir = $appDir; DataRoot = $dataRoot }
+    } `
     -ParentFlow {
     param($smoke, $fixture)
     # A relative data_root cannot name a folder. The shipped empty placeholder is the portable
     # default, so only a value the loader must refuse proves the dialog and the exit code. The
     # invalid config is in place before CreateProcess, so the app cannot start with a valid one.
     $app = $smoke.StartApp(@{
-            AppDir = $smoke.PublishDir; DataRoot = 'relative-data'; WorkingDirectory = $smoke.SmokeRoot
+            AppDir = $fixture.AppDir; DataRoot = 'relative-data'; WorkingDirectory = $smoke.SmokeRoot
             Tag = 'config-failure'
         })
     try {

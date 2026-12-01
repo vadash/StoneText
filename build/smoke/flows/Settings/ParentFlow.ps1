@@ -20,7 +20,7 @@ function Get-SettingsWorkerStep {
 function Invoke-SettingsParentFlow {
     param($smoke, $fixture)
     $app = $smoke.StartApp(@{
-            AppDir = $smoke.PublishDir; DataRoot = $fixture.DataRoot; Tag = 'settings-run'
+            AppDir = $fixture.AppDir; DataRoot = $fixture.DataRoot; Tag = 'settings-run'
         })
     try {
         $job = $smoke.InvokeWorker(@{
@@ -30,7 +30,7 @@ function Invoke-SettingsParentFlow {
     } finally {
         $smoke.StopApp($app)
     }
-    $config = Read-SettingsConfig -AppDir $smoke.PublishDir
+    $config = Read-SettingsConfig -AppDir $fixture.AppDir
 
     $seeded = Get-SettingsWorkerStep -Job $job -Name 'seeded-edge'
     $note = Get-SettingsWorkerStep -Job $job -Name 'restart-note'

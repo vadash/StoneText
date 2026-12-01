@@ -28,7 +28,7 @@ function Invoke-ThemeToggleParentFlow {
     param($smoke, $fixture)
     $dataRoot = $fixture.DataRoot
     $first = $smoke.StartApp(@{
-            AppDir = $smoke.PublishDir; DataRoot = $dataRoot; Tag = 'theme-toggle-first'
+            AppDir = $fixture.AppDir; DataRoot = $dataRoot; Tag = 'theme-toggle-first'
         })
     try {
         $firstJob = $smoke.InvokeWorker(@{
@@ -42,7 +42,7 @@ function Invoke-ThemeToggleParentFlow {
     $saved = Read-SavedThemeMode -DataRoot $dataRoot
 
     $second = $smoke.StartApp(@{
-            AppDir = $smoke.PublishDir; DataRoot = $dataRoot; Tag = 'theme-toggle-second'
+            AppDir = $fixture.AppDir; DataRoot = $dataRoot; Tag = 'theme-toggle-second'
         })
     try {
         $secondJob = $smoke.InvokeWorker(@{

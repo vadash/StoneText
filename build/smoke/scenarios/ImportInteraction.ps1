@@ -7,6 +7,14 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 180 -WorkerFields @(
     -Description 'Real Import EPUB picker flow on the per-run ghost desktop: one import entry, 12 chapter rows toggled, bulk include none and all, then a 500-chapter book proving the bounded virtualized chapter list, clean exit.' `
     -Prepare {
     param($smoke)
+    # The scenario launches from its own app copy, never from the publish folder:
+    # Start-StoneText rewrites the launched config.json in place, so running on the
+    # publish folder would leave a scratch data_root in the shipping bundle.
+    $appDir = Join-Path $smoke.SmokeRoot 'import-app'
+    New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+    Invoke-Robocopy -Name 'import app staging' `
+        -Source $smoke.PublishDir -Destination $appDir `
+        -ArgumentList @('/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 600
     # The picker opens in the app's working directory and its view is virtualized, so both
     # books must be visible where the dialog opens: the 12-chapter book first, the 500-chapter
     # book as the run's second import.
@@ -16,7 +24,7 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 180 -WorkerFields @(
     $null = Install-FixtureBook -Name 'chapter-scale.epub' -DestinationDir $fixtureDir
     $dataRoot = Join-Path $smoke.SmokeRoot 'data-import'
     New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-    return @{ FixtureDir = $fixtureDir; DataRoot = $dataRoot }
+    return @{ AppDir = $appDir; FixtureDir = $fixtureDir; DataRoot = $dataRoot }
 } `
     -ParentFlow {
     param($smoke, $fixture)
@@ -27,7 +35,7 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 180 -WorkerFields @(
     # Working directory = the fixture folder: the app's picker starts in the launch
     # directory, so the dialog opens straight at the two staged books.
     $app = $smoke.StartApp(@{
-            AppDir = $smoke.PublishDir; DataRoot = $fixture.DataRoot
+            AppDir = $fixture.AppDir; DataRoot = $fixture.DataRoot
             Tag = 'import-run'; WorkingDirectory = $fixture.FixtureDir
         })
     try {
