@@ -204,6 +204,13 @@ function Copy-WorkerSources {
     Remove-Item -LiteralPath $workers -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path $workers | Out-Null
     Copy-Item (Join-Path (Join-Path $Repo 'workers') '*') $workers -Recurse -Force
+    # Machine-Python runs leave __pycache__ beside the worker sources; the runtimes
+    # exclude those at their own staging, but this copy does not, so strip them here.
+    # The BundleRelocation smoke scans the relocated copy absolutely: any shipped
+    # bytecode fails the pristine-folder proof even though the app launches with -B -I.
+    Get-ChildItem -LiteralPath $workers -Recurse -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -eq '__pycache__' -or $_.Extension -eq '.pyc' } |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     # The single protocol source is vendored into each shipped worker tree under the name the
     # worker imports, exactly as the runtime assembly does.
     foreach ($spec in @(Get-WorkerRuntimeSpecs)) {
@@ -347,6 +354,7 @@ function Write-WorkerManifest {
 
     $workerRoot = Join-Path $Repo 'workers'
     foreach ($file in @(Get-ChildItem -LiteralPath $workerRoot -Recurse -File -Force | Sort-Object FullName)) {
+        if ($file.Extension -eq '.pyc' -or $file.FullName -like "*$([IO.Path]::DirectorySeparatorChar)__pycache__$([IO.Path]::DirectorySeparatorChar)*") { continue }
         $relative = [System.IO.Path]::GetRelativePath($workerRoot, $file.FullName).Replace('\', '/')
         Add-WorkerManifestPin -Pins $pins -Path "workers/$relative" -What "worker source $relative"
     }
