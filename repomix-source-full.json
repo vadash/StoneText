@@ -35,13 +35,13 @@
         "workers/**/*.py",
         "build/*.ps1",
         "build/*.json",
-        "build/pip-stt-requirements.txt",
+        "build/*.txt",
         "repomix-*.json",
         "package.json"
     ],
     "ignore": {
         "useGitignore": true,
-        "useDefaultPatterns": true,
+        "useDefaultPatterns": false,
         "customPatterns": [
             "local-voices/**",
             "repomix-*.md"
