@@ -6,3 +6,4 @@ __pycache__/
 # Provider env: the real jsonl env is local-only; the committed example is the shape.
 .env
 !.env.example
+node_modules/

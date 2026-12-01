@@ -1,0 +1,68 @@
+{
+    "$schema": "https://repomix.com/schemas/latest/schema.json",
+    "input": { "maxFileSize": 500000 },
+    "output": {
+        "filePath": "repomix-source-hybrid.md",
+        "style": "markdown",
+        "filePathStyle": "cwd-relative",
+        "headerText": "StoneText source, hybrid detail. Domain core (Workflow, Conversion, Analysis, Speech, Voice, BookProcessing, Audio, Persistence, WorkerClient) and Python workers are full content; ViewModels, provider adapters, and app plumbing are Tree-sitter compressed; XAML markup, themes, and controls are directory-structure-only. Excludes tests, fixtures, docs, build scratch, local voices, and Repomix output.",
+        "fileSummary": true,
+        "directoryStructure": true,
+        "files": true,
+        "compress": true,
+        "patterns": [
+            { "pattern": "**/*.xaml", "directoryStructureOnly": true },
+            { "pattern": "src/StoneText.App/Themes/**/*", "directoryStructureOnly": true },
+            { "pattern": "src/StoneText.App/Controls/**/*", "directoryStructureOnly": true },
+            { "pattern": "src/StoneText.App/Workflow/**/*" },
+            { "pattern": "src/StoneText.App/Conversion/**/*" },
+            { "pattern": "src/StoneText.App/Analysis/**/*" },
+            { "pattern": "src/StoneText.App/Speech/**/*" },
+            { "pattern": "src/StoneText.App/Voice/**/*" },
+            { "pattern": "src/StoneText.App/BookProcessing/**/*" },
+            { "pattern": "src/StoneText.App/Audio/**/*" },
+            { "pattern": "src/StoneText.App/Persistence/**/*" },
+            { "pattern": "src/StoneText.App/WorkerClient/**/*" },
+            { "pattern": "workers/**/*.py" }
+        ],
+        "removeComments": false,
+        "removeEmptyLines": false,
+        "showLineNumbers": false,
+        "truncateBase64": true,
+        "topFilesLength": 10,
+        "tokenCountTree": true,
+        "git": { "sortByChanges": true, "includeDiffs": false, "includeLogs": false }
+    },
+    "include": [
+        "AGENTS.md",
+        "DESIGN.md",
+        "GLOSSARY.md",
+        "docs/adr/*.md",
+        "StoneText.slnx",
+        "global.json",
+        "Directory.Build.props",
+        "Directory.Build.targets",
+        "nuget.config",
+        ".editorconfig",
+        "src/**/*.cs",
+        "src/**/*.xaml",
+        "src/**/*.csproj",
+        "src/**/*.json",
+        "workers/**/*.py",
+        "build/*.ps1",
+        "build/*.json",
+        "build/pip-stt-requirements.txt",
+        "repomix-*.json",
+        "package.json"
+    ],
+    "ignore": {
+        "useGitignore": true,
+        "useDefaultPatterns": true,
+        "customPatterns": [
+            "local-voices/**",
+            "repomix-*.md"
+        ]
+    },
+    "security": { "enableSecurityCheck": true },
+    "tokenCount": { "encoding": "o200k_base" }
+}

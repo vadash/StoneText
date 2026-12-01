@@ -1,0 +1,15 @@
+{
+    "name": "stonetext",
+    "private": true,
+    "version": "8.0.0",
+    "description": "StoneText turns one book at a time into an audiobook on Windows (C# WPF on .NET 10)",
+    "scripts": {
+        "repomix": "npm run repomix:source-full && npm run repomix:source-hybrid && npm run repomix:tests-full",
+        "repomix:source-full": "repomix --config repomix-source-full.json",
+        "repomix:source-hybrid": "repomix --config repomix-source-hybrid.json",
+        "repomix:tests-full": "repomix --config repomix-tests-full.json"
+    },
+    "devDependencies": {
+        "repomix": "^1.16.0"
+    }
+}
