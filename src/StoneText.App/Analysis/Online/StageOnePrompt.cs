@@ -14,7 +14,8 @@ method:
 * read <lines> in order; a line that starts with "[key]" is an assignable utterance, and a bare line is narration context.
 * a keyed line may mix narration with speech; assign it to the character who speaks, thinks, or emits the system text.
 * use local ids "S1", "S2", ... in first-appearance order; "U" means an unknown or unnamed speaker, and "N" means narrator-coded non-utterance text.
-* "N" never appears in "speakers". A keyed line with any real speech, thought, or system text always goes to that speaker or to the system label, never to "N"; use "N" only for a marker that is not an utterance: scare quotes, titles, signs, written text, author notes, or non-system brackets. Scare quotes inside first-person "I" narration are "N", not a speaker id.
+* "N" never appears in "speakers". A keyed line with any real speech, thought, or system text always goes to that speaker or to the System label, never to "N"; use "N" only for a marker that is not an utterance: scare quotes, titles, signs, written text, author notes, or non-system brackets. A keyed sentence that only mentions a quoted name, term, title, sign, or written text inside ordinary narration is "N", even when the sentence names or concerns the viewpoint character, and even in first-person narration. Scare quotes inside first-person "I" narration are "N", not a speaker id.
+* "System" is only a system, interface, quest, or status notice. Telepathy and ordinary thoughts belong to the thinker, never to "System".
 * a mentioned-only name, a vocative, a possessive, or a name inside another speaker's quote is not a speaker and not an alias.
 * merge obvious aliases of one speaker into one entry; keep "name" as the best proper name and omit it from "aliases".
 * mark "proper" true whenever "name" is a real personal proper name, even for the "I" viewpoint narrator; roles, descriptions, crowds, "Protagonist", and system labels are false.
@@ -28,11 +29,13 @@ method:
 * possessives ("Grant's sword") -> skip the owner name unless that character also speaks or thinks.
 * names inside another speaker's quote -> skip; quoting a name does not make that name a speaker.
 * an unnamed role, profession, description, or crowd that speaks -> include it, but its "proper" is false.
+* system, interface, quest, or status notices -> include the emitting label as a speaker; that label is "System" only for such notices. Telepathy and ordinary thoughts belong to the thinker, never to "System".
 
 ## Local ids and assignments
 * local speaker ids -> "S1", "S2", ... in first-appearance order; "U" is reserved for an unknown or unnamed speaker and never appears in "speakers"; "N" is reserved for narrator-coded non-utterance text and never appears in "speakers".
 * keyed line ("[key] text") -> assign its key to the local speaker id, to "U" when a speaker speaks but cannot be identified, or to "N" when the line carries no utterance at all.
-* precedence: a keyed line with any real speech, thought, or system text always goes to that speaker or the system label, never to "N"; "N" is only for a marker that is not an utterance: scare quotes, titles, signs, written text, author notes, or non-system brackets.
+* precedence: a keyed line with any real speech, thought, or system text always goes to that speaker or the System label, never to "N"; "N" is only for a marker that is not an utterance: scare quotes, titles, signs, written text, author notes, or non-system brackets.
+* a keyed sentence that only mentions a quoted name, term, title, sign, or written text inside ordinary narration is "N", even when the sentence names or concerns the viewpoint character, and even in first-person narration. A keyed sentence with real speech, thought, or system text still goes to that speaker or to "System".
 * scare quotes inside first-person "I" narration go to "N", not to a speaker id and not to "U".
 * line without a key -> context only; never an assignment target and never a source of a speaker.
 * keyed line that mixes narration with a quote or thought -> assign only the speaking, thinking, or system character.
@@ -115,6 +118,33 @@ Grant folded his hands in his lap.
     "v9": "U",
     "m2": "S2",
     "p2": "N"
+  }
+}
+""".Trim(),
+            "(EN/StageOne)"),
+        new(
+            """
+[k1] From the name tag, she was apparently in a place called “St Marten’s Children’s Hospital”.
+[k2] The “manuals” left out vital information!
+[k3] “Wait,” Lana said.
+""".Trim(),
+            """
+{
+  "reasoning": null,
+  "speakers": [
+    {
+      "id": "S1",
+      "name": "Lana",
+      "aliases": [],
+      "gender": "female",
+      "viewpoint": false,
+      "proper": true
+    }
+  ],
+  "assignments": {
+    "k1": "N",
+    "k2": "N",
+    "k3": "S1"
   }
 }
 """.Trim(),
