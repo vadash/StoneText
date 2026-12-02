@@ -161,13 +161,14 @@ public sealed class ChapterBlockPlannerTests
                 "*I cannot go back*",
                 "*The door opened*",
                 "He thought, *The door stays shut.*",
-                "*My hands were cold*"));
+                "*My hands were cold*",
+                "*The first item (i) is done*"));
 
         ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
 
-        Assert.Equal(4, block.Sentences.Count);
+        Assert.Equal(5, block.Sentences.Count);
         Assert.Equal(
-            [true, false, true, true],
+            [true, false, true, true, false],
             block.Sentences.Select(sentence => sentence.Key is not null));
     }
 

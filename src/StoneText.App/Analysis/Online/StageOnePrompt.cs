@@ -31,7 +31,7 @@ method:
 * keyed line ("[key] text") -> assign its key to the local speaker id, or to "U" when no speaker can be identified.
 * line without a key -> context only; never an assignment target and never a source of a speaker.
 * keyed line that mixes narration with a quote or thought -> assign only the speaking, thinking, or system character.
-* a keyed line with no identifiable speaker -> omit its assignment; the caller treats an omitted assignment as unknown.
+* a keyed line with no identifiable speaker -> assign its key to "U"; never omit a keyed line from "assignments".
 * narration may identify a speaker through a speech tag or action beat; use it to assign the adjacent keyed line.
 
 ## Cast hints
@@ -65,7 +65,7 @@ method:
 
 * **reasoning**: null or one short note about an ambiguous or corrected assignment.
 * **speakers**: only characters who actually speak, think, or emit system text in <lines>; "U" is never declared here.
-* **assignments**: every assigned key maps to a local speaker id or "U"; a keyed line with no speaker may be omitted.
+* **assignments**: every keyed line maps to a local speaker id or "U"; never omit a keyed line.
 * **ids**: "S1", "S2", ... are block-local; never reuse a roster id or invent a name.
 """;
 

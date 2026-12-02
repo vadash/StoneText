@@ -385,9 +385,10 @@ internal static class GroundedLinker
     /// </summary>
     internal static string NormalizeCore(string value)
     {
-        StringBuilder builder = new(value.Length);
+        string composed = value.Normalize(NormalizationForm.FormC);
+        StringBuilder builder = new(composed.Length);
         bool pendingSpace = false;
-        foreach (char character in value)
+        foreach (char character in composed)
         {
             if (char.IsLetterOrDigit(character))
             {

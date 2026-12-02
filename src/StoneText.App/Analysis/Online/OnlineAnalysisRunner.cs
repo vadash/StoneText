@@ -240,7 +240,16 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             progress.Report(new WorkerProtocol.AnalysisProgress(100, stage));
         }
 
-        AnalysisResult result = SpeakerClusters.Project(clusters, local.UnknownSpans, failedBlocks);
+        int firstKeyedBlock = blocks
+            .Where(block => block.Sentences.Any(sentence => sentence.Key is not null))
+            .Select(block => block.BlockIndex)
+            .DefaultIfEmpty(0)
+            .First();
+        AnalysisResult result = SpeakerClusters.Project(
+            clusters,
+            local.UnknownSpans,
+            failedBlocks,
+            firstKeyedBlock);
         Log.Information(
             "Online pipeline {OnlineEvent}: {ElapsedMs} ms, stage 1 produced {Characters} characters and {UnknownSpans} unknown spans across {Blocks} blocks.",
             "pipeline-complete",

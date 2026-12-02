@@ -411,7 +411,7 @@ public static partial class ChapterBlockPlanner
         return false;
     }
 
-    [GeneratedRegex(@"\b(?:I|me|my)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:(?-i:I)|me|my)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex FirstPersonPronoun();
 
     [GeneratedRegex(

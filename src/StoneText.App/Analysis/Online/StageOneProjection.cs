@@ -152,7 +152,7 @@ internal static class StageOneProjection
     /// </summary>
     internal static bool IsProperName(string name)
     {
-        string trimmed = name.Trim();
+        string trimmed = StripTrailingIdSuffix(name.Trim());
         if (trimmed.Length == 0 || string.Equals(trimmed, "U", StringComparison.Ordinal))
         {
             return false;
@@ -181,6 +181,23 @@ internal static class StageOneProjection
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Drops a provider's trailing "_&lt;digits&gt;" disambiguator before identity comparison or
+    /// role classification, so "Guard_1" is still a bare role and "Mara_2" still compares as Mara.
+    /// </summary>
+    internal static string StripTrailingIdSuffix(string value)
+    {
+        int digitStart = value.Length;
+        while (digitStart > 0 && char.IsDigit(value[digitStart - 1]))
+        {
+            digitStart--;
+        }
+
+        return digitStart < value.Length && digitStart > 0 && value[digitStart - 1] == '_'
+            ? value[..(digitStart - 1)]
+            : value;
     }
 
     private static bool IsProperOrProtagonist(string name) =>
@@ -361,7 +378,7 @@ internal static class StageOneProjection
                 continue;
             }
 
-            if (alias[index + 1] == 's'
+            if (alias[index + 1] is 's' or 'S'
                 && (index + 2 == alias.Length || !IsWordCharacter(alias[index + 2])))
             {
                 return true;
@@ -370,7 +387,7 @@ internal static class StageOneProjection
 
         return alias.Length >= 2
             && (alias[^1] == '\'' || alias[^1] == '\u2019')
-            && alias[^2] == 's';
+            && alias[^2] is 's' or 'S';
     }
 
     private static bool IsWordCharacter(char character) =>

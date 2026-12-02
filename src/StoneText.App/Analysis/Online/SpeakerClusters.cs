@@ -187,7 +187,8 @@ internal static class SpeakerClusters
     internal static AnalysisResult Project(
         IReadOnlyList<SpeakerCluster> clusters,
         IReadOnlyList<SourceSpan> unknownSpans,
-        IReadOnlyList<FailedAnalysisBlock>? failedBlocks = null)
+        IReadOnlyList<FailedAnalysisBlock>? failedBlocks = null,
+        int firstKeyedBlock = 0)
     {
         ArgumentNullException.ThrowIfNull(clusters);
         ArgumentNullException.ThrowIfNull(unknownSpans);
@@ -229,7 +230,7 @@ internal static class SpeakerClusters
 
         if (rows.Count == 0)
         {
-            int firstBlock = FirstBlock(clusters, failedBlocks);
+            int firstBlock = FirstBlock(clusters, failedBlocks, firstKeyedBlock);
             throw new AnalysisFailedException(
                 "Online analysis attributed no keyed sentence to any declared speaker starting at 'stage1/block-"
                     + firstBlock
@@ -305,22 +306,10 @@ internal static class SpeakerClusters
         return (occurrence.SpineIndex, occurrence.BlockIndex, sentence);
     }
 
-    internal static string NormalizeName(string name)
-    {
-        string normalized = name.Trim().Normalize(NormalizationForm.FormC);
-        int digitStart = normalized.Length;
-        while (digitStart > 0 && char.IsDigit(normalized[digitStart - 1]))
-        {
-            digitStart--;
-        }
-
-        if (digitStart < normalized.Length && digitStart > 0 && normalized[digitStart - 1] == '_')
-        {
-            normalized = normalized[..(digitStart - 1)];
-        }
-
-        return normalized.ToLowerInvariant();
-    }
+    internal static string NormalizeName(string name) =>
+        StageOneProjection
+            .StripTrailingIdSuffix(name.Trim().Normalize(NormalizationForm.FormC))
+            .ToLowerInvariant();
 
     internal static string ElectName(SpeakerCluster cluster)
     {
@@ -541,9 +530,10 @@ internal static class SpeakerClusters
 
     private static int FirstBlock(
         IReadOnlyList<SpeakerCluster> clusters,
-        IReadOnlyList<FailedAnalysisBlock>? failedBlocks)
+        IReadOnlyList<FailedAnalysisBlock>? failedBlocks,
+        int firstKeyedBlock)
     {
-        int first = int.MaxValue;
+        int first = firstKeyedBlock;
         foreach (SpeakerCluster cluster in clusters)
         {
             foreach (StageOneOccurrence occurrence in cluster.Occurrences)

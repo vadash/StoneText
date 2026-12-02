@@ -121,7 +121,8 @@ internal static class StageOneCast
 
     /// <summary>
     /// Builds the cumulative known cast from every completed wave. Proper names are grouped
-    /// ordinally, ranked by distinct block count then passage count then name, and capped at 40.
+    /// case-insensitively, ranked by distinct block count then passage count then name, and capped
+    /// at 40.
     /// Each line carries the most common proper aliases, up to 3, and the gender with the most
     /// passages, breaking ties by the earliest reading-order occurrence.
     /// </summary>
@@ -130,7 +131,7 @@ internal static class StageOneCast
     {
         ArgumentNullException.ThrowIfNull(actors);
 
-        Dictionary<string, KnownCastGroup> groups = new(StringComparer.Ordinal);
+        Dictionary<string, KnownCastGroup> groups = new(StringComparer.OrdinalIgnoreCase);
         int aliasOrder = 0;
         foreach (StageOneCastActor actor in actors)
         {

@@ -232,6 +232,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Contains("\"assignments\"", system, StringComparison.Ordinal);
         Assert.Contains("\"speakers\"", user, StringComparison.Ordinal);
         Assert.Contains("\"assignments\"", user, StringComparison.Ordinal);
+        Assert.Contains("never omit a keyed line", user, StringComparison.Ordinal);
         Assert.Contains("<lines>", user, StringComparison.Ordinal);
         Assert.DoesNotContain("(narration)", user, StringComparison.Ordinal);
         Assert.Matches(@"\[[0-9a-z]{2,3}\] " + Regex.Escape(spoken), user);
@@ -253,6 +254,26 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
         Assert.Contains("stage1/block-0", failure.Message, StringComparison.Ordinal);
         Assert.Single(wire.UserPrompts);
+    }
+
+    [Fact]
+    public async Task Zero_attribution_names_the_first_keyed_block_not_a_keyless_earlier_chapter()
+    {
+        const string narration = "The wind moved through the trees. The rain kept falling.";
+        const string dialogue = "\"Who spoke?\" a voice asked.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Unknown", "unknown")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "U" }));
+
+        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => new OnlineAnalysisRunner(wire.ClientFactory)
+                .AnalyzeAsync(
+                    [new Chapter(0, narration), new Chapter(1, dialogue)],
+                    Options(wire.AppDirectory)));
+
+        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
+        Assert.Contains("stage1/block-1", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("stage1/block-0", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -437,6 +458,22 @@ public sealed partial class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Provider_suffixed_bare_role_with_one_passage_stays_unknown()
+    {
+        const string line = "\"Halt,\" the guard said.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Guard_1", "male")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => new OnlineAnalysisRunner(wire.ClientFactory)
+                .AnalyzeAsync([new Chapter(0, line)], Options(wire.AppDirectory)));
+
+        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
+        Assert.Contains("stage1/block-0", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Bare_role_in_two_chapters_gets_distinct_chapter_suffixed_ids()
     {
         const string first = "\"One,\" the guard said.";
@@ -475,7 +512,7 @@ public sealed partial class OnlineAnalysisRunnerTests
                     "S1",
                     "Sykora",
                     "female",
-                    Aliases: ["Grant's wife", "Ajax", "Sergeant Ajax", "Fion", "Kora", "K"]),
+                    Aliases: ["Grant's wife", "VORA'S SHIP", "Ajax", "Sergeant Ajax", "Fion", "Kora", "K"]),
                 new ScriptedSpeaker("S2", "Grant", "male"),
                 new ScriptedSpeaker("S3", "Sergeant Ajax", "male"),
                 new ScriptedSpeaker("S4", "Fion", "unknown"),

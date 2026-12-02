@@ -4,7 +4,9 @@ namespace StoneText.App.Analysis.Online;
 /// The edgetts rate gate as a pure offline throttle: a 429 collapses concurrency to one
 /// in-flight slot and parks waiters past the deadline with a one-second margin, overlapping
 /// 429s converge on the longest deadline, and each clean call reopens one slot up to the
-/// ceiling. Time and sleep are injected so tests script the clock without wall-clock waits.
+/// ceiling. The gate is shared by a wave's concurrent calls, so one lock covers the cooldown
+/// deadline, limit, success streak, and in-flight count; the parking await stays outside it.
+/// Time and sleep are injected so tests script the clock without wall-clock waits.
 /// </summary>
 public sealed class RateLimitGate
 {
@@ -14,6 +16,7 @@ public sealed class RateLimitGate
     private const int SuccessesPerStep = 1;
     private const int DefaultCeiling = 32;
 
+    private readonly object _lock = new();
     private readonly Func<DateTimeOffset> _clock;
     private readonly Func<TimeSpan, CancellationToken, Task> _sleeper;
     private DateTimeOffset _cooldownUntil = DateTimeOffset.MinValue;
@@ -39,10 +42,24 @@ public sealed class RateLimitGate
     }
 
     /// <summary>Current allowed concurrency; <see cref="double.PositiveInfinity"/> until the first 429.</summary>
-    public double CurrentLimit => _limit;
+    public double CurrentLimit
+    {
+        get
+        {
+            lock (_lock)
+                return _limit;
+        }
+    }
 
     /// <summary>Milliseconds left on the current cooldown; zero when not rate-limited.</summary>
-    public long CooldownRemainingMs => (long)Math.Max(0, (_cooldownUntil - _clock()).TotalMilliseconds);
+    public long CooldownRemainingMs
+    {
+        get
+        {
+            lock (_lock)
+                return (long)Math.Max(0, (_cooldownUntil - _clock()).TotalMilliseconds);
+        }
+    }
 
     /// <summary>
     /// Trips the gate: collapses concurrency to one slot and parks callers until the deadline.
@@ -52,16 +69,21 @@ public sealed class RateLimitGate
     /// <param name="retryAfterMs">The server retry delay in milliseconds, or null when absent.</param>
     public void NoteRateLimit(long? retryAfterMs)
     {
-        long requested = retryAfterMs.HasValue && retryAfterMs.Value > 0 ? retryAfterMs.Value : DefaultCooldownMs;
-        long waitMs = Math.Min(requested, MaxCooldownMs) + SafetyMarginMs;
-        DateTimeOffset deadline = _clock() + TimeSpan.FromMilliseconds(waitMs);
-        _limit = 1;
-        _successStreak = 0;
-        if (deadline <= _cooldownUntil)
+        lock (_lock)
         {
-            return;
+            long requested = retryAfterMs.HasValue && retryAfterMs.Value > 0
+                ? retryAfterMs.Value
+                : DefaultCooldownMs;
+            long waitMs = Math.Min(requested, MaxCooldownMs) + SafetyMarginMs;
+            DateTimeOffset deadline = _clock() + TimeSpan.FromMilliseconds(waitMs);
+            _limit = 1;
+            _successStreak = 0;
+            if (deadline <= _cooldownUntil)
+            {
+                return;
+            }
+            _cooldownUntil = deadline;
         }
-        _cooldownUntil = deadline;
     }
 
     /// <summary>
@@ -69,21 +91,24 @@ public sealed class RateLimitGate
     /// </summary>
     public void NoteSuccess()
     {
-        if (double.IsPositiveInfinity(_limit))
+        lock (_lock)
         {
-            return;
+            if (double.IsPositiveInfinity(_limit))
+            {
+                return;
+            }
+            _successStreak++;
+            if (_successStreak < SuccessesPerStep)
+            {
+                return;
+            }
+            _successStreak = 0;
+            if (_limit >= _ceiling)
+            {
+                return;
+            }
+            _limit = Math.Min(_limit + 1, _ceiling);
         }
-        _successStreak++;
-        if (_successStreak < SuccessesPerStep)
-        {
-            return;
-        }
-        _successStreak = 0;
-        if (_limit >= _ceiling)
-        {
-            return;
-        }
-        _limit = Math.Min(_limit + 1, _ceiling);
     }
 
     /// <summary>
@@ -92,11 +117,14 @@ public sealed class RateLimitGate
     /// <param name="next">The new ceiling, clamped to at least one.</param>
     public void SetCeiling(int next)
     {
-        int clipped = Math.Max(1, next);
-        _ceiling = clipped;
-        if (!double.IsPositiveInfinity(_limit) && _limit > clipped)
+        lock (_lock)
         {
-            _limit = clipped;
+            int clipped = Math.Max(1, next);
+            _ceiling = clipped;
+            if (!double.IsPositiveInfinity(_limit) && _limit > clipped)
+            {
+                _limit = clipped;
+            }
         }
     }
 
@@ -125,20 +153,26 @@ public sealed class RateLimitGate
     /// <returns>True when the slot was taken; false when the gate is full.</returns>
     public bool TryEnterSlot()
     {
-        if (_inFlight < _limit)
+        lock (_lock)
         {
-            _inFlight++;
-            return true;
+            if (_inFlight < _limit)
+            {
+                _inFlight++;
+                return true;
+            }
+            return false;
         }
-        return false;
     }
 
     /// <summary>Releases one held in-flight slot.</summary>
     public void ReleaseSlot()
     {
-        if (_inFlight > 0)
+        lock (_lock)
         {
-            _inFlight--;
+            if (_inFlight > 0)
+            {
+                _inFlight--;
+            }
         }
     }
 }
