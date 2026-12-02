@@ -1,0 +1,34 @@
+{
+    "$schema": "https://repomix.com/schemas/latest/schema.json",
+    "input": { "maxFileSize": 500000 },
+    "output": {
+        "filePath": "repomix-smoke.md",
+        "style": "markdown",
+        "filePathStyle": "cwd-relative",
+        "headerText": "StoneText smoke surface: the contract in docs/agents/smoke.md, the build lane scripts that prepare a bundle, and every desktop smoke file (driver, scenario registry, flows, helpers, scenario scripts, fixtures, recorded samples). Orthogonal to repomix-source-hybrid.md, which excludes build and agent docs, and to repomix-tests-full.md: no src, test, or ADR content repeats. Excludes build scratch and Repomix output.",
+        "fileSummary": true,
+        "directoryStructure": true,
+        "files": true,
+        "compress": false,
+        "removeComments": false,
+        "removeEmptyLines": false,
+        "showLineNumbers": false,
+        "topFilesLength": 10,
+        "tokenCountTree": true,
+        "git": { "sortByChanges": true, "includeDiffs": false, "includeLogs": false }
+    },
+    "include": [
+        "docs/agents/smoke.md",
+        "build/*.ps1",
+        "build/smoke/**/*"
+    ],
+    "ignore": {
+        "useGitignore": true,
+        "useDefaultPatterns": false,
+        "customPatterns": [
+            "repomix-*.md"
+        ]
+    },
+    "security": { "enableSecurityCheck": true },
+    "tokenCount": { "encoding": "o200k_base" }
+}
