@@ -4,8 +4,8 @@
     because their waits call each other and every one re-walks the live UIA tree.
 #>
 
-# Casting-phase UIA helpers, shared by the CastingManual, CastingAutomatic, and EdgePreview
-# cases. Every wait below delegates its polling and deadlines to the UIA driver.
+# Casting-phase UIA helpers, shared by the casting and conversion smoke flows. Every wait below
+# delegates its polling and deadlines to the UIA driver.
 function Invoke-ButtonById {
     param([IntPtr]$MainHwnd, [string]$Id, [int]$Seconds = 30)
     $button = Wait-ElementById $MainHwnd $Id -Seconds $Seconds
@@ -209,6 +209,16 @@ function Wait-RoleAssignmentLike {
         param($value)
         "assignment '$($last.assignment)'"
     }
+}
+
+# One role takes one voice by hand: select the row, prove the picker retargeted through the
+# shared display name, press the voice's select control, and prove the assignment landed.
+function Set-SmokeRoleVoice {
+    param([IntPtr]$MainHwnd, [string]$RoleId, [string]$RoleTitle, [string]$VoiceId, [string]$ExpectedLabel)
+    Select-RoleRow $MainHwnd $RoleId
+    [void](Wait-PickerTitle $MainHwnd $RoleTitle)
+    Invoke-CastingRowSelect $MainHwnd $VoiceId
+    return [string](Wait-RoleAssignment $MainHwnd $RoleId $ExpectedLabel)
 }
 
 # The picker row's display name is the first part of its spoken name; a flow that picked a voice

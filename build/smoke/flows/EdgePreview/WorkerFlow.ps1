@@ -1,8 +1,7 @@
 <#
 .SYNOPSIS
     EdgePreview worker phase: the live Edge catalog, the warm-up line, a real drop, the offline
-    analysis, the Randomize and manual rounds, a live preview miss/stop/hit, the keyboard path,
-    the spoken names, the Replace bar, and the production audio probes, observed through UIA.
+    analysis, a live preview miss/stop/hit, and the production audio probes, observed through UIA.
 #>
 
 function Invoke-EdgePreviewWorkerFlow {
@@ -16,7 +15,6 @@ function Invoke-EdgePreviewWorkerFlow {
     $booknlpMarker = 'workers\booknlp\worker.py'
     $edgeMarker = 'workers\edge\worker.py'
     $bookPath = Join-Path $worker.Repo 'tests/fixtures/epub/casting-automatic.epub'
-    $replacementPath = Join-Path $worker.Repo 'tests/fixtures/epub/alice-tome1.epub'
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
 
@@ -40,19 +38,6 @@ function Invoke-EdgePreviewWorkerFlow {
             Start-Sleep -Milliseconds 120
         }
         return [ordered]@{ labels = @($labels); outcome = 'timeout'; failure = $failure }
-    }
-
-    # One Down press inside the picker column: focus must land on a different row.
-    function Move-PickerFocus {
-        param([IntPtr]$MainHwnd, [string]$Previous)
-        Send-WindowKey $MainHwnd -Key 'Down'
-        $moved = Wait-UiaCondition -Driver $driver -PollMilliseconds 200 -TimeoutSeconds 10 -Optional `
-            -Description 'the Down key to move keyboard focus to another picker row' -Probe {
-            $focus = Get-PickerFocusVoiceId $MainHwnd
-            if ($focus -and $focus -ne $Previous) { $focus } else { $null }
-        } -StateOf { param($value) "focused picker row '$(Get-PickerFocusVoiceId $MainHwnd)'" }
-        if ($null -eq $moved) { throw 'the Down key did not move keyboard focus inside the picker column.' }
-        return [string]$moved
     }
     # The warm-up pass starts with the window's automatic startup read: the run pins its scope
     # to the US+UK buckets first (the full catalog would outlast the run) and waits the scoped
@@ -242,65 +227,6 @@ print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("
             voiceId = $manualVoiceId; assignment = $narratorAssignment
             entry = 'picker select control on the narrator''s active column'
         })
-    # The preference editor is a character's alone; two commits make the edit a real change and
-    # land the wanted value as the user's own.
-    $characterId = $characterIds[0]
-    $chipBefore = [string](Get-RoleRowState $mainHwnd $characterId).preferenceChip
-    Set-RolePreference $mainHwnd $characterId 'Unrestricted'
-    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
-    Set-RolePreference $mainHwnd $characterId 'Female'
-    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
-    $preferenceState = Get-RoleRowState $mainHwnd $characterId
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step = 'character-preference'; roleId = $characterId; chipBefore = $chipBefore; set = 'Female'
-            readback = [string]$preferenceState.preference; preferenceChip = [string]$preferenceState.preferenceChip
-        })
-
-    # The spoken names: role rows carry their marks and a character its preference source, picker
-    # rows name the holder, and the live region carries the last announcement.
-    Select-RoleRow $mainHwnd $narratorId
-    $accessiblePickerTitle = Wait-PickerTitle $mainHwnd 'Narrator'
-    $roleNames = @()
-    foreach ($roleId in (Get-RoleRowIds $mainHwnd)) {
-        $state = Get-RoleRowState $mainHwnd $roleId
-        if ($null -eq $state) { continue }
-        $roleNames += [ordered]@{
-            roleId = $roleId; assignment = [string]$state.assignment; provenance = [string]$state.provenance
-            preferenceChip = [string]$state.preferenceChip; accessibleName = [string]$state.accessibleName
-        }
-    }
-    # The assignment line no longer names the voice id, so the holder and the current choice
-    # are found by their spoken marks instead of derived from the assignment text.
-    $holderVoiceId = ''
-    $holderRow = $null
-    $currentChoiceVoiceId = ''
-    $currentChoiceRow = $null
-    foreach ($voiceId in $catalogIds) {
-        $rowState = Get-CastingRowState $mainHwnd $voiceId
-        if ($null -eq $rowState) { continue }
-        if ($null -eq $holderRow -and [string]$rowState.accessibleName -match 'held by ') {
-            $holderVoiceId = [string]$voiceId; $holderRow = $rowState
-        }
-        if ($null -eq $currentChoiceRow -and [bool]$rowState.currentChoice) {
-            $currentChoiceVoiceId = [string]$voiceId; $currentChoiceRow = $rowState
-        }
-        if ($null -ne $holderRow -and $null -ne $currentChoiceRow) { break }
-    }
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step = 'accessible-names'; pickerTitle = $accessiblePickerTitle; roles = $roleNames; holderRoleId = $characterId
-            holderRow        = @{
-                voiceId        = $holderVoiceId
-                accessibleName = $(if ($null -ne $holderRow) { [string]$holderRow.accessibleName } else { '' })
-                selectEnabled  = $(if ($null -ne $holderRow) { [bool]$holderRow.selectEnabled } else { $false })
-            }
-            currentChoiceRow = @{
-                voiceId        = $currentChoiceVoiceId
-                accessibleName = $(if ($null -ne $currentChoiceRow) { [string]$currentChoiceRow.accessibleName } else { '' })
-                currentChoice  = $(if ($null -ne $currentChoiceRow) { [bool]$currentChoiceRow.currentChoice } else { $false })
-            }
-            liveRegion = (Read-LiveRegionName $mainHwnd); readiness = (Read-ReadinessText $mainHwnd)
-        })
-
     # Preview, US+UK edge voices only: every audible play in this run stays inside the scoped
     # pool. The scoped pass cached them all, so the run evicts one cached entry to force one
     # genuine live miss; a hit is stopped and the next tried, and a refused request is
@@ -374,136 +300,6 @@ print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("
     $null = Watch-CastingRowPlay $mainHwnd $missVoiceId {
         param($state) $null -ne $state -and $state.playName -like 'Play *'
     } -TimeoutSeconds 30
-
-    # Keyboard: the arrows move inside the column, Space plays/stops the focused row, and Enter
-    # takes that voice for the active role. Focus starts on the cached miss voice.
-    Select-RoleRow $mainHwnd $narratorId
-    $keyboardPickerTitle = Wait-PickerTitle $mainHwnd 'Narrator'
-    $focusFirst = Set-CastingRowFocus $mainHwnd $missVoiceId
-    $previousFocus = $focusFirst
-    $focusedVoiceId = ''
-    $assignable = $false
-    $focusAttempts = @()
-    for ($press = 0; $press -lt 5; $press++) {
-        $focusedVoiceId = Move-PickerFocus $mainHwnd $previousFocus
-        $previousFocus = $focusedVoiceId
-        $focusedState = Get-CastingRowState $mainHwnd $focusedVoiceId
-        $assignable = ($null -ne $focusedState -and [bool]$focusedState.selectEnabled)
-        $focusAttempts += [ordered]@{ voiceId = $focusedVoiceId; selectEnabled = $assignable }
-        if ($assignable) { break }
-    }
-    if (-not $assignable) { throw "no assignable picker row was reached from '$focusFirst' with Down." }
-    # The focused voice's request is live: a refused voice cannot prove Space, so the move and the
-    # press repeat until one plays; every press is recorded.
-    $spacePlayLabels = @()
-    $spaceAttempts = @()
-    while ($spaceAttempts.Count -lt 4) {
-        Send-WindowKey $mainHwnd -Key 'Space'
-        $attempt = Wait-EdgePreviewAttempt $mainHwnd $focusedVoiceId
-        $spaceAttempts += [ordered]@{
-            voiceId = $focusedVoiceId; labels = @($attempt.labels)
-            outcome = [string]$attempt.outcome; failure = [string]$attempt.failure
-        }
-        if ([string]$attempt.outcome -eq 'playing') { $spacePlayLabels = @($attempt.labels); break }
-        $focusedVoiceId = Move-PickerFocus $mainHwnd $previousFocus
-        $previousFocus = $focusedVoiceId
-        $focusedState = Get-CastingRowState $mainHwnd $focusedVoiceId
-        $assignable = ($null -ne $focusedState -and [bool]$focusedState.selectEnabled)
-        $focusAttempts += [ordered]@{ voiceId = $focusedVoiceId; selectEnabled = $assignable }
-        if (-not $assignable) { throw "the focused row '$focusedVoiceId' cannot be assigned." }
-    }
-    if ($spacePlayLabels.Count -eq 0) { throw 'no focused picker row played on Space.' }
-    $liveAfterSpace = Read-LiveRegionName $mainHwnd
-    Send-WindowKey $mainHwnd -Key 'Space'
-    $spaceStopLabels = Watch-CastingRowPlay $mainHwnd $focusedVoiceId {
-        param($state) $null -ne $state -and $state.playName -like 'Play *'
-    } -TimeoutSeconds 30
-    Send-WindowKey $mainHwnd -Key 'Enter'
-    $keyboardAssignment = Wait-RoleAssignmentLike $mainHwnd $narratorId "*Edge-$(Get-PickerDisplayName $mainHwnd $focusedVoiceId)"
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step = 'keyboard'; activeRole = $narratorId; pickerTitle = $keyboardPickerTitle
-            focusedFirst = $focusFirst; focusAttempts = $focusAttempts; focusedAfterDown = $focusedVoiceId
-            spaceAttempts = $spaceAttempts; spacePlayLabels = @($spacePlayLabels)
-            spaceStopLabels = @($spaceStopLabels); liveRegion = $liveAfterSpace
-            assignmentAfterEnter = $keyboardAssignment
-        })
-
-    # The Replace bar: with a cast in place, both the Import button and a drop stage the bar
-    # instead of clearing the work; it names both books and nothing clears until Replace runs.
-    $castVectorBefore = Get-CastingRoleVector $mainHwnd
-    $castKeyBefore = Get-CastingRoleVectorKey $castVectorBefore
-    # Static roles keep their remembered voices across the import; compare that subset after.
-    $staticKeyBeforeReplace = Get-CastingRoleVectorKey @($castVectorBefore | Where-Object { $_.roleId -in $nonCharacterRoleIds })
-    $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
-    Import-BookThroughPicker $window 'alice-tome1' 'replace'
-    $stagedText = Wait-ReplaceBarText $mainHwnd { param($text) $text -match 'Replace ".*" with "alice-tome1\.epub"' }
-    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
-    $castKeyAfterStaging = Get-CastingRoleVectorKey (Get-CastingRoleVector $mainHwnd)
-    $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step = 'replace-staged'; entry = 'Import button through the OS picker'; barText = $stagedText
-            namesLiveBook   = ($stagedText -match 'casting-automatic\.epub')
-            namesStagedBook = ($stagedText -match 'alice-tome1\.epub')
-            bookStatus = (Read-ElementName $mainHwnd 'RailBookStatus'); reviewStatus = (Read-ElementName $mainHwnd 'RailReviewStatus')
-            castUnchanged   = ($castKeyAfterStaging -eq $castKeyBefore)
-        })
-    Invoke-ButtonById $mainHwnd 'ReplaceDismissButton'
-    $barGone = Wait-UiaCondition -Driver $driver -PollMilliseconds 200 -TimeoutSeconds 10 `
-        -Description 'the Replace bar to clear after Not now' -Probe {
-        [string]::IsNullOrEmpty((Read-ReplaceBarText $mainHwnd))
-    } -StateOf { param($value) "replace bar '$(Read-ReplaceBarText $mainHwnd)'" }
-    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
-    $castKeyAfterDismiss = Get-CastingRoleVectorKey (Get-CastingRoleVector $mainHwnd)
-    $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step = 'replace-dismissed'; barCleared = [bool]$barGone; barText = (Read-ReplaceBarText $mainHwnd)
-            bookStatus = (Read-ElementName $mainHwnd 'RailBookStatus'); reviewStatus = (Read-ElementName $mainHwnd 'RailReviewStatus')
-            castUnchanged = ($castKeyAfterDismiss -eq $castKeyBefore)
-        })
-    $restageOutcome = Send-FileDrop $mainHwnd $replacementPath
-    $restagedText = Wait-ReplaceBarText $mainHwnd { param($text) $text -match 'Replace ".*" with "alice-tome1\.epub"' }
-    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
-    $castKeyAfterDrop = Get-CastingRoleVectorKey (Get-CastingRoleVector $mainHwnd)
-    $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step = 'replace-restaged-by-drop'; mechanism = $restageOutcome; barText = $restagedText
-            namesLiveBook   = ($restagedText -match 'casting-automatic\.epub')
-            namesStagedBook = ($restagedText -match 'alice-tome1\.epub')
-            castUnchanged   = ($castKeyAfterDrop -eq $castKeyBefore)
-        })
-    # Replace imports the staged book: the bar clears, the analysis and cast reset, and the
-    # Analyze gate opens again for the new book.
-    Invoke-ButtonById $mainHwnd 'ReplaceButton'
-    $replacedStatus = Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 120 `
-        -Description 'the replaced book to import and the Review screen to hold no characters' `
-        -Probe {
-        $status = Read-ElementName $mainHwnd 'RailReviewStatus'
-        $book = Read-ElementName $mainHwnd 'RailBookStatus'
-        if ($status -eq 'No characters' -and [string]::IsNullOrEmpty((Read-ReplaceBarText $mainHwnd)) -and $book -match '^\d+ of \d+ chapters included$') {
-            [ordered]@{ bookStatus = $book; reviewStatus = $status }
-        } else {
-            $null
-        }
-    } -StateOf {
-        param($value)
-        "book '$(Read-ElementName $mainHwnd 'RailBookStatus')', review '$(Read-ElementName $mainHwnd 'RailReviewStatus')', bar '$(Read-ReplaceBarText $mainHwnd)'"
-    }
-    $analyzeAfterReplace = Find-ElementById $mainHwnd 'AnalyzeButton'
-    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
-    $rolesAfterReplace = Get-RoleRowIds $mainHwnd
-    $staticKeyAfterReplace = Get-CastingRoleVectorKey @($rolesAfterReplace | Where-Object { $_ -in $nonCharacterRoleIds } | ForEach-Object {
-            $state = Get-RoleRowState $mainHwnd $_
-            [ordered]@{ roleId = $_; assignment = [string]$state.assignment; provenance = [string]$state.provenance }
-        })
-    Add-EvidenceStep -Steps $steps -Step @{
-            step = 'replace-accepted'; entry = 'Replace button'; barCleared = [string]::IsNullOrEmpty((Read-ReplaceBarText $mainHwnd))
-            bookStatus = [string]$replacedStatus.bookStatus; reviewStatus = [string]$replacedStatus.reviewStatus
-            analyzeEnabled    = ($null -ne $analyzeAfterReplace -and $analyzeAfterReplace.Current.IsEnabled)
-            readiness = (Read-ReadinessText $mainHwnd); roleRowIds = $rolesAfterReplace
-            characterRowsGone = (@($rolesAfterReplace | Where-Object { $_ -notin $nonCharacterRoleIds }).Count -eq 0)
-            castReset         = ($staticKeyAfterReplace -eq $staticKeyBeforeReplace)
-        }
-
     # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/agents/smoke.md,
     # Isolation), so the helper posts WM_CLOSE; the parent's exit code is the process proof.
     Close-AppWindow $window

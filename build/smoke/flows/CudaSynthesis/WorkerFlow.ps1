@@ -57,66 +57,6 @@ function Invoke-CudaSynthesisWorkerFlow {
             })
     }
 
-    function Read-ConversionRecord {
-        # Merges one read of the tree's two records into the run's state. A file caught mid-write
-        # is skipped: the next poll reads it again, and a chunk, part, or provider section is only
-        # ever added.
-        param([string]$TreePath, [hashtable]$State)
-        $snapshotPath = Join-Path $TreePath 'snapshot.json'
-        $recoveryPath = Join-Path $TreePath 'recovery.json'
-        if (Test-Path -LiteralPath $snapshotPath) {
-            try {
-                $snapshot = Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json
-                $State.conversionId = [string]$snapshot.conversion_id
-                $State.bookStem = [string]$snapshot.book.book_stem
-                $State.snapshotChunkCount = @($snapshot.chunks).Count
-                # The frozen synthesis plan names the runtime variant the audio is made with, so
-                # this device value is the record the verdict compares with 'cuda'.
-                $synthesisProviders = @(foreach ($provider in @($snapshot.synthesis.providers)) {
-                        [ordered]@{
-                            providerId = [string]$provider.provider_id
-                            device     = [string]$provider.device
-                        }
-                    })
-                if ($synthesisProviders.Count -gt 0) { $State.providers = $synthesisProviders }
-            } catch {
-                return
-            }
-        }
-        if (-not (Test-Path -LiteralPath $recoveryPath)) { return }
-        try {
-            $recovery = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
-        } catch {
-            return
-        }
-        foreach ($chunk in @($recovery.chunks)) {
-            $chunkId = [string]$chunk.chunk_id
-            if ([string]::IsNullOrEmpty($chunkId)) { continue }
-            $State.chunks[$chunkId] = [ordered]@{
-                chunkId         = $chunkId
-                index           = [int]$chunk.chunk_index
-                provider        = [string]$chunk.provider
-                container       = [string]$chunk.format.container
-                sampleRate      = [int]$chunk.format.sample_rate_hz
-                channels        = [int]$chunk.format.channels
-                durationSeconds = [double]$chunk.duration_seconds
-            }
-        }
-        foreach ($part in @($recovery.parts)) {
-            $fileName = [string]$part.file_name
-            if ([string]::IsNullOrEmpty($fileName)) { continue }
-            $State.parts[$fileName] = [ordered]@{
-                fileName        = $fileName
-                relativePath    = [string]$part.relative_path
-                chapterOrdinal  = [int]$part.chapter_ordinal
-                partIndex       = [int]$part.part_index
-                trackNumber     = [int]$part.track_number
-                durationSeconds = [double]$part.duration_seconds
-                memberChunkIds  = @($part.inputs | ForEach-Object { [string]$_.chunk_id })
-            }
-        }
-    }
-
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
     # No full-window shots: the ghost desktop's frames are blank by design, so the UIA reads
@@ -189,13 +129,10 @@ function Invoke-CudaSynthesisWorkerFlow {
             @{ Id = $characterIds[0]; Title = $characterNames[0]; Voice = $firstCharacterVoiceId },
             @{ Id = $characterIds[1]; Title = $characterNames[1]; Voice = $secondCharacterVoiceId }
         )) {
-        Select-RoleRow $mainHwnd $role.Id
-        [void](Wait-PickerTitle $mainHwnd $role.Title)
-        Invoke-CastingRowSelect $mainHwnd $role.Voice
         # The assignment label names the provider, the catalog display name, and the metadata
         # gender; every voice below is a local Phonon voice.
         $expectedLabel = Get-PhononAssignmentLabel -AppDir $appDir -ManifestPath $phononManifestPath -VoiceId $role.Voice
-        $assignments[$role.Id] = [string](Wait-RoleAssignment $mainHwnd $role.Id $expectedLabel)
+        $assignments[$role.Id] = Set-SmokeRoleVoice -MainHwnd $mainHwnd -RoleId $role.Id -RoleTitle $role.Title -VoiceId $role.Voice -ExpectedLabel $expectedLabel
     }
 
     # Both reserved fallback rows are filled with Phonon voices too: the conversion freeze
@@ -247,23 +184,9 @@ function Invoke-CudaSynthesisWorkerFlow {
                 }) | Select-Object -Last 1
             $poll.samples++
             foreach ($tree in @(Get-ConversionTree $workParent)) {
-                Read-ConversionRecord -TreePath $tree.FullName -State $state
+                Read-SmokeConversionRecord -TreePath $tree.FullName -State $state -CaptureProviders
             }
             $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen -PhononToolNames $phononToolNames
-            if (@($lines | Where-Object { $_ -like 'Exporting chapter parts:*' -or $_ -like 'Finalizing the book:*' -or
-                        $_ -like 'Book finalized:*' }).Count -gt 0) {
-                # One FFmpeg encode of a tiny part is short-lived; a short burst is how the export
-                # children are seen rather than missed between two polls. The same burst reads the
-                # record again, because a part exists only between its commit and the cleanup that
-                # removes the work tree before the run reports the book complete.
-                for ($sample = 0; $sample -lt 8; $sample++) {
-                    Start-Sleep -Milliseconds 50
-                    $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen -PhononToolNames $phononToolNames
-                    foreach ($tree in @(Get-ConversionTree $workParent)) {
-                        Read-ConversionRecord -TreePath $tree.FullName -State $state
-                    }
-                }
-            }
             if ($poll.status -like 'Book complete:*') { return $poll.status }
             if ($null -ne $poll.status) { return $poll.status }
             return $null

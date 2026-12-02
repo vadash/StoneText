@@ -225,20 +225,6 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
                 Read-ConversionRecord -TreePath $tree.FullName -State $state
             }
             $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen -PhononToolNames @()
-            if (@($lines | Where-Object { $_ -like 'Exporting chapter parts:*' -or $_ -like 'Finalizing the book:*' -or
-                        $_ -like 'Book finalized:*' }).Count -gt 0) {
-                # One FFmpeg encode of a tiny part is short-lived; a short burst is how the export
-                # children are seen rather than missed between two polls. The same burst reads the
-                # record again, because a part exists only between its commit and the cleanup that
-                # removes the work tree before the run reports the book complete.
-                for ($sample = 0; $sample -lt 8; $sample++) {
-                    Start-Sleep -Milliseconds 50
-                    $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen -PhononToolNames @()
-                    foreach ($tree in @(Get-ConversionTree $workParent)) {
-                        Read-ConversionRecord -TreePath $tree.FullName -State $state
-                    }
-                }
-            }
             if ($poll.status -like 'Book complete:*') { return $poll.status }
             if ($null -ne $poll.status) { return $poll.status }
             return $null

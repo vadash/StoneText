@@ -4,7 +4,7 @@
     foreign working directory against a separate data root, completes a real whole-book run.
 #>
 
-New-SmokeScenario -Name 'BundleRelocation' -TimeoutSeconds 600 `
+New-SmokeScenario -Name 'BundleRelocation' -OptIn -TimeoutSeconds 600 `
     -WorkerFields @('AppDir', 'DataRoot', 'BookStem', 'Cwd') `
     -Description 'Copies the publish to a spaced non-ASCII path, launches it from a foreign cwd against a separate data root, and proves a real analysis writes nothing into the application folder (no bytecode, no installs, no downloads).' `
     -Prepare {

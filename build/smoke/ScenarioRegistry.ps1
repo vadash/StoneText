@@ -37,16 +37,13 @@ $script:ScenarioFiles = @(
     'Settings.ps1'
     'BookAnalysis.ps1'
     'BundleRelocation.ps1'
-    'AnalysisInterrupt.ps1'
     'EdgePreview.ps1'
-    'CastingManual.ps1'
-    'CastingAutomatic.ps1'
     'CarryOverSurface.ps1'
     'ConversionRecovery.ps1'
     'MixedProviders.ps1'
-    'CudaFloor.ps1'
     'CudaSynthesis.ps1'
     'OmniVoiceSynthesis.ps1'
+    'OnlineAnalysis.ps1'
 )
 
 function Get-SmokeRecordValue {

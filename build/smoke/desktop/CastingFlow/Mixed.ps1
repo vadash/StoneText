@@ -12,56 +12,6 @@
     those. Like the other desktop parts this file closes over the worker session's $driver.
 #>
 
-# Merges one read of the tree's two records into the run's state. A file caught mid-write
-# is skipped: the next poll reads it again, and a chunk or part is only ever added.
-function Read-MixedConversionRecord {
-    param([string]$TreePath, [hashtable]$State)
-    $snapshotPath = Join-Path $TreePath 'snapshot.json'
-    $recoveryPath = Join-Path $TreePath 'recovery.json'
-    if (Test-Path -LiteralPath $snapshotPath) {
-        try {
-            $snapshot = Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json
-            $State.conversionId = [string]$snapshot.conversion_id
-            $State.bookStem = [string]$snapshot.book.book_stem
-            $State.snapshotChunkCount = @($snapshot.chunks).Count
-        } catch {
-            return
-        }
-    }
-    if (-not (Test-Path -LiteralPath $recoveryPath)) { return }
-    try {
-        $recovery = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
-    } catch {
-        return
-    }
-    foreach ($chunk in @($recovery.chunks)) {
-        $chunkId = [string]$chunk.chunk_id
-        if ([string]::IsNullOrEmpty($chunkId)) { continue }
-        $State.chunks[$chunkId] = [ordered]@{
-            chunkId         = $chunkId
-            index           = [int]$chunk.chunk_index
-            provider        = [string]$chunk.provider
-            container       = [string]$chunk.format.container
-            sampleRate      = [int]$chunk.format.sample_rate_hz
-            channels        = [int]$chunk.format.channels
-            durationSeconds = [double]$chunk.duration_seconds
-        }
-    }
-    foreach ($part in @($recovery.parts)) {
-        $fileName = [string]$part.file_name
-        if ([string]::IsNullOrEmpty($fileName)) { continue }
-        $State.parts[$fileName] = [ordered]@{
-            fileName        = $fileName
-            relativePath    = [string]$part.relative_path
-            chapterOrdinal  = [int]$part.chapter_ordinal
-            partIndex       = [int]$part.part_index
-            trackNumber     = [int]$part.track_number
-            durationSeconds = [double]$part.duration_seconds
-            memberChunkIds  = @($part.inputs | ForEach-Object { [string]$_.chunk_id })
-        }
-    }
-}
-
 # One Randomize offer, settled on two consecutive identical reads so a mid-refresh sample is
 # never recorded as the press's promise.
 function Wait-MixedRandomizeOffer {
@@ -89,20 +39,16 @@ function Get-MixedPromisedCount {
     return 0
 }
 
-# One role taken by hand: select the row, prove the picker retargeted through the shared
-# display name, press the voice's select control, and prove the assignment landed.
+# One role taken by hand through the shared click-wait idiom. The assignment label names the
+# provider, the catalog display name, and the metadata gender. Edge voices are the three
+# fixture rows; every other voice is local Phonon.
 function Set-MixedRoleVoice {
     param([IntPtr]$MainHwnd, [string]$AppDir, [string]$PhononManifestPath, [string[]]$EdgeVoices, [string]$RoleId, [string]$RoleTitle, [string]$VoiceId)
-    Select-RoleRow $MainHwnd $RoleId
-    [void](Wait-PickerTitle $MainHwnd $RoleTitle)
-    Invoke-CastingRowSelect $MainHwnd $VoiceId
-    # The assignment label names the provider, the catalog display name, and the metadata
-    # gender. Edge voices are the three fixture rows; every other voice is local Phonon.
     if ($EdgeVoices -contains $VoiceId) {
         $gender = if ($VoiceId -eq 'en-GB-RyanNeural') { 'M' } else { 'F' }
         $expected = Get-EdgeAssignmentLabel -VoiceId $VoiceId -Gender $gender
     } else { $expected = Get-PhononAssignmentLabel -AppDir $AppDir -ManifestPath $PhononManifestPath -VoiceId $VoiceId }
-    return (Wait-RoleAssignment $MainHwnd $RoleId $expected)
+    return (Set-SmokeRoleVoice -MainHwnd $MainHwnd -RoleId $RoleId -RoleTitle $RoleTitle -VoiceId $VoiceId -ExpectedLabel $expected)
 }
 
 #
@@ -292,10 +238,7 @@ function Invoke-MixedStaticsAssignManual {
     $unknownVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -ManifestPath $phononManifestPath -Gender 'female' -Locale 'en-gb' `
         -Exclude @($fallbackFemaleVoiceId, $fallbackMaleVoiceId)
 
-    Select-RoleRow $mainHwnd $narratorId
-    [void](Wait-PickerTitle $mainHwnd 'Narrator')
-    Invoke-CastingRowSelect $mainHwnd $narratorVoiceId
-    $narratorAssignment = [string](Wait-RoleAssignment $mainHwnd $narratorId (Get-EdgeAssignmentLabel -VoiceId $narratorVoiceId -Gender 'F'))
+    $narratorAssignment = [string](Set-MixedRoleVoice -MainHwnd $mainHwnd -AppDir $appDir -PhononManifestPath $phononManifestPath -EdgeVoices $edgeVoices -RoleId $narratorId -RoleTitle 'Narrator' -VoiceId $narratorVoiceId)
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'narrator-assigned'; voiceId = $narratorVoiceId; assignment = $narratorAssignment })
 
     $unknownAssignment = [string](Set-MixedRoleVoice -MainHwnd $mainHwnd -AppDir $appDir -PhononManifestPath $phononManifestPath -EdgeVoices $edgeVoices -RoleId $unknownId -RoleTitle 'Unknown speaker' -VoiceId $unknownVoiceId)
@@ -493,25 +436,9 @@ function Invoke-MixedConvertSamplesChunks {
             $poll.status = @($poll.lines | Where-Object { $_ -like 'Book complete:*' -or $_ -like '*ended after*' -or $_ -like '*could not be removed*' }) | Select-Object -Last 1
             $poll.samples++
             foreach ($tree in @(Get-ConversionTree $workParent)) {
-                Read-MixedConversionRecord -TreePath $tree.FullName -State $conv
+                Read-SmokeConversionRecord -TreePath $tree.FullName -State $conv
             }
             $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen -PhononToolNames $phononToolNames
-            $synthesisRunning = ($conv.snapshotChunkCount -eq 0 -or $conv.chunks.Count -lt $conv.snapshotChunkCount)
-            if ($synthesisRunning -or @($poll.lines | Where-Object { $_ -like 'Exporting chapter parts:*' -or $_ -like 'Finalizing the book:*' -or
-                        $_ -like 'Book finalized:*' }).Count -gt 0) {
-                # One FFmpeg encode of a tiny part is short-lived, and the fixture worker serves
-                # canned synthesis faster than the poll gap on a fast machine; a short burst is how
-                # such children are seen rather than missed between two polls. The same burst reads the
-                # record again, because a part exists only between its commit and the cleanup that
-                # removes the work tree before the run reports the book complete.
-                for ($sample = 0; $sample -lt 8; $sample++) {
-                    Start-Sleep -Milliseconds 50
-                    $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen -PhononToolNames $phononToolNames
-                    foreach ($tree in @(Get-ConversionTree $workParent)) {
-                        Read-MixedConversionRecord -TreePath $tree.FullName -State $conv
-                    }
-                }
-            }
             if ($poll.status -like 'Book complete:*') { return $poll.status }
             if ($null -ne $poll.status) { return $poll.status }
             return $null

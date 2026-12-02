@@ -314,32 +314,3 @@ function Send-WindowKey {
         throw "the window did not handle the '$($Modifiers -join '+')+$Key' chord."
     }
 }
-
-# One screen gesture with its proof: the chord posts, then the probe must accept within its
-# wait. A chord the UI thread drops while a screen swaps or the warm-up holds it is re-sent
-# until its marker shows, up to MaxAttempts. Every chord names what proves it landed, so a
-# gesture that never lands fails naming its destination instead of hanging the steps after.
-function Send-ChordUntil {
-    param(
-        [Parameter(Mandatory)] $Driver,
-        [IntPtr]$MainHwnd,
-        [ValidateSet('Up', 'Down', 'Enter', 'Space', 'A', 'C', 'D1', 'D2', 'D3', 'D4', 'O', 'OemComma',
-            'Oem3', 'Escape', 'PageUp', 'PageDown', 'Home', 'End')] [string]$Key,
-        [ValidateSet('Control', 'Shift', 'Alt')] [string[]]$Modifiers = @('Control'),
-        [scriptblock]$Probe,
-        [string]$Description,
-        [int]$MaxAttempts = 3,
-        [int]$Seconds = 8
-    )
-    if ($null -eq $Probe) { throw 'Send-ChordUntil needs a Probe that returns the landed marker or $null.' }
-    $attempts = 0
-    $found = $null
-    while ($null -eq $found -and $attempts -lt $MaxAttempts) {
-        $attempts++
-        Send-WindowKey $MainHwnd -Key $Key -Modifiers $Modifiers
-        $found = Wait-UiaCondition -Driver $Driver -PollMilliseconds 200 -TimeoutSeconds $Seconds -Optional `
-            -Description $Description -Probe $Probe -StateOf { param($value) $Description }
-    }
-    if ($null -eq $found) { throw "$Description never landed after $MaxAttempts tries." }
-    return [ordered]@{ found = $found; attempts = $attempts }
-}

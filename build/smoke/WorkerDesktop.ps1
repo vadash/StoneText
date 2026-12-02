@@ -26,8 +26,8 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
             'Casting.ps1',
             'CastingShell.ps1',
             'CastingFlow.ps1',
-            'CastingProof.ps1',
             'CarryOver.ps1',
+            'ConversionRecord.ps1',
             'DragDrop.ps1',
             'WorkerFixture.ps1',
             'Providers.ps1'
@@ -44,21 +44,19 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
 # Close.ps1          Request-AppClose, Close-AppWindow, Find-ElementById, Wait-ElementById
 # Casting.ps1        Invoke-ButtonById, Get-CastingRowIds, Get-PhononFallbackVoiceId,
 #                    Get-DesignedVoiceId, Wait-CastingRows, Get-RoleRowIds,
-#                    Get-RoleRowState, Wait-RoleAssignment, Select-RoleRow, Wait-PickerTitle,
+#                    Get-RoleRowState, Wait-RoleAssignment, Wait-RoleAssignmentLike,
+#                    Select-RoleRow, Wait-PickerTitle, Set-SmokeRoleVoice,
 #                    Get-CastingRowState, Invoke-CastingRowSelect, Invoke-ReservedRowSelect,
 #                    Set-FilterToggle, Read-ReadinessText, Wait-CastingCatalogProblem,
 #                    Wait-ReadinessText, Set-RolePreference
 # CastingShell.ps1   the rail, live region, Replace bar, Randomize, preview label, warm-up,
 #                    name filter, and keyboard-focus reads
-# CastingFlow.ps1    Wait-CastingRandomizeOffer, the static-voice idiom, and the six
-#                    automatic-casting phases the CastingAutomatic flow calls in order
-# CastingProof.ps1   Import-BookThroughPicker, Invoke-CastingRandomizeProof,
-#                    Invoke-CastingKeyboardProof, Invoke-CastingPreviewProof,
-#                    Read-CastingAccessibleProof, Invoke-CastingReplaceProof
+# CastingFlow.ps1    the CarryOver and Mixed phase drivers the flows call in order
 # CarryOver.ps1      Get-CarryOverRowIds, Get-CarryOverRowState, Wait-CarryOverRows,
 #                    Wait-CarryOverRowState, Invoke-CarryOverRowAction, Read-StepLabel,
 #                    Read-PreviewDurationMilliseconds
-# DragDrop.ps1       Send-FileDrop, Send-WindowKey, Send-ChordUntil
+# ConversionRecord.ps1  Read-SmokeConversionRecord
+# DragDrop.ps1       Send-FileDrop, Send-WindowKey
 # WorkerFixture.ps1  Set-FixtureMode, Get-FixtureCatalogLogPath, Reset-FixtureCatalogLog,
 #                    Read-FixtureCatalogLog, Wait-CastingRefreshObserved, Invoke-EdgeCatalogProbe
 # Providers.ps1      Invoke-SmokeBoundedTool, Invoke-SmokePttsVersionProbe,
