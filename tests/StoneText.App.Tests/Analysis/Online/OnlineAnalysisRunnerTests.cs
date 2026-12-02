@@ -126,16 +126,14 @@ public sealed class OnlineAnalysisRunnerTests
         const string first = "\"One,\" said Alice.";
         const string second = "\"Two,\" said Bob.";
         const string third = "\"Three,\" said Cara.";
-        const string fourth = "\"Four,\" said Dan.";
         const string narration = "The wind moved.";
-        string text = string.Join(" ", first, second, third, fourth, narration);
+        string text = string.Join(" ", first, second, third, narration);
         var wire = new StageOneWire(lines => Reply(
             [new ScriptedSpeaker("S1", "Alice", "female")],
             new Dictionary<string, string>
             {
                 [KeyFor(lines, first)] = "S1",
                 [KeyFor(lines, second)] = "U",
-                [KeyFor(lines, third)] = "S9",
             }));
 
         AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
@@ -143,7 +141,7 @@ public sealed class OnlineAnalysisRunnerTests
 
         CharacterReview alice = Assert.Single(result.Characters);
         Assert.Equal([first], SpanTexts(text, alice.Spans));
-        Assert.Equal([second, third, fourth], SpanTexts(text, result.UnknownSpans));
+        Assert.Equal([second, third], SpanTexts(text, result.UnknownSpans));
         Assert.DoesNotContain(narration, SpanTexts(text, result.UnknownSpans));
     }
 
@@ -252,6 +250,7 @@ public sealed class OnlineAnalysisRunnerTests
 
         Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
         Assert.Contains("stage1/block-0", failure.Message, StringComparison.Ordinal);
+        Assert.Single(wire.UserPrompts);
     }
 
     [Fact]
@@ -354,18 +353,19 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
-    public async Task Descriptive_speaker_with_one_passage_becomes_unknown()
+    public async Task One_passage_descriptive_speaker_leaves_no_row_and_fails_naming_the_first_block()
     {
         const string line = "\"The gate is open,\" the majordomo said.";
         var wire = new StageOneWire(lines => Reply(
             [new ScriptedSpeaker("S1", "the majordomo", "unknown")],
             new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
 
-        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
-            .AnalyzeAsync([new Chapter(0, line)], Options(wire.AppDirectory));
+        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => new OnlineAnalysisRunner(wire.ClientFactory)
+                .AnalyzeAsync([new Chapter(0, line)], Options(wire.AppDirectory)));
 
-        Assert.Empty(result.Characters);
-        Assert.Equal([line], SpanTexts(line, result.UnknownSpans));
+        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
+        Assert.Contains("stage1/block-0", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -520,6 +520,224 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.Equal([second.CharacterId], second.OriginalIds);
         Assert.Equal("female", first.GenderTagByOriginalId[first.CharacterId]);
         Assert.Equal("male", second.GenderTagByOriginalId[second.CharacterId]);
+    }
+
+    [Fact]
+    public async Task Eighty_percent_keyed_coverage_with_valid_codes_is_accepted_without_retry()
+    {
+        string[] sentences =
+        [
+            "\"One,\" said Alice.",
+            "\"Two,\" said Alice.",
+            "\"Three,\" said Alice.",
+            "\"Four,\" said Alice.",
+            "\"Five,\" said Alice.",
+        ];
+        string text = string.Join(" ", sentences);
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Alice", "female")],
+            new Dictionary<string, string>
+            {
+                [KeyFor(lines, sentences[0])] = "S1",
+                [KeyFor(lines, sentences[1])] = "S1",
+                [KeyFor(lines, sentences[2])] = "S1",
+                [KeyFor(lines, sentences[3])] = "S1",
+            }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        Assert.Single(wire.UserPrompts);
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal(sentences[..4], SpanTexts(text, alice.Spans));
+        Assert.Equal([sentences[4]], SpanTexts(text, result.UnknownSpans));
+        Assert.Empty(result.FailedBlocks);
+    }
+
+    [Fact]
+    public async Task Truncated_block_is_retried_with_the_same_prompt_then_contained_as_failed()
+    {
+        string[] firstLines = Enumerable
+            .Range(0, 40)
+            .Select(index => "\"Line " + index + ",\" said Alice.")
+            .ToArray();
+        string firstChapter = string.Join(" ", firstLines);
+        const string secondLine = "\"Welcome,\" said Corin.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text.Contains("Line 0,", StringComparison.Ordinal))
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Alice", "female")],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, firstLines[0])] = "S1",
+                    [KeyFor(lines, firstLines[1])] = "S1",
+                })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Corin", "male")],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, firstChapter), new Chapter(1, secondLine)],
+                Options(wire.AppDirectory));
+
+        string[] blockPrompts = [.. wire.UserPrompts.Where(
+            prompt => prompt.Contains("Line 0,", StringComparison.Ordinal))];
+        Assert.Equal(2, blockPrompts.Length);
+        Assert.Equal(blockPrompts[0], blockPrompts[1]);
+        Assert.Equal(new FailedAnalysisBlock(0, 0), Assert.Single(result.FailedBlocks));
+        CharacterReview corin = Assert.Single(result.Characters);
+        Assert.Equal([secondLine], SpanTexts(secondLine, corin.Spans));
+        Assert.Equal(firstLines, SpanTexts(firstChapter, result.UnknownSpans));
+    }
+
+    [Fact]
+    public async Task A_reply_below_ninety_percent_valid_codes_is_retried_and_a_valid_retry_is_accepted()
+    {
+        string[] sentences = Enumerable
+            .Range(0, 10)
+            .Select(index => "\"Line " + index + ",\" said Alice.")
+            .ToArray();
+        string text = string.Join(" ", sentences);
+        int calls = 0;
+        var wire = new StageOneWire(lines =>
+        {
+            calls++;
+            Dictionary<string, string> assignments = sentences.ToDictionary(
+                sentence => KeyFor(lines, sentence),
+                _ => "S1");
+            if (calls == 1)
+            {
+                assignments[KeyFor(lines, sentences[8])] = "S9";
+                assignments[KeyFor(lines, sentences[9])] = "S9";
+            }
+
+            return Reply([new ScriptedSpeaker("S1", "Alice", "female")], assignments);
+        });
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        Assert.Equal(2, calls);
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal(sentences, SpanTexts(text, alice.Spans));
+        Assert.Empty(result.UnknownSpans);
+        Assert.Empty(result.FailedBlocks);
+    }
+
+    [Fact]
+    public async Task Malformed_json_is_retried_and_a_valid_reply_is_accepted()
+    {
+        const string line = "\"Hello,\" said Alice.";
+        int calls = 0;
+        var wire = new StageOneWire(lines =>
+        {
+            calls++;
+            return calls == 1
+                ? "{ not json"
+                : Reply(
+                    [new ScriptedSpeaker("S1", "Alice", "female")],
+                    new Dictionary<string, string> { [OnlyKey(lines)] = "S1" });
+        });
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, line)], Options(wire.AppDirectory));
+
+        Assert.Equal(2, calls);
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal([line], SpanTexts(line, alice.Spans));
+        Assert.Empty(result.FailedBlocks);
+    }
+
+    [Fact]
+    public async Task An_all_U_block_beside_an_attributed_chapter_succeeds_with_unknown_spans()
+    {
+        const string unknownLine = "\"Who spoke?\" the voice asked.";
+        const string spokenLine = "\"Welcome,\" said Corin.";
+        var wire = new StageOneWire(lines => lines.Any(
+            line => line.Text.Contains("Who spoke?", StringComparison.Ordinal))
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Unknown", "unknown")],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "U" })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Corin", "male")],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, unknownLine), new Chapter(1, spokenLine)],
+                Options(wire.AppDirectory));
+
+        CharacterReview corin = Assert.Single(result.Characters);
+        Assert.Equal([spokenLine], SpanTexts(spokenLine, corin.Spans));
+        Assert.Equal([unknownLine], SpanTexts(unknownLine, result.UnknownSpans));
+        Assert.Empty(result.FailedBlocks);
+    }
+
+    [Fact]
+    public async Task Cancellation_propagates_instead_of_becoming_an_analysis_failure()
+    {
+        const string first = "\"One,\" said Alice.";
+        const string second = "\"Two,\" said Corin.";
+        using var cancellation = new CancellationTokenSource();
+        var wire = new StageOneWire(lines =>
+        {
+            cancellation.Cancel();
+            return Reply(
+                [new ScriptedSpeaker("S1", "Alice", "female")],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" });
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => new OnlineAnalysisRunner(wire.ClientFactory)
+                .AnalyzeAsync(
+                    [new Chapter(0, first), new Chapter(1, second)],
+                    Options(wire.AppDirectory),
+                    cancellationToken: cancellation.Token));
+    }
+
+    [Fact]
+    public async Task AnalyzeOnline_commits_a_failed_block_alongside_a_successful_chapter()
+    {
+        string[] firstLines =
+        [
+            "\"One,\" said Alice.",
+            "\"Two,\" said Alice.",
+            "\"Three,\" said Alice.",
+            "\"Four,\" said Alice.",
+        ];
+        const string secondLine = "\"Welcome,\" said Corin.";
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-failed-block");
+        string epub = EpubBuilder.Book()
+            .AddChapterParagraphs("Text/ch01.xhtml", "One", firstLines)
+            .AddChapterParagraphs("Text/ch02.xhtml", "Two", [secondLine])
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, "failed-block.epub");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = BookWorkflowFixture.Open(dataRoot);
+        workflow.Import(epub);
+        var wire = new StageOneWire(lines => lines.Any(
+            line => line.Text.Contains("One,", StringComparison.Ordinal))
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Alice", "female")],
+                new Dictionary<string, string> { [KeyFor(lines, firstLines[0])] = "S1" })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Corin", "male")],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+        File.WriteAllText(
+            Path.Combine(wire.AppDirectory, ".env"),
+            """{"name":"primary","type":"openai","url":"https://llm.example.com/v1","key":"secret","model":"model-x","max_input_tokens":16000,"max_output_tokens":8000}""" + "\n");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = workflow.AnalyzeOnline(runner, Options(wire.AppDirectory, 1));
+
+        IReadOnlyList<Chapter> chapters = workflow.ReadSnapshot().Import!.IncludedChapters;
+        Chapter first = chapters.Single(chapter => chapter.SpineIndex == 0);
+        Chapter second = chapters.Single(chapter => chapter.SpineIndex == 1);
+        Assert.Equal(new FailedAnalysisBlock(0, 0), Assert.Single(result.FailedBlocks));
+        CharacterReview corin = Assert.Single(result.Characters);
+        Assert.Equal([secondLine], SpanTexts(second.Text, corin.Spans));
+        Assert.Equal(firstLines, SpanTexts(first.Text, result.UnknownSpans));
     }
 
     private static string[] SpanTexts(string text, IEnumerable<SourceSpan> spans) =>

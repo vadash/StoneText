@@ -14,7 +14,9 @@ public sealed record OnlineAnalysisOptions(
 /// The live online pipeline over the credential entries: one Stage 1 call per keyed chapter block
 /// finds the block-local speakers and assigns each keyed utterance. Proper-name speakers with at
 /// least one assignment become review rows, and unattributed keyed utterances become unknown
-/// spans. Entry or block failures surface naming the entry and the block.
+/// spans. A reply that fails parsing or the coverage gate is retried once with the same prompt;
+/// a block that still fails becomes unknown spans and is recorded on the result, while entry or
+/// wire failures surface naming the entry and the block.
 /// </summary>
 public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> createClient)
 {
@@ -24,7 +26,8 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
 
     /// <summary>
     /// Analyzes the included chapters through the live wire into review rows. Sentence codes
-    /// never leave the online pipeline: downstream sees only characters with source spans.
+    /// never leave the online pipeline: downstream sees only characters with source spans. A
+    /// failed block contributes only its keyed sentences as unknown spans.
     /// </summary>
     public async Task<AnalysisResult> AnalyzeAsync(
         IReadOnlyList<Chapter> chapters,
@@ -50,6 +53,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             options.Streaming);
 
         Dictionary<int, StageOneResult> responses = [];
+        List<FailedAnalysisBlock> failedBlocks = [];
         int completed = 0;
         foreach (ChapterBlock block in blocks)
         {
@@ -57,13 +61,31 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             if (block.Sentences.Any(sentence => sentence.Key is not null))
             {
                 string blockName = "stage1/block-" + block.BlockIndex;
-                string json = await wire.ChatAsync(
-                    StageOnePrompt.BuildMessages(block),
-                    blockName,
-                    null,
-                    options.Streaming,
-                    cancellationToken).ConfigureAwait(false);
-                responses[block.BlockIndex] = StageOneResult.Parse(json, blockName);
+                IReadOnlyList<OnlinePromptMessage> messages = StageOnePrompt.BuildMessages(block);
+                StageOneResult? accepted = null;
+                for (int attempt = 0; attempt < 2 && accepted is null; attempt++)
+                {
+                    string json = await wire.ChatAsync(
+                        messages,
+                        blockName,
+                        null,
+                        options.Streaming,
+                        cancellationToken).ConfigureAwait(false);
+                    accepted = Accepted(json, block, blockName);
+                }
+
+                if (accepted is null)
+                {
+                    Log.Warning(
+                        "Online pipeline {OnlineEvent}: block {Block} failed Stage 1 after a retry; its keyed sentences become unknown spans.",
+                        "stage1-block-failed",
+                        blockName);
+                    failedBlocks.Add(new FailedAnalysisBlock(block.SpineIndex, block.BlockIndex));
+                }
+                else
+                {
+                    responses[block.BlockIndex] = accepted;
+                }
             }
 
             completed++;
@@ -72,7 +94,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 "stage 1 " + completed + "/" + blocks.Count));
         }
 
-        AnalysisResult result = StageOneProjection.Project(blocks, responses).Result;
+        AnalysisResult result = StageOneProjection.Project(blocks, responses, failedBlocks).Result;
         Log.Information(
             "Online pipeline {OnlineEvent}: {ElapsedMs} ms, stage 1 produced {Characters} characters and {UnknownSpans} unknown spans across {Blocks} blocks.",
             "pipeline-complete",
@@ -81,5 +103,52 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             result.UnknownSpans.Count,
             blocks.Count);
         return result;
+    }
+
+    private static StageOneResult? Accepted(string json, ChapterBlock block, string blockName)
+    {
+        try
+        {
+            StageOneResult candidate = StageOneResult.Parse(json, blockName);
+            return PassesGate(candidate, block) ? candidate : null;
+        }
+        catch (AnalysisFailedException failure)
+            when (failure.Kind == AnalysisFailureKind.WorkerReported)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The acceptance gate over one parsed reply: at least 90% of the returned assignment entries
+    /// are "U" or a declared speaker id, the assignments cover at least 50% of the block's keyed
+    /// sentences, and a keyed block returns at least one entry. An all-"U" reply passes when it
+    /// covers the keyed sentences.
+    /// </summary>
+    private static bool PassesGate(StageOneResult reply, ChapterBlock block)
+    {
+        HashSet<string> declared = [.. reply.Speakers.Select(speaker => speaker.Id)];
+        int returned = reply.Assignments.Count;
+        int valid = reply.Assignments.Values.Count(
+            code => string.Equals(code, "U", StringComparison.Ordinal) || declared.Contains(code));
+        int keyed = 0;
+        int covered = 0;
+        foreach (KeyedSentence sentence in block.Sentences)
+        {
+            if (sentence.Key is null)
+            {
+                continue;
+            }
+
+            keyed++;
+            if (reply.Assignments.ContainsKey(sentence.Key))
+            {
+                covered++;
+            }
+        }
+
+        return valid * 100 >= returned * 90
+            && covered * 2 >= keyed
+            && (keyed == 0 || returned > 0);
     }
 }

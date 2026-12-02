@@ -27,6 +27,12 @@ public sealed class AnalysisFailedException(string message, AnalysisFailureKind 
 public sealed record SourceSpan(int SpineIndex, int CharStart, int CharEnd);
 
 /// <summary>
+/// One Stage 1 block that still failed validation after its retry: the chapter spine index and
+/// the block index within the book. Its keyed sentences are unknown spans; the run continues.
+/// </summary>
+public sealed record FailedAnalysisBlock(int SpineIndex, int BlockIndex);
+
+/// <summary>
 /// A character's voice-suitability preference for a casting pass: male, female, or
 /// unrestricted. It is never a claim about the character's gender identity.
 /// </summary>
@@ -246,22 +252,24 @@ public sealed class AnalysisResult
         ReadCommentHandling = JsonCommentHandling.Disallow,
     };
 
-    private AnalysisResult(IReadOnlyList<CharacterReview> characters, WorkerMeasurements? measurements)
-        : this(characters, measurements, [])
-    {
-    }
-
     private AnalysisResult(IReadOnlyList<CharacterReview> characters, WorkerMeasurements? measurements,
-        IReadOnlyList<SourceSpan> unknownSpans)
+        IReadOnlyList<SourceSpan> unknownSpans, IReadOnlyList<FailedAnalysisBlock>? failedBlocks = null)
     {
         Characters = characters;
         Measurements = measurements;
         UnknownSpans = unknownSpans;
+        FailedBlocks = failedBlocks ?? [];
     }
 
     public IReadOnlyList<CharacterReview> Characters { get; }
 
     public WorkerMeasurements? Measurements { get; }
+
+    /// <summary>
+    /// The Stage 1 blocks that still failed after their retry. The property is additive and
+    /// optional, so a restored checkpoint yields an empty list.
+    /// </summary>
+    public IReadOnlyList<FailedAnalysisBlock> FailedBlocks { get; }
 
     /// <summary>
     /// The unattributed dialogue passages, in worker output order. Empty when the worker
@@ -293,8 +301,9 @@ public sealed class AnalysisResult
     internal static AnalysisResult FromRows(
         IReadOnlyList<CharacterReview> characters,
         IReadOnlyList<SourceSpan> unknownSpans,
-        WorkerMeasurements? measurements = null) =>
-        new(Ranked(characters), measurements, unknownSpans);
+        WorkerMeasurements? measurements = null,
+        IReadOnlyList<FailedAnalysisBlock>? failedBlocks = null) =>
+        new(Ranked(characters), measurements, unknownSpans, failedBlocks);
 
     public static AnalysisResult FromJson(string json, string sourceName)
     {
@@ -409,11 +418,11 @@ public sealed class AnalysisResult
 
     /// <summary>A re-ranked copy of this result with the given rows; measurements are kept.</summary>
     internal AnalysisResult WithCharacters(IEnumerable<CharacterReview> characters) =>
-        new(Ranked(characters), Measurements, UnknownSpans);
+        new(Ranked(characters), Measurements, UnknownSpans, FailedBlocks);
 
     /// <summary>A re-ranked copy of this result with the given rows and unknown spans; measurements are kept.</summary>
     internal AnalysisResult WithCharacters(IEnumerable<CharacterReview> characters, IReadOnlyList<SourceSpan> unknownSpans) =>
-        new(Ranked(characters), Measurements, unknownSpans);
+        new(Ranked(characters), Measurements, unknownSpans, FailedBlocks);
 
     private sealed class RawResult
     {

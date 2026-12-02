@@ -92,6 +92,7 @@ public sealed class AnalysisCheckpointTests
         Assert.Equal(before.Characters.Select(character => character.CharacterId), analysis.Characters.Select(character => character.CharacterId));
         Assert.Equal(before.Characters.Select(character => character.DisplayName), analysis.Characters.Select(character => character.DisplayName));
         Assert.Equal(before.Characters.Select(character => character.PassageCount), analysis.Characters.Select(character => character.PassageCount));
+        Assert.Empty(analysis.FailedBlocks);
         Assert.Equal(
             before.Characters.SelectMany(character => character.Spans).ToArray(),
             analysis.Characters.SelectMany(character => character.Spans).ToArray());
@@ -174,6 +175,21 @@ public sealed class AnalysisCheckpointTests
         Assert.Equal(row.Overrides, restoredRow.Overrides);
         Assert.Equal(seeded.UnknownSpans, restored.UnknownSpans);
         Assert.Equal(CastingPreference.Male, restoredRow.Preference);
+    }
+
+    [Fact]
+    public void The_checkpoint_does_not_carry_failed_blocks()
+    {
+        AnalysisResult seeded = AnalysisResult.FromRows(
+            [],
+            [],
+            failedBlocks: [new FailedAnalysisBlock(1, 2)]);
+        Assert.Equal(new FailedAnalysisBlock(1, 2), Assert.Single(seeded.FailedBlocks));
+
+        AnalysisResult restored = AnalysisResult.FromJson(seeded.ToJson(), "checkpoint");
+
+        Assert.Empty(restored.FailedBlocks);
+        Assert.DoesNotContain("failed_blocks", seeded.ToJson(), StringComparison.Ordinal);
     }
 
     [Fact]

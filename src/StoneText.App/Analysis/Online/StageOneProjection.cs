@@ -50,14 +50,14 @@ internal static class StageOneProjection
 
     public static StageOneProjectionResult Project(
         IReadOnlyList<ChapterBlock> blocks,
-        IReadOnlyDictionary<int, StageOneResult> responses)
+        IReadOnlyDictionary<int, StageOneResult> responses,
+        IReadOnlyList<FailedAnalysisBlock>? failedBlocks = null)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(responses);
 
         List<StageOneOccurrence> occurrences = [];
         List<SourceSpan> unknownSpans = [];
-        bool anyAssigned = false;
         foreach (ChapterBlock block in blocks)
         {
             responses.TryGetValue(block.BlockIndex, out StageOneResult? response);
@@ -94,7 +94,6 @@ internal static class StageOneProjection
                     continue;
                 }
 
-                anyAssigned = true;
                 if (!assigned.TryGetValue(speaker.Id, out List<(int Offset, KeyedSentence Sentence)>? sentences))
                 {
                     sentences = [];
@@ -142,16 +141,6 @@ internal static class StageOneProjection
             blockOccurrences.Sort(
                 (left, right) => left.SentenceIndices[0].CompareTo(right.SentenceIndices[0]));
             occurrences.AddRange(blockOccurrences);
-        }
-
-        if (!anyAssigned)
-        {
-            int firstBlock = blocks.Count > 0 ? blocks[0].BlockIndex : 0;
-            throw new AnalysisFailedException(
-                "Online analysis attributed no keyed sentence to any declared speaker starting at 'stage1/block-"
-                    + firstBlock
-                    + "'.",
-                AnalysisFailureKind.WorkerReported);
         }
 
         unknownSpans.Sort((left, right) =>
@@ -250,7 +239,18 @@ internal static class StageOneProjection
                 NoOverrides));
         }
 
-        return new StageOneProjectionResult(AnalysisResult.FromRows(rows, unknownSpans), occurrences);
+        if (rows.Count == 0)
+        {
+            int firstBlock = blocks.Count > 0 ? blocks[0].BlockIndex : 0;
+            throw new AnalysisFailedException(
+                "Online analysis attributed no keyed sentence to any declared speaker starting at 'stage1/block-"
+                    + firstBlock
+                    + "'.",
+                AnalysisFailureKind.WorkerReported);
+        }
+
+        return new StageOneProjectionResult(
+            AnalysisResult.FromRows(rows, unknownSpans, failedBlocks: failedBlocks), occurrences);
     }
 
     /// <summary>
