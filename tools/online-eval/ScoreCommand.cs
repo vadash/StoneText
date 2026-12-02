@@ -396,7 +396,7 @@ internal static class ScoreCommand
 
         output.AppendLine();
         PrintRating(output, report, allStats);
-        Console.Write(output.ToString());
+        Console.Write(output.ToString().Replace("\r\n", "\n", StringComparison.Ordinal));
     }
 
     private static List<(string Run, RunStats Stats)> LoadAllStats(string candidateDirectory)
