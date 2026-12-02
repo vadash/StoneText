@@ -5,34 +5,18 @@ using StoneText.App.BookProcessing;
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>One sentence line plus its source span; spans partition the input text.</summary>
-public sealed record SplitSentence(string Text, SourceSpan Span)
-{
-    /// <summary>
-    /// False when the source paragraph holds no quoted dialogue. The assign pass must not key
-    /// such a sentence, so it stays unattributable and falls back to Unknown speaker.
-    /// </summary>
-    public bool Assignable { get; init; } = true;
-}
-
-/// <summary>One token-budgeted block of sentence lines plus the first line index.</summary>
-public sealed record SplitBlock(int BlockIndex, IReadOnlyList<SplitSentence> Sentences, int SentenceStartIndex);
+public sealed record SplitSentence(string Text, SourceSpan Span);
 
 /// <summary>
-/// The edgetts text splitter as a pure offline builder: lines split into sentences small
-/// enough for the LLM passes, then packed into token-budgeted blocks that prefer semantic
-/// scene breaks near the block end. Every sentence line carries its source span.
+/// Splits book text into sentence lines that the LLM passes can consume, keeping each
+/// sentence's source span. A long sentence splits on commas and a long paragraph force-splits
+/// at its last safe boundary, so every line stays under the character caps.
 /// </summary>
 public static partial class SentenceSplitter
 {
-    // One packing budget for both passes: the target guides semantic breaks, the hard cap
-    // is never exceeded so a block plus overlap and prompt overhead still fits the entry input cap.
-    public const int BlockTargetTokens = 4000;
-    public const int BlockHardCapTokens = 8000;
-    public const int OverlapSentenceCount = 10;
     public const int MaxSentenceChars = 300;
     public const int MaxParagraphChars = 2000;
     public const int MinChunkChars = 500;
-    public const double SemanticBreakWarningRatio = 0.85;
 
     public static int EstimateTokens(string text) => (text.Length + 3) / 4;
 
@@ -77,27 +61,6 @@ public static partial class SentenceSplitter
         }
     }
 
-    public static IReadOnlyList<SplitBlock> SplitIntoBlocks(IReadOnlyList<SplitSentence> sentences, int maxTokens) =>
-        PackBlocks(sentences switch
-        {
-            List<SplitSentence> list => list,
-            _ => sentences.ToList(),
-        }, maxTokens, maxTokens);
-
-    public static IReadOnlyList<SplitBlock> SplitIntoBlocks(
-        IReadOnlyList<SplitSentence> sentences, int targetTokens, int hardCapTokens) =>
-        PackBlocks(sentences switch
-        {
-            List<SplitSentence> list => list,
-            _ => sentences.ToList(),
-        }, targetTokens, hardCapTokens);
-
-    public static IReadOnlyList<SplitBlock> SplitExtractBlocks(string text) =>
-        PackBlocks(SplitWithOffsets(text), BlockTargetTokens, BlockHardCapTokens);
-
-    public static IReadOnlyList<SplitBlock> SplitAssignBlocks(string text) =>
-        PackBlocks(SplitWithOffsets(text), BlockTargetTokens, BlockHardCapTokens);
-
     private static List<SplitSentence> SplitWithOffsets(string text)
     {
         List<SplitSentence> sentences = [];
@@ -109,7 +72,7 @@ public static partial class SentenceSplitter
             if (line.Length > 0)
             {
                 int offset = rawLine.IndexOf(line, StringComparison.Ordinal);
-                sentences.AddRange(SplitParagraph(lineIndex, lineStart + offset, line, HasQuotedDialogue(line)));
+                sentences.AddRange(SplitParagraph(lineIndex, lineStart + offset, line));
             }
 
             lineStart += rawLine.Length + 1;
@@ -119,7 +82,7 @@ public static partial class SentenceSplitter
         return ForceSplitLongParagraphs(sentences);
     }
 
-    private static List<SplitSentence> SplitParagraph(int lineIndex, int contentStart, string line, bool hasQuotedDialogue)
+    private static List<SplitSentence> SplitParagraph(int lineIndex, int contentStart, string line)
     {
         List<SplitSentence> sentences = [];
         int cursor = 0;
@@ -142,10 +105,7 @@ public static partial class SentenceSplitter
                 int head = line.IndexOf(candidate, cursor, StringComparison.Ordinal);
                 sentences.Add(new SplitSentence(
                     candidate,
-                    new SourceSpan(lineIndex, contentStart + head, contentStart + head + candidate.Length))
-                {
-                    Assignable = hasQuotedDialogue,
-                });
+                    new SourceSpan(lineIndex, contentStart + head, contentStart + head + candidate.Length)));
             }
 
             cursor = end;
@@ -381,10 +341,7 @@ public static partial class SentenceSplitter
 
             result.Add(new SplitSentence(
                 trimmed,
-                sentence.Span with { CharStart = sentence.Span.CharStart + relative, CharEnd = sentence.Span.CharStart + relative + trimmed.Length })
-            {
-                Assignable = sentence.Assignable,
-            });
+                sentence.Span with { CharStart = sentence.Span.CharStart + relative, CharEnd = sentence.Span.CharStart + relative + trimmed.Length }));
             cursor = relative + trimmed.Length;
         }
 
@@ -408,10 +365,7 @@ public static partial class SentenceSplitter
                 {
                     int relative = sentence.Text.IndexOf(trimmed, currentStart, StringComparison.Ordinal);
                     int start = sentence.Span.CharStart + relative;
-                    result.Add(new SplitSentence(trimmed, sentence.Span with { CharStart = start, CharEnd = start + trimmed.Length })
-                    {
-                        Assignable = sentence.Assignable,
-                    });
+                    result.Add(new SplitSentence(trimmed, sentence.Span with { CharStart = start, CharEnd = start + trimmed.Length }));
                     currentStart = relative + trimmed.Length + 1;
                 }
 
@@ -428,10 +382,7 @@ public static partial class SentenceSplitter
         {
             int relative = sentence.Text.LastIndexOf(tail, StringComparison.Ordinal);
             int start = sentence.Span.CharStart + (relative >= 0 ? relative : sentence.Text.Length - tail.Length);
-            result.Add(new SplitSentence(tail, sentence.Span with { CharStart = start, CharEnd = start + tail.Length })
-            {
-                Assignable = sentence.Assignable,
-            });
+            result.Add(new SplitSentence(tail, sentence.Span with { CharStart = start, CharEnd = start + tail.Length }));
         }
 
         return result;
@@ -465,10 +416,7 @@ public static partial class SentenceSplitter
 
                 string head = remaining.Substring(0, splitPoint).Trim();
                 int headStart = sentence.Span.CharEnd - remaining.Length;
-                result.Add(new SplitSentence(head, sentence.Span with { CharStart = headStart, CharEnd = headStart + head.Length })
-                {
-                    Assignable = sentence.Assignable,
-                });
+                result.Add(new SplitSentence(head, sentence.Span with { CharStart = headStart, CharEnd = headStart + head.Length }));
                 remaining = remaining.Substring(splitPoint).Trim();
             }
 
@@ -476,136 +424,12 @@ public static partial class SentenceSplitter
             {
                 result.Add(new SplitSentence(
                     remaining,
-                    sentence.Span with { CharStart = sentence.Span.CharEnd - remaining.Length, CharEnd = sentence.Span.CharEnd })
-                {
-                    Assignable = sentence.Assignable,
-                });
+                    sentence.Span with { CharStart = sentence.Span.CharEnd - remaining.Length, CharEnd = sentence.Span.CharEnd }));
             }
         }
 
         return result;
     }
-
-    private static List<SplitBlock> PackBlocks(List<SplitSentence> sentences, int targetTokens, int hardCapTokens)
-    {
-        List<SplitBlock> blocks = [];
-        List<SplitSentence> current = [];
-        int currentTokens = 0;
-        int sentenceStartIndex = 0;
-        int blockIndex = 0;
-        double warningThreshold = targetTokens * SemanticBreakWarningRatio;
-
-        for (int i = 0; i < sentences.Count; i++)
-        {
-            SplitSentence sentence = sentences[i];
-            int tokens = EstimateTokens(sentence.Text);
-            if (currentTokens > warningThreshold)
-            {
-                int priority = GetBreakPriority(sentence.Text);
-                if (priority == 1)
-                {
-                    if (current.Count > 0)
-                    {
-                        blocks.Add(new SplitBlock(blockIndex++, current.ToArray(), sentenceStartIndex));
-                    }
-
-                    current = [];
-                    currentTokens = 0;
-                    while (i + 1 < sentences.Count && GetBreakPriority(sentences[i + 1].Text) == 1)
-                    {
-                        i++;
-                    }
-
-                    sentenceStartIndex = i + 1;
-                    continue;
-                }
-
-                if (priority == 2)
-                {
-                    if (current.Count > 0)
-                    {
-                        blocks.Add(new SplitBlock(blockIndex++, current.ToArray(), sentenceStartIndex));
-                    }
-
-                    current = [];
-                    currentTokens = 0;
-                    sentenceStartIndex = i;
-                }
-
-                if (priority == 3)
-                {
-                    current.Add(sentence);
-                    currentTokens += tokens;
-                    blocks.Add(new SplitBlock(blockIndex++, current.ToArray(), sentenceStartIndex));
-                    current = [];
-                    currentTokens = 0;
-                    sentenceStartIndex = i + 1;
-                    continue;
-                }
-            }
-
-            if (currentTokens + tokens > hardCapTokens && current.Count > 0)
-            {
-                blocks.Add(new SplitBlock(blockIndex++, current.ToArray(), sentenceStartIndex));
-                current = [];
-                currentTokens = 0;
-                sentenceStartIndex = i;
-            }
-
-            current.Add(sentence);
-            currentTokens += tokens;
-        }
-
-        if (current.Count > 0)
-        {
-            blocks.Add(new SplitBlock(blockIndex++, current.ToArray(), sentenceStartIndex));
-        }
-
-        return blocks;
-    }
-
-    private static int GetBreakPriority(string sentence)
-    {
-        string trimmed = sentence.Trim();
-        if (trimmed.Length == 0)
-        {
-            return 0;
-        }
-
-        if (DividerOnly().IsMatch(trimmed) || trimmed is "* * *" or "<--->")
-        {
-            return 1;
-        }
-
-        if (trimmed.Length < 50 && ChapterHeader().IsMatch(trimmed))
-        {
-            return 2;
-        }
-
-        if (trimmed.Length > 150 && !HasDialogueSymbols(trimmed))
-        {
-            return 3;
-        }
-
-        return 0;
-    }
-
-    private static bool HasDialogueSymbols(string text) =>
-        text.Contains('"')
-        || text.Contains('«')
-        || text.Contains('»')
-        || text.Contains('—')
-        || text.Contains('“')
-        || text.Contains('”')
-        || text.Contains('„')
-        || text.Contains('‹')
-        || text.Contains('›')
-        || text.Contains('‘');
-
-    // The same markers FindSentenceEnd tracks for quote depth. The typographic apostrophe
-    // (U+2019) is excluded because English contractions must not mark a paragraph as dialogue.
-    private static bool HasQuotedDialogue(string line) =>
-        line.IndexOfAny(['"', '“', '”', '«', '»', '„', '‘', '‹', '›']) >= 0;
 
     private static bool IsPronounceable(string text)
     {
@@ -622,10 +446,4 @@ public static partial class SentenceSplitter
 
     [GeneratedRegex("""[¯_]{5,}""")]
     private static partial Regex SeparatorRun();
-
-    [GeneratedRegex("""^[\-*_~=]{3,}$""")]
-    private static partial Regex DividerOnly();
-
-    [GeneratedRegex("""^(Chapter|Глава|Book|Prologue|Epilogue|Пролог|Эпилог)\s*\d*\s*$""", RegexOptions.IgnoreCase)]
-    private static partial Regex ChapterHeader();
 }

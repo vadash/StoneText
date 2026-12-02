@@ -19,11 +19,9 @@ public sealed record ChapterBlock(
     IReadOnlyList<string> OverlapSentences);
 
 /// <summary>
-/// The chapter-aligned planner beside the old splitter path. It never packs two chapters into
-/// one block, splits a chapter only over the hard cap, keys only sentences that overlap an
-/// utterance span, and mints deterministic block keys. The old <see cref="SentenceSplitter"/>
-/// packing and <see cref="SplitSentence.Assignable"/> path stay unchanged until the old assign
-/// stage is removed.
+/// Plans chapter-aligned blocks for online analysis. It never packs two chapters into one
+/// block, splits a chapter only over the hard cap, keys only sentences that overlap an
+/// utterance span, and mints deterministic block keys.
 /// </summary>
 public static partial class ChapterBlockPlanner
 {
