@@ -151,6 +151,18 @@ if (-not $Worker) {
 }
 $smokeTemp = $paths.Temp
 
+# One bundle copy per scenario is large: a passing scenario in a multi-scenario run leaves its
+# app copy and data roots under the smoke root. Remove everything except the evidence directory
+# so the next scenario starts clean and only one copy is on disk at a time. A failing scenario
+# keeps its scratch for diagnosis.
+function Remove-ScenarioScratch {
+    if (-not (Test-Path -LiteralPath $SmokeRoot)) { return }
+    foreach ($item in @(Get-ChildItem -LiteralPath $SmokeRoot -Force)) {
+        if ($item.Name -eq 'evidence') { continue }
+        Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 . (Join-Path $PSScriptRoot 'SmokeInterop.ps1')
 
 . (Join-Path $PSScriptRoot 'SmokeHelpers.ps1')
@@ -412,6 +424,9 @@ foreach ($scenario in $scenarios) {
         $reportData = $result.Report
         $reportData['verdict'] = $verdict
         $report.scenarios[$entry.Name] = $reportData
+        # A passing scenario in a multi-scenario run leaves its full bundle copy behind; clean it
+        # before the next one so the disk holds a single copy. The evidence directory survives.
+        if ($verdict.Passed -and $scenario -ne $scenarios[-1]) { Remove-ScenarioScratch }
     } finally {
         [StoneTextSmoke.Launcher]::CloseDesktopHandle($desktopHandle)
     }
