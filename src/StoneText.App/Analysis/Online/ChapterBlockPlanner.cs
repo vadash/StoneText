@@ -20,8 +20,8 @@ public sealed record ChapterBlock(
 
 /// <summary>
 /// Plans chapter-aligned blocks for online analysis. It never packs two chapters into one
-/// block, splits a chapter only over the hard cap, keys only sentences that overlap an
-/// utterance span, and mints deterministic block keys.
+/// block, splits a chapter only over the token or keyed-line hard cap, keys only sentences
+/// that overlap an utterance span, and mints deterministic block keys.
 /// </summary>
 public static partial class ChapterBlockPlanner
 {
@@ -30,6 +30,12 @@ public static partial class ChapterBlockPlanner
 
     /// <summary>The token cap a chapter must exceed before it splits, and a sub-block never exceeds.</summary>
     public const int HardCapTokens = 6000;
+
+    /// <summary>The keyed-line budget a long-chapter sub-block aims at.</summary>
+    public const int TargetKeyedLines = 40;
+
+    /// <summary>The keyed-line cap a chapter must exceed before it splits.</summary>
+    public const int HardCapKeyedLines = 55;
 
     /// <summary>The number of previous chapter sentences sent as read-only overlap.</summary>
     public const int OverlapSentenceCount = 20;
@@ -54,7 +60,7 @@ public static partial class ChapterBlockPlanner
             int start = 0;
             while (start < sentences.Count)
             {
-                int count = ChunkLength(sentences, start);
+                int count = ChunkLength(sentences, keyed, start);
                 IReadOnlyList<string> overlap = start == 0
                     ? []
                     : sentences
@@ -100,17 +106,22 @@ public static partial class ChapterBlockPlanner
         return blocks;
     }
 
-    private static int ChunkLength(IReadOnlyList<SplitSentence> sentences, int start)
+    private static int ChunkLength(IReadOnlyList<SplitSentence> sentences, bool[] keyed, int start)
     {
         if (start == 0)
         {
             int chapterTokens = 0;
+            int chapterKeyedLines = 0;
             for (int index = 0; index < sentences.Count; index++)
             {
                 chapterTokens += SentenceSplitter.EstimateTokens(sentences[index].Text);
+                if (keyed[index])
+                {
+                    chapterKeyedLines++;
+                }
             }
 
-            if (chapterTokens <= HardCapTokens)
+            if (chapterTokens <= HardCapTokens && chapterKeyedLines <= HardCapKeyedLines)
             {
                 return sentences.Count;
             }
@@ -118,15 +129,19 @@ public static partial class ChapterBlockPlanner
 
         int end = start;
         int tokens = 0;
+        int keyedLines = 0;
         while (end < sentences.Count)
         {
             int sentenceTokens = SentenceSplitter.EstimateTokens(sentences[end].Text);
-            if (tokens + sentenceTokens > TargetTokens && end > start)
+            int nextKeyedLines = keyedLines + (keyed[end] ? 1 : 0);
+            if (end > start
+                && (tokens + sentenceTokens > TargetTokens || nextKeyedLines > TargetKeyedLines))
             {
                 break;
             }
 
             tokens += sentenceTokens;
+            keyedLines = nextKeyedLines;
             end++;
         }
 
@@ -189,11 +204,6 @@ public static partial class ChapterBlockPlanner
         foreach (string rawLine in text.Split('\n'))
         {
             string line = rawLine.Trim();
-            if (quotes.Count > 0 && StartsWithQuoteOpener(line))
-            {
-                CloseAll(spans, quotes, lineStart);
-            }
-
             int bracket = -1;
             int angle = -1;
             bool italic = false;
@@ -266,15 +276,12 @@ public static partial class ChapterBlockPlanner
             }
 
             CloseUnnestedSingleQuotes(spans, quotes, lineStart + rawLine.Length);
+            CloseAll(spans, quotes, lineStart + rawLine.Length);
             lineStart += rawLine.Length + 1;
         }
 
-        CloseAll(spans, quotes, text.Length);
         return spans;
     }
-
-    private static bool StartsWithQuoteOpener(string line) =>
-        line.Length > 0 && line[0] is '"' or '“' or '«' or '„' or '‘' or '‹';
 
     private static bool HandleQuote(
         char character,

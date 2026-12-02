@@ -1,6 +1,8 @@
+using System.Text.Json;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using StoneText.App.BookProcessing;
+using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
 namespace StoneText.App.Tests.Analysis.Online;
@@ -17,6 +19,8 @@ public sealed class ChapterBlockPlannerTests
     {
         Assert.Equal(4000, ChapterBlockPlanner.TargetTokens);
         Assert.Equal(6000, ChapterBlockPlanner.HardCapTokens);
+        Assert.Equal(40, ChapterBlockPlanner.TargetKeyedLines);
+        Assert.Equal(55, ChapterBlockPlanner.HardCapKeyedLines);
         Assert.Equal(20, ChapterBlockPlanner.OverlapSentenceCount);
     }
 
@@ -39,17 +43,38 @@ public sealed class ChapterBlockPlannerTests
     }
 
     [Fact]
-    public void Plan_splits_only_a_chapter_over_the_hard_cap_not_at_the_target()
+    public void Plan_splits_only_a_chapter_over_the_hard_keyed_line_cap_not_at_the_target()
     {
-        Chapter atCap = LongChapter(0, 95, quoted: false);
-        Chapter overCap = LongChapter(0, 96, quoted: false);
+        Chapter target = LongChapter(0, ChapterBlockPlanner.TargetKeyedLines, quoted: true);
+        Chapter atCap = LongChapter(0, ChapterBlockPlanner.HardCapKeyedLines, quoted: true);
+        Chapter overCap = LongChapter(0, ChapterBlockPlanner.HardCapKeyedLines + 1, quoted: true);
 
-        IReadOnlyList<ChapterBlock> atCapBlocks = ChapterBlockPlanner.Plan([atCap]);
+        Assert.Single(ChapterBlockPlanner.Plan([target]));
+        Assert.Single(ChapterBlockPlanner.Plan([atCap]));
+
         IReadOnlyList<ChapterBlock> overCapBlocks = ChapterBlockPlanner.Plan([overCap]);
 
-        Assert.Single(atCapBlocks);
         Assert.True(overCapBlocks.Count > 1);
-        Assert.All(overCapBlocks, block => Assert.True(Tokens(block) <= ChapterBlockPlanner.HardCapTokens));
+        Assert.All(
+            overCapBlocks,
+            block => Assert.True(KeyedCount(block) <= ChapterBlockPlanner.TargetKeyedLines));
+        Assert.Equal(
+            SentenceSplitter.SplitIntoSentences(overCap.Text).Count,
+            overCapBlocks.Sum(block => block.Sentences.Count));
+    }
+
+    [Fact]
+    public void Plan_splits_a_chapter_over_the_token_cap_below_the_keyed_line_cap()
+    {
+        Chapter chapter = LongChapter(0, 50, quoted: true, fill: 900);
+
+        IReadOnlyList<ChapterBlock> blocks = ChapterBlockPlanner.Plan([chapter]);
+
+        Assert.True(blocks.Count > 1);
+        Assert.All(blocks, block => Assert.True(Tokens(block) <= ChapterBlockPlanner.TargetTokens));
+        Assert.All(
+            blocks,
+            block => Assert.True(KeyedCount(block) <= ChapterBlockPlanner.TargetKeyedLines));
     }
 
     [Fact]
@@ -240,7 +265,48 @@ public sealed class ChapterBlockPlannerTests
     }
 
     [Fact]
-    public void Plan_continues_a_monologue_only_until_a_paragraph_starts_with_an_opener()
+    public void Plan_does_not_carry_a_dropped_closer_into_narration()
+    {
+        Chapter chapter = new(0, "\"One, he said.\n\nNext narration.\n\n\"Two.\"");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(3, block.Sentences.Count);
+        Assert.Equal([true, false, true], block.Sentences.Select(sentence => sentence.Key is not null));
+    }
+
+    [Theory]
+    [InlineData("\"One, he said.")]
+    [InlineData("“One, he said.")]
+    [InlineData("„One, he said.")]
+    [InlineData("«One, he said.")]
+    public void Plan_ends_an_unclosed_quote_at_its_line(string opening)
+    {
+        Chapter chapter = new(0, opening + "\n\nNext narration.\n\nTwo.");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(3, block.Sentences.Count);
+        Assert.Equal([true, false, false], block.Sentences.Select(sentence => sentence.Key is not null));
+    }
+
+    [Theory]
+    [InlineData("\"One.\n\n\"Two.\n\nNext.")]
+    [InlineData("“One.\n\n“Two.\n\nNext.")]
+    [InlineData("„One.\n\n„Two.\n\nNext.")]
+    [InlineData("«One.\n\n«Two.\n\nNext.")]
+    public void Plan_keys_a_repeated_opener_on_each_quoted_paragraph(string text)
+    {
+        Chapter chapter = new(0, text);
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(3, block.Sentences.Count);
+        Assert.Equal([true, true, false], block.Sentences.Select(sentence => sentence.Key is not null));
+    }
+
+    [Fact]
+    public void Plan_keys_each_line_from_its_own_quote_state()
     {
         Chapter chapter = new(
             0,
@@ -255,30 +321,30 @@ public sealed class ChapterBlockPlannerTests
 
         Assert.Equal(4, block.Sentences.Count);
         Assert.Equal(
-            [true, true, true, false],
+            [true, false, true, false],
             block.Sentences.Select(sentence => sentence.Key is not null));
     }
 
     [Fact]
     public void Plan_does_not_treat_a_straight_apostrophe_as_a_quote_marker()
     {
-        Chapter chapter = new(0, "\"I can't stop.\nThe rain keeps falling.");
+        Chapter chapter = new(0, "\"I can't stop,\" she said. The rain keeps falling.");
 
         ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
 
         Assert.Equal(2, block.Sentences.Count);
-        Assert.All(block.Sentences, sentence => Assert.NotNull(sentence.Key));
+        Assert.Equal([true, false], block.Sentences.Select(sentence => sentence.Key is not null));
     }
 
     [Fact]
     public void Plan_does_not_treat_a_typographic_apostrophe_as_a_quote_marker()
     {
-        Chapter chapter = new(0, "\"I can\u2019t stop.\nThe rain keeps falling.");
+        Chapter chapter = new(0, "\"I can\u2019t stop,\" she said. The rain keeps falling.");
 
         ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
 
         Assert.Equal(2, block.Sentences.Count);
-        Assert.All(block.Sentences, sentence => Assert.NotNull(sentence.Key));
+        Assert.Equal([true, false], block.Sentences.Select(sentence => sentence.Key is not null));
     }
 
     [Fact]
@@ -485,15 +551,112 @@ public sealed class ChapterBlockPlannerTests
         Assert.Null(block.Sentences[1].Key);
     }
 
-    private static Chapter LongChapter(int spineIndex, int lineCount, bool quoted) =>
-        new(spineIndex, string.Join("\n", Enumerable.Range(0, lineCount).Select(index => LongLine(index, quoted))));
+    [Fact]
+    public void Plan_ends_the_malformed_gate_traveler_quote_at_its_line()
+    {
+        Chapter chapter = FixtureChapter("gate-traveler/02-mapping-the-new-reality.json");
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(chapter.Text);
 
-    private static string LongLine(int index, bool quoted)
+        IReadOnlyList<ChapterBlock> blocks = ChapterBlockPlanner.Plan([chapter]);
+        KeyedSentence[] planned = blocks.SelectMany(block => block.Sentences).ToArray();
+
+        Assert.Single(blocks);
+        Assert.Equal(29, planned.Count(sentence => sentence.Key is not null));
+        Assert.Equal(sentences.Select(sentence => sentence.Text), planned.Select(sentence => sentence.Text));
+
+        int malformed = Array.FindIndex(
+            planned,
+            sentence => sentence.Text.Contains("Useless algorithm", StringComparison.Ordinal));
+        int stop = Array.FindIndex(
+            planned,
+            malformed,
+            sentence => sentence.Text.StartsWith("“Status Screen,”", StringComparison.Ordinal));
+
+        Assert.Equal(99, stop - malformed + 1);
+        Assert.NotNull(planned[malformed].Key);
+        for (int index = malformed + 1; index < stop; index++)
+        {
+            KeyedSentence sentence = planned[index];
+            bool quoted = sentence.Text.Contains('“', StringComparison.Ordinal)
+                || sentence.Text.Contains('‘', StringComparison.Ordinal);
+            Assert.Equal(quoted, sentence.Key is not null);
+        }
+    }
+
+    [Fact]
+    public void Plan_splits_the_princess_void_chapter_by_keyed_lines()
+    {
+        Chapter chapter = FixtureChapter("princess-void/26-callously-stated.json");
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(chapter.Text);
+
+        IReadOnlyList<ChapterBlock> blocks = ChapterBlockPlanner.Plan([chapter]);
+        KeyedSentence[] planned = blocks.SelectMany(block => block.Sentences).ToArray();
+
+        Assert.True(blocks.Count > 1);
+        Assert.True(
+            planned.Sum(sentence => SentenceSplitter.EstimateTokens(sentence.Text))
+            <= ChapterBlockPlanner.HardCapTokens);
+        Assert.All(
+            blocks,
+            block => Assert.True(KeyedCount(block) <= ChapterBlockPlanner.TargetKeyedLines));
+        Assert.Equal(sentences.Select(sentence => sentence.Text), planned.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
+    public void Plan_keeps_the_villain_inch_mark_sentence_unkeyed()
+    {
+        Chapter chapter = FixtureChapter("villain/12-chapter-12.json");
+
+        KeyedSentence[] sentences = ChapterBlockPlanner.Plan([chapter])
+            .SelectMany(block => block.Sentences)
+            .ToArray();
+
+        KeyedSentence sentence = Assert.Single(
+            sentences,
+            sentence => sentence.Text.Contains("5'2\"", StringComparison.Ordinal));
+        Assert.Null(sentence.Key);
+    }
+
+    [Fact]
+    public void Plan_keys_the_sky_pride_full_sized_sentence()
+    {
+        Chapter chapter = FixtureChapter("sky-pride/14-dressing-human.json");
+
+        KeyedSentence[] sentences = ChapterBlockPlanner.Plan([chapter])
+            .SelectMany(block => block.Sentences)
+            .ToArray();
+
+        KeyedSentence sentence = Assert.Single(
+            sentences,
+            sentence => sentence.Text.Contains("full sized.", StringComparison.Ordinal));
+        Assert.NotNull(sentence.Key);
+    }
+
+    private static Chapter FixtureChapter(string name)
+    {
+        string path = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "online-chapters", name);
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        JsonElement root = document.RootElement;
+        return new Chapter(
+            root.GetProperty("sourceSpine").GetInt32(),
+            root.GetProperty("text").GetString()!,
+            root.GetProperty("title").GetString());
+    }
+
+    private static Chapter LongChapter(int spineIndex, int lineCount, bool quoted, int fill = 0) =>
+        new(
+            spineIndex,
+            string.Join("\n", Enumerable.Range(0, lineCount).Select(index => LongLine(index, quoted, fill))));
+
+    private static string LongLine(int index, bool quoted, int fill)
     {
         string number = index.ToString("D3", System.Globalization.CultureInfo.InvariantCulture);
-        string fill = new('a', quoted ? 242 : 246);
-        return quoted ? "\"" + number + fill + ".\"" : number + fill + ".";
+        string body = new('a', fill > 0 ? fill : quoted ? 242 : 246);
+        return quoted ? "\"" + number + body + ".\"" : number + body + ".";
     }
+
+    private static int KeyedCount(ChapterBlock block) =>
+        block.Sentences.Count(sentence => sentence.Key is not null);
 
     private static int Tokens(ChapterBlock block) =>
         block.Sentences.Sum(sentence => SentenceSplitter.EstimateTokens(sentence.Text));
