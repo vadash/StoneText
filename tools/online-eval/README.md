@@ -31,8 +31,27 @@ dotnet run --project tools/online-eval -c Debug -- score `
   --report tools/online-eval/report.json
 ```
 
-The report prints a Markdown table (per-run and overall Fixed, Regressed, and cap verdict, run
-counts, and every marker) and optionally writes the same data as JSON.
+The report prints a full Markdown scorecard: per-run and overall Fixed/Regressed/cap, stats for
+every candidate run (including runs without truth markers), every marker with expected, baseline,
+candidate, and outcome, and the gate/ranking breakdown. Redirect it to keep the record:
+
+```powershell
+dotnet run --project tools/online-eval -c Debug -- score `
+  --baseline tools/online-eval/baselines/pre-change `
+  --candidate tools/online-eval/runs/attempt-N `
+  --truth tools/online-eval/truth/markers.json `
+  > tools/online-eval/reports/attempt-N.scorecard.md
+```
+
+`PassesCap` is the acceptance gate. The ranking score is a comparison scalar only; a failed gate
+means not shippable. The records for attempts 1-3 are in
+`tools/online-eval/reports/scorecard-matrix.md`.
+
+## Rating
+
+The scorecard weights marker accuracy 40, the gate 20, speaker safety 15, regression control 15,
+and failed blocks 10. Each component is printed with its exact numerator and denominator. The gate
+stays binary and is the acceptance result.
 
 A marker offset resolves to the character whose span covers it (`U` for an unknown span). When
 only the run's keyed spans cover it, the pre-change baseline reports `ABSENT` and the candidate

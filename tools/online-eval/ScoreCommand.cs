@@ -121,7 +121,8 @@ internal static class ScoreCommand
             Runs = [.. runScores],
         };
 
-        Print(report);
+        List<(string Run, RunStats Stats)> allStats = LoadAllStats(candidateDirectory);
+        Print(report, allStats);
         if (reportPath is not null)
         {
             JsonIo.Write(reportPath, report);
@@ -347,7 +348,9 @@ internal static class ScoreCommand
         PassesCap = score.PassesCap,
     };
 
-    private static void Print(ScoreReport report)
+    private static void Print(
+        ScoreReport report,
+        IReadOnlyList<(string Run, RunStats Stats)> allStats)
     {
         StringBuilder output = new();
         output.AppendLine("## Attribution score");
@@ -363,21 +366,22 @@ internal static class ScoreCommand
         output.AppendLine();
         output.AppendLine("## Candidate run stats");
         output.AppendLine();
+        output.AppendLine("All candidate runs, including runs without truth markers.");
+        output.AppendLine();
         output.AppendLine("| Run | Characters | Unknown spans | Failed blocks | Keyed | N |");
         output.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: |");
-        foreach (RunScore run in report.Runs)
+        foreach ((string run, RunStats stats) in allStats)
         {
-            RunStats stats = run.CandidateStats;
             output.AppendLine(
-                $"| {Escape(run.Run)} | {stats.Characters} | {stats.UnknownSpans} | "
+                $"| {Escape(run)} | {stats.Characters} | {stats.UnknownSpans} | "
                 + $"{stats.FailedBlocks} | {stats.Keyed} | {stats.N} |");
         }
 
         output.AppendLine();
         output.AppendLine("## Markers");
         output.AppendLine();
-        output.AppendLine("| Run | # | Expected | Baseline | Candidate | Substring | Why |");
-        output.AppendLine("| --- | ---: | --- | --- | --- | --- | --- |");
+        output.AppendLine("| Run | # | Expected | Baseline | Candidate | Outcome | Substring | Why |");
+        output.AppendLine("| --- | ---: | --- | --- | --- | --- | --- | --- |");
         foreach (RunScore run in report.Runs)
         {
             for (int index = 0; index < run.Markers.Length; index++)
@@ -385,12 +389,97 @@ internal static class ScoreCommand
                 MarkerScore marker = run.Markers[index];
                 output.AppendLine(
                     $"| {Escape(run.Run)} | {index} | {Escape(marker.Expected)} | "
-                    + $"{Escape(marker.Baseline)} | {Escape(marker.Candidate)} | "
+                    + $"{Escape(marker.Baseline)} | {Escape(marker.Candidate)} | {Outcome(marker)} | "
                     + $"{Escape(marker.Substring)} | {Escape(marker.Why)} |");
             }
         }
 
+        output.AppendLine();
+        PrintRating(output, report, allStats);
         Console.Write(output.ToString());
+    }
+
+    private static List<(string Run, RunStats Stats)> LoadAllStats(string candidateDirectory)
+    {
+        List<(string Run, RunStats Stats)> result = [];
+        foreach (string path in Directory.EnumerateFiles(candidateDirectory, "*.json")
+                     .OrderBy(path => path, StringComparer.Ordinal))
+        {
+            if (string.Equals(Path.GetFileName(path), "index.json", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            RunDocument document = JsonIo.Read<RunDocument>(path);
+            string run = string.IsNullOrEmpty(document.Run)
+                ? Path.GetFileNameWithoutExtension(path)
+                : document.Run;
+            result.Add((run, ComputeStats(document)));
+        }
+
+        return result;
+    }
+
+    private static void PrintRating(
+        StringBuilder output,
+        ScoreReport report,
+        IReadOnlyList<(string Run, RunStats Stats)> allStats)
+    {
+        int total = report.Runs.Sum(run => run.Markers.Length);
+        int correct = report.Runs.Sum(run => run.Markers.Count(marker =>
+            string.Equals(marker.Candidate, marker.Expected, StringComparison.Ordinal)));
+        int speakerLost = report.Runs.Sum(run => run.Markers.Count(marker =>
+            !ReservedValues.Contains(marker.Expected)
+            && ReservedValues.Contains(marker.Candidate)));
+        int failedBlocks = allStats.Sum(item => item.Stats.FailedBlocks);
+        int fixedCount = report.Overall.Fixed;
+        int regressed = report.Overall.Regressed;
+        bool gate = report.Overall.PassesCap;
+        double markerPoints = total == 0 ? 0 : 40.0 * correct / total;
+        double gatePoints = gate ? 20 : 0;
+        double safetyPoints = speakerLost == 0 ? 15 : 0;
+        double regressionPoints = regressed == 0 ? 15 : 0;
+        double failedPoints = failedBlocks == 0 ? 10 : 0;
+        double rating = markerPoints + gatePoints + safetyPoints + regressionPoints + failedPoints;
+
+        output.AppendLine("## Rating");
+        output.AppendLine();
+        output.AppendLine(
+            "Acceptance gate: **" + (gate ? "PASS" : "FAIL") + "**"
+            + $" (`fixed` {fixedCount}, `regressed` {regressed}, rule `3 * regressed <= fixed`).");
+        output.AppendLine();
+        output.AppendLine("| Component | Points | Max | Detail |");
+        output.AppendLine("| --- | ---: | ---: | --- |");
+        output.AppendLine(
+            $"| marker accuracy | {Format(markerPoints)} | 40 | {correct}/{total} exact |");
+        output.AppendLine($"| gate | {Format(gatePoints)} | 20 | {(gate ? "pass" : "fail")} |");
+        output.AppendLine(
+            $"| speaker safety | {Format(safetyPoints)} | 15 | "
+            + $"{speakerLost} expected speakers became N, U, or UNKEYED |");
+        output.AppendLine(
+            $"| regression control | {Format(regressionPoints)} | 15 | {regressed} regressed |");
+        output.AppendLine(
+            $"| failed blocks | {Format(failedPoints)} | 10 | {failedBlocks} failed blocks |");
+        output.AppendLine(
+            $"| **Ranking score** | **{Format(rating)}** | **100** | not an acceptance result |");
+        output.AppendLine();
+        output.AppendLine(
+            "The ranking score orders attempts. It does not replace `PassesCap`: "
+            + "a failed gate is not shippable.");
+    }
+
+    private static string Outcome(MarkerScore marker)
+    {
+        if (string.Equals(marker.Candidate, marker.Expected, StringComparison.Ordinal))
+        {
+            return string.Equals(marker.Baseline, marker.Expected, StringComparison.Ordinal)
+                ? "ok"
+                : "fixed";
+        }
+
+        return string.Equals(marker.Baseline, marker.Expected, StringComparison.Ordinal)
+            ? "regressed"
+            : "still-wrong";
     }
 
     private static void AppendScoreRow(StringBuilder output, string label, ScoreRecord score)
