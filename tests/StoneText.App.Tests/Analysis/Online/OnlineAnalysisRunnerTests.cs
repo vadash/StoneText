@@ -444,6 +444,84 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.Empty(result.UnknownSpans);
     }
 
+    [Fact]
+    public async Task Cleaned_aliases_drop_other_names_possessives_and_titles()
+    {
+        const string sykoraLine = "\"We ride,\" Sykora said.";
+        const string grantLine = "\"Ready,\" Grant said.";
+        string text = sykoraLine + " " + grantLine;
+        var wire = new StageOneWire(lines => Reply(
+            [
+                new ScriptedSpeaker(
+                    "S1",
+                    "Sykora",
+                    "female",
+                    Aliases: ["Grant's wife", "Ajax", "Sergeant Ajax", "Fion", "Kora", "K"]),
+                new ScriptedSpeaker("S2", "Grant", "male"),
+                new ScriptedSpeaker("S3", "Ajax", "male"),
+                new ScriptedSpeaker("S4", "Fion", "unknown"),
+            ],
+            new Dictionary<string, string>
+            {
+                [KeyFor(lines, sykoraLine)] = "S1",
+                [KeyFor(lines, grantLine)] = "S2",
+            }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview sykora = result.Characters.Single(character => character.DisplayName == "Sykora");
+        Assert.Equal(["Kora", "K"], sykora.Aliases);
+        Assert.DoesNotContain(result.Characters, character => character.DisplayName is "Ajax" or "Fion");
+    }
+
+    [Fact]
+    public async Task Cleaned_aliases_drop_the_titles_and_cap_at_four()
+    {
+        const string line = "\"We ride,\" Sykora said.";
+        var wire = new StageOneWire(lines => Reply(
+            [
+                new ScriptedSpeaker(
+                    "S1",
+                    "Sykora",
+                    "female",
+                    Aliases: ["the majordomo", "Majesty", "Princess", "Kora", "K", "K2", "K3"]),
+            ],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, line)], Options(wire.AppDirectory));
+
+        CharacterReview sykora = Assert.Single(result.Characters);
+        Assert.Equal(["Kora", "K", "K2", "K3"], sykora.Aliases);
+    }
+
+    [Fact]
+    public async Task Same_name_in_two_chapters_keeps_distinct_identities_and_genders()
+    {
+        const string firstLine = "\"One,\" said Mara.";
+        const string secondLine = "\"Two,\" said Mara.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == firstLine)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Mara", "female")],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Mara", "male")],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, firstLine), new Chapter(1, secondLine)], Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        CharacterReview first = result.Characters.Single(character => character.DisplayName == "Mara (block 1)");
+        CharacterReview second = result.Characters.Single(character => character.DisplayName == "Mara (block 2)");
+        Assert.NotEqual(first.CharacterId, second.CharacterId);
+        Assert.Equal([first.CharacterId], first.OriginalIds);
+        Assert.Equal([second.CharacterId], second.OriginalIds);
+        Assert.Equal("female", first.GenderTagByOriginalId[first.CharacterId]);
+        Assert.Equal("male", second.GenderTagByOriginalId[second.CharacterId]);
+    }
+
     private static string[] SpanTexts(string text, IEnumerable<SourceSpan> spans) =>
         spans.Select(span => text.Substring(span.CharStart, span.CharEnd - span.CharStart)).ToArray();
 

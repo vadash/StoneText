@@ -4,8 +4,8 @@ namespace StoneText.App.Analysis.Online;
 
 /// <summary>
 /// One declared block-local speaker with at least one assigned keyed sentence that the projection
-/// retained. The record keeps the declared name and raw aliases so a later stage can identify role,
-/// protagonist, and system speakers without another wire call.
+/// retained. The record keeps the declared name, raw aliases for role proximity, and the cleaned
+/// aliases the review row shows.
 /// </summary>
 internal sealed record StageOneOccurrence(
     int BlockIndex,
@@ -13,6 +13,7 @@ internal sealed record StageOneOccurrence(
     string LocalId,
     string Name,
     IReadOnlyList<string> Aliases,
+    IReadOnlyList<string> CleanedAliases,
     string Gender,
     bool Viewpoint,
     IReadOnlyList<int> SentenceIndices,
@@ -61,11 +62,17 @@ internal static class StageOneProjection
         {
             responses.TryGetValue(block.BlockIndex, out StageOneResult? response);
             Dictionary<string, StageOneSpeaker> declared = [];
+            List<StageOneSpeaker> declaredSpeakers = [];
             if (response is not null)
             {
+                HashSet<string> declaredIds = new(StringComparer.Ordinal);
                 foreach (StageOneSpeaker speaker in response.Speakers)
                 {
-                    declared.TryAdd(speaker.Id, speaker);
+                    if (declaredIds.Add(speaker.Id))
+                    {
+                        declared.Add(speaker.Id, speaker);
+                        declaredSpeakers.Add(speaker);
+                    }
                 }
             }
 
@@ -114,6 +121,7 @@ internal static class StageOneProjection
                     speaker.Id,
                     speaker.Name,
                     speaker.Aliases,
+                    CleanAliases(speaker, declaredSpeakers),
                     speaker.Gender,
                     speaker.Viewpoint,
                     sentences.Select(entry => block.SentenceStartIndex + entry.Offset).ToArray(),
@@ -166,7 +174,7 @@ internal static class StageOneProjection
                 "System",
                 "System",
                 systemOccurrences.Sum(occurrence => occurrence.SentenceIndices.Count),
-                [],
+                MergeCleanedAliases(systemOccurrences),
                 systemOccurrences.SelectMany(occurrence => occurrence.Texts).Take(3).ToArray(),
                 systemOccurrences.SelectMany(occurrence => occurrence.Spans).ToArray(),
                 ["System"],
@@ -233,9 +241,7 @@ internal static class StageOneProjection
                 characterId,
                 characterId,
                 occurrence.SentenceIndices.Count,
-                occurrence.Aliases
-                    .Where(alias => !string.Equals(alias, occurrence.Name, StringComparison.Ordinal))
-                    .ToArray(),
+                occurrence.CleanedAliases,
                 occurrence.Texts.Take(3).ToArray(),
                 occurrence.Spans,
                 [characterId],
@@ -318,6 +324,185 @@ internal static class StageOneProjection
         token.Equals("the", StringComparison.OrdinalIgnoreCase)
         || token.Equals("a", StringComparison.OrdinalIgnoreCase)
         || token.Equals("an", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Cleans one speaker's raw aliases against every speaker declared in the same block. An alias
+    /// that names another speaker, carries a possessive, leads with "the ", or consists only of
+    /// titles, roles, pronouns, or generics cannot identify the speaker on its own. The first four
+    /// distinct aliases survive.
+    /// </summary>
+    private static List<string> CleanAliases(
+        StageOneSpeaker speaker,
+        IReadOnlyList<StageOneSpeaker> declared)
+    {
+        List<string> kept = [];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string rawAlias in speaker.Aliases)
+        {
+            if (kept.Count == 4)
+            {
+                break;
+            }
+
+            string alias = rawAlias.Trim();
+            if (alias.Length == 0
+                || string.Equals(alias, speaker.Name.Trim(), StringComparison.OrdinalIgnoreCase)
+                || alias.StartsWith("the ", StringComparison.OrdinalIgnoreCase)
+                || HasPossessive(alias))
+            {
+                continue;
+            }
+
+            List<string> tokens = Tokenize(alias);
+            int first = 0;
+            while (first < tokens.Count && IsArticle(tokens[first]))
+            {
+                first++;
+            }
+
+            if (first == tokens.Count || ContainsDeclaredName(tokens, speaker.Id, declared))
+            {
+                continue;
+            }
+
+            bool onlyWeakTokens = true;
+            for (int index = first; index < tokens.Count; index++)
+            {
+                string token = tokens[index];
+                if (!NameBlocklist.IsBlocked(token)
+                    && !NameBlocklist.IsTitleStop(token)
+                    && !NameBlocklist.IsRoleLabel(token))
+                {
+                    onlyWeakTokens = false;
+                    break;
+                }
+            }
+
+            if (onlyWeakTokens)
+            {
+                continue;
+            }
+
+            if (seen.Add(alias))
+            {
+                kept.Add(alias);
+            }
+        }
+
+        return kept;
+    }
+
+    private static bool ContainsDeclaredName(
+        List<string> aliasTokens,
+        string speakerId,
+        IReadOnlyList<StageOneSpeaker> declared)
+    {
+        foreach (StageOneSpeaker other in declared)
+        {
+            if (string.Equals(other.Id, speakerId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string name = other.Name.Trim();
+            List<string> nameTokens = Tokenize(name);
+            if (name.Length < 3 || nameTokens.Count == 0)
+            {
+                continue;
+            }
+
+            for (int start = 0; start + nameTokens.Count <= aliasTokens.Count; start++)
+            {
+                bool matches = true;
+                for (int index = 0; index < nameTokens.Count; index++)
+                {
+                    if (!string.Equals(
+                        aliasTokens[start + index],
+                        nameTokens[index],
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+
+                if (matches)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasPossessive(string alias)
+    {
+        for (int index = 0; index + 1 < alias.Length; index++)
+        {
+            if (alias[index] != '\'' && alias[index] != '\u2019')
+            {
+                continue;
+            }
+
+            if (alias[index + 1] == 's'
+                && (index + 2 == alias.Length || !IsWordCharacter(alias[index + 2])))
+            {
+                return true;
+            }
+        }
+
+        return alias.Length >= 2
+            && (alias[^1] == '\'' || alias[^1] == '\u2019')
+            && alias[^2] == 's';
+    }
+
+    private static bool IsWordCharacter(char character) =>
+        char.IsLetterOrDigit(character) || character == '_';
+
+    private static List<string> Tokenize(string value)
+    {
+        List<string> tokens = [];
+        int start = -1;
+        for (int index = 0; index <= value.Length; index++)
+        {
+            bool word = index < value.Length && char.IsLetterOrDigit(value[index]);
+            if (word && start < 0)
+            {
+                start = index;
+            }
+            else if (!word && start >= 0)
+            {
+                tokens.Add(value[start..index]);
+                start = -1;
+            }
+        }
+
+        return tokens;
+    }
+
+    private static List<string> MergeCleanedAliases(IEnumerable<StageOneOccurrence> occurrences)
+    {
+        List<string> merged = [];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        foreach (StageOneOccurrence occurrence in occurrences)
+        {
+            foreach (string alias in occurrence.CleanedAliases)
+            {
+                if (merged.Count == 4)
+                {
+                    return merged;
+                }
+
+                if (seen.Add(alias))
+                {
+                    merged.Add(alias);
+                }
+            }
+        }
+
+        return merged;
+    }
 
     private static string TrimPunctuation(string token)
     {
