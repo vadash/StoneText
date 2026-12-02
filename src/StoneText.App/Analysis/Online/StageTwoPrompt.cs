@@ -116,6 +116,7 @@ method:
         GroundedTrigger.Alias => "alias",
         GroundedTrigger.Protagonist => "protagonist",
         GroundedTrigger.Token => "token",
+        GroundedTrigger.ShortToken => "token",
         GroundedTrigger.Substring => "substring",
         GroundedTrigger.RoleProximity => "role_proximity",
         _ => "exact",

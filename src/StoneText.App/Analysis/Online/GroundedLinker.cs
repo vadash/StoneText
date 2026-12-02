@@ -10,8 +10,9 @@ internal enum GroundedTrigger
     Alias = 1,
     Protagonist = 2,
     Token = 3,
-    Substring = 4,
-    RoleProximity = 5,
+    ShortToken = 4,
+    Substring = 5,
+    RoleProximity = 6,
 }
 
 /// <summary>One unordered cluster pair proposed for LLM linking, with its highest-ranked trigger.</summary>
@@ -84,6 +85,13 @@ internal static class GroundedLinker
                     GroundedTrigger.Protagonist,
                     left.ProtagonistWith(right));
                 Consider(unique, key, left, right, GroundedTrigger.Token, left.TokenWith(right));
+                Consider(
+                    unique,
+                    key,
+                    left,
+                    right,
+                    GroundedTrigger.ShortToken,
+                    left.ShortTokenWith(right));
                 Consider(
                     unique,
                     key,
@@ -467,20 +475,39 @@ internal static class GroundedLinker
             RawAliasCores = rawAliasCores;
 
             HashSet<string> tokens = new(StringComparer.Ordinal);
-            foreach (string token in StageOneProjection.Tokenize(Name))
+            HashSet<string> allProperTokens = new(StringComparer.Ordinal);
+            string? shortNameToken = null;
+            List<string> nameTokens = StageOneProjection.Tokenize(Name);
+            foreach (string token in nameTokens)
             {
                 string folded = token.ToLowerInvariant();
-                if (folded.Length >= 4
-                    && !StageOneProjection.IsArticle(folded)
-                    && !NameBlocklist.IsBlocked(folded)
-                    && !NameBlocklist.IsTitleStop(folded)
-                    && !NameBlocklist.IsRoleLabel(folded))
+                if (StageOneProjection.IsArticle(folded)
+                    || NameBlocklist.IsBlocked(folded)
+                    || NameBlocklist.IsTitleStop(folded)
+                    || NameBlocklist.IsRoleLabel(folded))
+                {
+                    continue;
+                }
+
+                allProperTokens.Add(folded);
+                if (folded.Length >= 4)
                 {
                     tokens.Add(folded);
                 }
             }
 
+            if (nameTokens.Count == 1)
+            {
+                string folded = nameTokens[0].ToLowerInvariant();
+                if (folded.Length is 2 or 3 && allProperTokens.Contains(folded))
+                {
+                    shortNameToken = folded;
+                }
+            }
+
             Tokens = tokens;
+            AllProperTokens = allProperTokens;
+            ShortNameToken = shortNameToken;
         }
 
         internal SpeakerCluster Cluster { get; }
@@ -509,6 +536,10 @@ internal static class GroundedLinker
 
         internal HashSet<string> Tokens { get; }
 
+        internal HashSet<string> AllProperTokens { get; }
+
+        internal string? ShortNameToken { get; }
+
         private bool IsBareRole => !Proper && !IsProtagonist;
 
         internal bool ExactWith(ClusterFacts other, int gap) =>
@@ -528,6 +559,12 @@ internal static class GroundedLinker
 
         internal bool TokenWith(ClusterFacts other) =>
             Proper && other.Proper && Tokens.Overlaps(other.Tokens);
+
+        internal bool ShortTokenWith(ClusterFacts other) =>
+            Proper
+            && other.Proper
+            && ((ShortNameToken is not null && other.AllProperTokens.Contains(ShortNameToken))
+                || (other.ShortNameToken is not null && AllProperTokens.Contains(other.ShortNameToken)));
 
         internal bool SubstringWith(ClusterFacts other)
         {

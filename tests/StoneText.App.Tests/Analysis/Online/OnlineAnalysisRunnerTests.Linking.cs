@@ -652,4 +652,29 @@ public sealed partial class OnlineAnalysisRunnerTests
             });
     }
 
+    [Fact]
+    public async Task Short_given_name_links_to_the_full_name_on_a_high_confidence_match()
+    {
+        const string fanLine = "\"Run,\" Fan said.";
+        const string brotherLine = "\"Wait,\" Brother Fan said.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == fanLine)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Fan", "female")],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Brother Fan", "female")],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+        wire.RespondStageTwo = MatchHigh;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, fanLine), new Chapter(1, brotherLine)],
+                Options(wire.AppDirectory));
+
+        CharacterReview fan = Assert.Single(result.Characters);
+        Assert.Equal("Brother Fan", fan.DisplayName);
+        ScriptedPair pair = Assert.Single(StageOneWire.ParsePairs(wire.StageTwoPrompts[0]));
+        Assert.Equal("token", pair.Trigger);
+    }
+
 }
