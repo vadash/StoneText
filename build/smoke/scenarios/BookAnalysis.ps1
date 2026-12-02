@@ -748,36 +748,45 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
     $receipt = @{ reachable = $false; folder = ''; openFolder = $false; copyPath = $false }
     $null = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 500 -TimeoutSeconds 1200 -Optional `
         -Description 'the conversion to finish and the Activity dock to show its receipt' -Probe {
-        $element = Find-ElementById $mainHwnd 'ActivityReceipt'
-        $receipt.reachable = ($null -ne $element)
-        $receipt.folder = ''
-        $receipt.openFolder = $false
-        $receipt.copyPath = $false
-        if (-not $receipt.reachable) { return $null }
-        $folderText = $element.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
-            (New-Object System.Windows.Automation.PropertyCondition(
+        try {
+            $element = Find-ElementById $mainHwnd 'ActivityReceipt'
+            $receipt.reachable = ($null -ne $element)
+            $receipt.folder = ''
+            $receipt.openFolder = $false
+            $receipt.copyPath = $false
+            if (-not $receipt.reachable) { return $null }
+            $folderText = $element.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+                (New-Object System.Windows.Automation.PropertyCondition(
+                    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+                    [System.Windows.Automation.ControlType]::Text)))
+            $receipt.folder = if ($null -ne $folderText) { [string]$folderText.Current.Name } else { '' }
+            $buttonCondition = New-Object System.Windows.Automation.PropertyCondition(
                 [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-                [System.Windows.Automation.ControlType]::Text)))
-        $receipt.folder = if ($null -ne $folderText) { [string]$folderText.Current.Name } else { '' }
-        $buttonCondition = New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-            [System.Windows.Automation.ControlType]::Button)
-        foreach ($button in @($element.FindAll([System.Windows.Automation.TreeScope]::Descendants, $buttonCondition))) {
-            switch ([string]$button.Current.Name) {
-                'Open folder' { $receipt.openFolder = $true }
-                'Copy path' { $receipt.copyPath = $true }
+                [System.Windows.Automation.ControlType]::Button)
+            foreach ($button in @($element.FindAll([System.Windows.Automation.TreeScope]::Descendants, $buttonCondition))) {
+                switch ([string]$button.Current.Name) {
+                    'Open folder' { $receipt.openFolder = $true }
+                    'Copy path' { $receipt.copyPath = $true }
+                }
             }
+            if ($receipt.reachable -and $receipt.folder.Length -gt 0 -and
+                $receipt.openFolder -and $receipt.copyPath) { $true } else { $null }
+        } catch {
+            # The UIA tree can drop for one poll while the dock re-renders; retry.
+            return $null
         }
-        if ($receipt.reachable -and $receipt.folder.Length -gt 0 -and
-            $receipt.openFolder -and $receipt.copyPath) { $true } else { $null }
     } -StateOf {
         param($value)
         "receipt reachable=$($receipt.reachable), open folder=$($receipt.openFolder), copy path=$($receipt.copyPath), folder '$($receipt.folder)'"
     } -EachPoll {
-        $failure = Read-ElementName $mainHwnd 'ConversionFailure'
-        if ($failure.Length -gt 0) { throw "the conversion failed before a receipt appeared: $failure" }
-        $lines = Read-AppDialogLines
-        if ($null -ne $lines) { throw ('unexpected conversion failure dialog: ' + ($lines -join ' | ')) }
+        try {
+            $failure = Read-ElementName $mainHwnd 'ConversionFailure'
+            if ($failure.Length -gt 0) { throw "the conversion failed before a receipt appeared: $failure" }
+            $lines = Read-AppDialogLines
+            if ($null -ne $lines) { throw ('unexpected conversion failure dialog: ' + ($lines -join ' | ')) }
+        } catch [System.Runtime.InteropServices.COMException] {
+            # A transient UIA miss is retried by the next poll.
+        }
     }
 
     # The receipt text is the app's answer; these reads only check it against the disk the run

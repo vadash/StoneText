@@ -131,7 +131,7 @@ if ($ListScenarios) {
 
 # The registry owns the name set: validate -Scenario and resolve the ordered run list before
 # any Add-Type, publish check, or desktop work.
-$scenarios = Get-SmokeScenarioSelection -Scenario $Scenario
+$scenarios = @(Get-SmokeScenarioSelection -Scenario $Scenario)
 
 $paths = Initialize-BuildEnv -EntryPoint 'smoke'
 $repo = $paths.Repo
