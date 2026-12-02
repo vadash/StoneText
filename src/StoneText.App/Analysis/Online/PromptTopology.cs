@@ -88,23 +88,6 @@ format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSO
     }
 
     /// <summary>
-    /// Renders the numbered section in narrative order. A key renders an assignable line; a null
-    /// key renders a bare narration line, which carries no key and is never an assignment target.
-    /// </summary>
-    public static string FormatNumberedParagraphs(
-        IReadOnlyList<string> sentences,
-        IReadOnlyList<string?> keys)
-    {
-        if (sentences.Count != keys.Count)
-        {
-            throw new ArgumentException("Each sentence needs exactly one key.", nameof(keys));
-        }
-
-        return string.Join("\n", sentences.Select((sentence, index) =>
-            keys[index] is null ? "(narration) " + sentence : "[" + keys[index] + "] " + sentence));
-    }
-
-    /// <summary>
     /// Builds the per-block sentence keys: shuffled fixed-width lowercase base36, seeded by the
     /// block index so keys never carry sentence order and repeat for the same block. The width
     /// is 2 characters while the pool fits, else 3. Overlap keys are excluded so a read-only
@@ -124,7 +107,7 @@ format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSO
         }
 
         List<string> keys = new(blockCount);
-        foreach (string key in ShuffledCodes(width, Power(36, width), SentenceSeed(blockIndex), uppercase: false))
+        foreach (string key in ShuffledCodes(width, Power(36, width), SentenceSeed(blockIndex)))
         {
             if (keys.Count == blockCount)
             {
@@ -151,22 +134,20 @@ format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSO
                 text => Encode((int)((uint)StableHash(text) % 1296u), 2, LowerBase36)).ToArray();
 
     private const string LowerBase36 = "0123456789abcdefghijklmnopqrstuvwxyz";
-    private const string UpperBase36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
     /// <summary>
     /// Returns the first <paramref name="count"/> codes of a shuffled fixed-width base36 pool.
     /// The seed fixes the order, so identical inputs always mint identical codes.
     /// </summary>
-    internal static IReadOnlyList<string> ShuffledCodes(int width, int count, int seed, bool uppercase)
+    internal static IReadOnlyList<string> ShuffledCodes(int width, int count, int seed)
     {
         int poolSize = Power(36, width);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, poolSize);
 
-        string alphabet = uppercase ? UpperBase36 : LowerBase36;
         List<string> pool = new(poolSize);
         for (int value = 0; value < poolSize; value++)
         {
-            pool.Add(Encode(value, width, alphabet));
+            pool.Add(Encode(value, width, LowerBase36));
         }
 
         Random random = new(seed);
@@ -180,8 +161,8 @@ format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSO
     }
 
     /// <summary>
-    /// FNV-1a over UTF-16 code units. string.GetHashCode is randomized per process, so roster
-    /// and overlap seeds use this stable hash instead.
+    /// FNV-1a over UTF-16 code units. string.GetHashCode is randomized per process, so overlap
+    /// seeds use this stable hash instead.
     /// </summary>
     internal static int StableHash(string value)
     {
@@ -221,46 +202,6 @@ format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSO
         return new string(characters);
     }
 
-    /// <summary>
-    /// The canonical names flagged as the first-person narrator in any of the block chapters.
-    /// A null chapter set means the caller passes no block chapter context, so it labels nobody.
-    /// </summary>
-    internal static IReadOnlySet<string>? ViewpointNamesFor(
-        IReadOnlyList<OnlineCharacter> characters,
-        IReadOnlySet<int>? chapters) =>
-        chapters is null
-            ? null
-            : characters
-                .Where(character => character.ViewpointChapters.Any(chapters.Contains))
-                .Select(character => character.CanonicalName)
-                .ToHashSet(StringComparer.Ordinal);
-
-    public static string FormatSpeakerCodeList(
-        IReadOnlyList<OnlineCharacter> characters,
-        IReadOnlyDictionary<string, string> nameToCode,
-        IReadOnlySet<string>? viewpointNames = null)
-    {
-        const string viewpointSuffix = " (point of view: speaks as \"I\")";
-        List<string> lines = characters.Select(character =>
-        {
-            string code = nameToCode[character.CanonicalName];
-            List<string> aliases = character.Variations
-                .Where(variation => variation != character.CanonicalName)
-                .ToList();
-            string gender = character.Gender != "unknown" ? ", " + character.Gender : string.Empty;
-            string line = aliases.Count > 0
-                ? "* " + code + ": " + character.CanonicalName + gender + " (aliases: " + string.Join(", ", aliases) + ")"
-                : "* " + code + ": " + character.CanonicalName + gender;
-            return viewpointNames is not null && viewpointNames.Contains(character.CanonicalName)
-                ? line + viewpointSuffix
-                : line;
-        }).ToList();
-        lines.AddRange(nameToCode
-            .Where(entry => entry.Key.Contains("UNNAMED", StringComparison.Ordinal))
-            .Select(entry => "* " + entry.Value + ": " + entry.Key));
-        return string.Join("\n", lines);
-    }
-
     public static string FormatOverlapContext(IReadOnlyList<string>? overlapSentences)
     {
         if (overlapSentences is null || overlapSentences.Count == 0)
@@ -273,25 +214,4 @@ format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSO
             (text, index) => "[" + keys[index] + "] " + text);
         return "<prev>\n" + string.Join("\n", lines) + "\n</prev>";
     }
-
-    public static string BuildAssignmentBody(
-        string speakerCodes,
-        string previousContext,
-        string numberedParagraphs,
-        string stageContent) =>
-        string.IsNullOrEmpty(previousContext)
-            ? "<roster>\n"
-                + speakerCodes
-                + "\n</roster>\n\n<lines>\n"
-                + numberedParagraphs
-                + "\n</lines>\n\n"
-                + stageContent
-            : "<roster>\n"
-                + speakerCodes
-                + "\n</roster>\n\n"
-                + previousContext
-                + "\n\n<lines>\n"
-                + numberedParagraphs
-                + "\n</lines>\n\n"
-                + stageContent;
 }
