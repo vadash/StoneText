@@ -51,7 +51,9 @@ internal sealed record StageOneResult(
 
                 string id = rawId.GetString()!.Trim();
                 string name = rawName.GetString()!.Trim();
-                if (id.Length == 0 || name.Length == 0)
+                if (id.Length == 0
+                    || name.Length == 0
+                    || string.Equals(id, "U", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }

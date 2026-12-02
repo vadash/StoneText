@@ -96,15 +96,19 @@ method:
             }),
         });
 
-    private static object SideJson(SpeakerCluster cluster) => new
+    private static object SideJson(SpeakerCluster cluster)
     {
-        name = SpeakerClusters.ElectName(cluster),
-        gender = cluster.ConsensusGender,
-        passages = cluster.Occurrences.Sum(occurrence => occurrence.SentenceIndices.Count),
-        chapters = ChapterRanges(cluster),
-        aliases = DistinctAliases(cluster, 12),
-        samples = Samples(cluster, 2, 200),
-    };
+        string name = SpeakerClusters.ElectName(cluster);
+        return new
+        {
+            name,
+            gender = cluster.ConsensusGender,
+            passages = cluster.Occurrences.Sum(occurrence => occurrence.SentenceIndices.Count),
+            chapters = ChapterRanges(cluster),
+            aliases = DistinctAliases(cluster, name, 12),
+            samples = Samples(cluster, 2, 200),
+        };
+    }
 
     private static string TriggerText(GroundedTrigger trigger) => trigger switch
     {
@@ -148,7 +152,7 @@ method:
         return string.Join(", ", ranges);
     }
 
-    private static string[] DistinctAliases(SpeakerCluster cluster, int cap)
+    private static string[] DistinctAliases(SpeakerCluster cluster, string electedName, int cap)
     {
         List<string> aliases = [];
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
@@ -157,7 +161,9 @@ method:
             foreach (string rawAlias in occurrence.CleanedAliases)
             {
                 string alias = rawAlias.Trim();
-                if (alias.Length > 0 && seen.Add(alias))
+                if (alias.Length > 0
+                    && !string.Equals(alias, electedName, StringComparison.OrdinalIgnoreCase)
+                    && seen.Add(alias))
                 {
                     aliases.Add(alias);
                     if (aliases.Count == cap)

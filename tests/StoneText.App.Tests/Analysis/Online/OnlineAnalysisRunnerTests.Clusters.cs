@@ -114,6 +114,26 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal([secondLine], SpanTexts(secondLine, second.Spans));
     }
 
+    [Theory]
+    [InlineData("Princess")]
+    [InlineData("Wizard")]
+    public async Task Title_only_and_role_only_names_do_not_fold_across_blocks(string name)
+    {
+        const string text = "\"One,\" the princess said. \"Two,\" the princess said.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", name, "female")],
+            lines
+                .Where(line => line.Key is not null)
+                .ToDictionary(line => line.Key!, _ => "S1")));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text), new Chapter(1, text)], Options(wire.AppDirectory));
+
+        Assert.Equal(
+            [name + " (ch. 1)", name + " (ch. 2)"],
+            result.Characters.Select(character => character.DisplayName));
+    }
+
     [Fact]
     public async Task Two_bare_guard_speakers_in_one_chapter_get_distinct_occurrence_suffixes()
     {

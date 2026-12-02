@@ -19,7 +19,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         const string sykoraMore = "\"We move at dawn,\" Sykora added.";
         var wire = new StageOneWire(lines => lines.Any(line => line.Text == koraLine)
             ? Reply(
-                [new ScriptedSpeaker("S1", "Kora", "female")],
+                [new ScriptedSpeaker("S1", "Kora", "female", ["Sykora"])],
                 new Dictionary<string, string> { [OnlyKey(lines)] = "S1" })
             : Reply(
                 [new ScriptedSpeaker("S1", "Sykora", "female", ["Princess Sykora", "Kora"])],
@@ -40,6 +40,7 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         CharacterReview sykora = Assert.Single(result.Characters);
         Assert.Equal("Sykora", sykora.DisplayName);
+        Assert.Equal(["Princess Sykora", "Kora"], sykora.Aliases);
         Assert.Equal(3, sykora.PassageCount);
         Assert.Equal(
             [koraLine, sykoraLine, sykoraMore],
@@ -86,7 +87,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal(2, outcome.Result.Characters.Count);
         Assert.Single(outcome.Result.Characters, character => character.DisplayName == "Mara (ch. 1)");
         Assert.Single(outcome.Result.Characters, character => character.DisplayName == "Mara (ch. 6)");
-        Assert.NotEmpty(outcome.Wire.StageTwoPrompts);
+        Assert.Empty(outcome.Wire.StageTwoPrompts);
     }
 
     private static async Task<(AnalysisResult Result, StageOneWire Wire)> AnalyzeMaraAsync(
@@ -112,7 +113,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         return (result, wire);
     }
     [Fact]
-    public async Task Same_block_speakers_with_a_shared_alias_never_merge_on_a_high_match()
+    public async Task Same_block_speakers_with_a_shared_alias_send_no_pair()
     {
         const string aliceLine = "\"One,\" said Alice.";
         const string bethLine = "\"Two,\" said Beth.";
@@ -134,8 +135,7 @@ public sealed partial class OnlineAnalysisRunnerTests
                 Options(wire.AppDirectory));
 
         Assert.Equal(2, result.Characters.Count);
-        ScriptedPair pair = Assert.Single(StageOneWire.ParsePairs(wire.StageTwoPrompts[0]));
-        Assert.Equal("alias", pair.Trigger);
+        Assert.Empty(wire.StageTwoPrompts);
     }
 
     [Fact]
@@ -277,7 +277,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         const string ottoLine = "\"Fetch it,\" Otto said.";
         var wire = new StageOneWire(lines => lines.Any(line => line.Text == bareFirst)
             ? Reply(
-                [new ScriptedSpeaker("S1", "the majordomo", "female")],
+                [new ScriptedSpeaker("S1", "the majordomo", "male")],
                 new Dictionary<string, string>
                 {
                     [KeyFor(lines, bareFirst)] = "S1",

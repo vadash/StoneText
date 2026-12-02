@@ -218,7 +218,7 @@ internal static class SpeakerClusters
                 characterId,
                 draft.DisplayName,
                 cluster.Occurrences.Sum(occurrence => occurrence.SentenceIndices.Count),
-                BuildAliases(cluster),
+                BuildAliases(cluster, draft.ElectedName),
                 [.. cluster.Occurrences.SelectMany(occurrence => occurrence.Texts).Take(3)],
                 BuildSpans(cluster),
                 [characterId],
@@ -489,7 +489,7 @@ internal static class SpeakerClusters
         && !StageOneProjection.IsProtagonist(name)
         && !StageOneProjection.IsSystemLabel(name);
 
-    private static string[] BuildAliases(SpeakerCluster cluster)
+    private static string[] BuildAliases(SpeakerCluster cluster, string electedName)
     {
         Dictionary<string, AliasStat> stats = new(StringComparer.OrdinalIgnoreCase);
         int sequence = 0;
@@ -498,7 +498,8 @@ internal static class SpeakerClusters
             foreach (string rawAlias in occurrence.CleanedAliases)
             {
                 string alias = rawAlias.Trim();
-                if (alias.Length == 0)
+                if (alias.Length == 0
+                    || string.Equals(alias, electedName, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }

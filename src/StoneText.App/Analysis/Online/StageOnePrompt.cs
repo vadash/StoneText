@@ -73,8 +73,8 @@ method:
     [
         new(
             """
-[k7] "Almost," he replied, checking the green indicator.
-He folded his hands in his lap.
+[k7] "Almost," Grant replied, checking the green indicator.
+Grant folded his hands in his lap.
 [3q] "Tell Ajax to hold the outer gate."
 [v9] "On it, Majesty!" a guard near the hatch barked.
 [m2] [Alert: Docking Bay 4 Pressurized]
@@ -86,14 +86,23 @@ He folded his hands in his lap.
     {
       "id": "S1",
       "name": "Grant",
-      "aliases": ["Prince Grantyde"],
+      "aliases": [],
       "gender": "male",
+      "viewpoint": false
+    },
+    {
+      "id": "S2",
+      "name": "Alert",
+      "aliases": [],
+      "gender": "female",
       "viewpoint": false
     }
   ],
   "assignments": {
     "k7": "S1",
-    "v9": "U"
+    "3q": "S1",
+    "v9": "U",
+    "m2": "S2"
   }
 }
 """.Trim(),

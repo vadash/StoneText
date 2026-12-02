@@ -146,9 +146,9 @@ internal static class StageOneProjection
     }
 
     /// <summary>
-    /// True when the name has one token that is not an article or blocklisted and either carries
-    /// an uppercase letter or is written in a caseless script. The first-person "U" code is never
-    /// a name.
+    /// True when the name has one token that is not an article, blocklisted term, title, or role
+    /// and either carries an uppercase letter or is written in a caseless script. The first-person
+    /// "U" code is never a name.
     /// </summary>
     internal static bool IsProperName(string name)
     {
@@ -161,7 +161,11 @@ internal static class StageOneProjection
         foreach (string rawToken in trimmed.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
             string token = TrimPunctuation(rawToken);
-            if (token.Length == 0 || IsArticle(token) || NameBlocklist.IsBlocked(token))
+            if (token.Length == 0
+                || IsArticle(token)
+                || NameBlocklist.IsBlocked(token)
+                || NameBlocklist.IsTitleStop(token)
+                || NameBlocklist.IsRoleLabel(token))
             {
                 continue;
             }
@@ -321,6 +325,26 @@ internal static class StageOneProjection
                 if (matches)
                 {
                     return true;
+                }
+            }
+
+            foreach (string nameToken in nameTokens)
+            {
+                if (nameToken.Length < 3
+                    || IsArticle(nameToken)
+                    || NameBlocklist.IsBlocked(nameToken)
+                    || NameBlocklist.IsTitleStop(nameToken)
+                    || NameBlocklist.IsRoleLabel(nameToken))
+                {
+                    continue;
+                }
+
+                foreach (string aliasToken in aliasTokens)
+                {
+                    if (string.Equals(aliasToken, nameToken, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
                 }
             }
         }

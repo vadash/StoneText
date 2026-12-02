@@ -389,14 +389,14 @@ public sealed class OnlineWireClientTests
     }
 
     [Theory]
-    [InlineData(401, 429)]
-    [InlineData(429, 401)]
-    public async Task Mixed_unauthorized_and_rate_limit_fail_without_spinning(int firstStatus, int secondStatus)
+    [InlineData(401, 500)]
+    [InlineData(500, 401)]
+    public async Task Permanently_failed_entries_fail_without_spinning(int firstStatus, int secondStatus)
     {
         var time = new ScriptedTime();
         var handler = new ScriptedHandler(
-            new ScriptedReply((HttpStatusCode)firstStatus, ErrorBody("nope", "auth"), RetryAfter()),
-            new ScriptedReply((HttpStatusCode)secondStatus, ErrorBody("nope", "auth"), RetryAfter()));
+            new ScriptedReply((HttpStatusCode)firstStatus, ErrorBody("nope", "auth")),
+            new ScriptedReply((HttpStatusCode)secondStatus, ErrorBody("nope", "server")));
         using var http = new HttpClient(handler);
         using OnlineWireClient client = Client(
             http,
@@ -413,6 +413,30 @@ public sealed class OnlineWireClientTests
         Assert.Contains("extract-0", failure.Message, StringComparison.Ordinal);
         Assert.Equal(2, handler.Requests.Count);
         Assert.Empty(time.Sleeps);
+    }
+
+    [Theory]
+    [InlineData(401, 429)]
+    [InlineData(429, 401)]
+    public async Task One_failed_entry_does_not_abort_a_cooling_entry(int firstStatus, int secondStatus)
+    {
+        var time = new ScriptedTime();
+        var handler = new ScriptedHandler(
+            StatusReply(firstStatus),
+            StatusReply(secondStatus),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("first"), Entry("second")],
+            clock: time.Clock,
+            delay: time.Delay);
+
+        string result = await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
+
+        Assert.Equal("kept", result);
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.Equal([TimeSpan.FromMilliseconds(2000)], time.Sleeps);
     }
 
     [Fact]
@@ -597,6 +621,11 @@ public sealed class OnlineWireClientTests
 
     private static ScriptedReply RateLimited(long retryAfterMs) =>
         new((HttpStatusCode)429, ErrorBody("slow down", "rate"), RetryAfter(retryAfterMs));
+
+    private static ScriptedReply StatusReply(int status) =>
+        status == 429
+            ? RateLimited(1000)
+            : new ScriptedReply((HttpStatusCode)status, ErrorBody("nope", "auth"));
 
     private static Dictionary<string, string> RetryAfter(long retryAfterMs = 2000) =>
         new() { ["retry-after-ms"] = retryAfterMs.ToString(CultureInfo.InvariantCulture) };

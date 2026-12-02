@@ -179,39 +179,40 @@ public sealed class OnlineWireClient : IDisposable
                     failed[index] = true;
                 }
 
-                int failedCount = 0;
-                foreach (bool entryFailed in failed)
+                bool anyLive = false;
+                bool anyReady = false;
+                long earliestMs = long.MaxValue;
+                RateLimitGate? earliest = null;
+                for (int index = 0; index < _entries.Count; index++)
                 {
-                    if (entryFailed)
+                    if (failed[index])
                     {
-                        failedCount++;
+                        continue;
+                    }
+
+                    anyLive = true;
+                    long remaining = _gates[index].CooldownRemainingMs;
+                    if (remaining <= 0)
+                    {
+                        anyReady = true;
+                        break;
+                    }
+
+                    if (remaining < earliestMs)
+                    {
+                        earliestMs = remaining;
+                        earliest = _gates[index];
                     }
                 }
-                if (failedCount > 0)
+
+                if (!anyLive)
                 {
                     throw EntryFailure(blockName);
                 }
 
-                int coolingCount = 0;
-                long earliestMs = long.MaxValue;
-                RateLimitGate? earliest = null;
-                foreach (RateLimitGate gate in _gates)
+                if (anyReady)
                 {
-                    long remaining = gate.CooldownRemainingMs;
-                    if (remaining <= 0)
-                    {
-                        continue;
-                    }
-                    coolingCount++;
-                    if (remaining < earliestMs)
-                    {
-                        earliestMs = remaining;
-                        earliest = gate;
-                    }
-                }
-                if (earliest is null || coolingCount != _entries.Count)
-                {
-                    throw EntryFailure(blockName);
+                    continue;
                 }
 
                 cycles++;
@@ -219,7 +220,7 @@ public sealed class OnlineWireClient : IDisposable
                 {
                     throw CooldownFailure(blockName);
                 }
-                await earliest.WaitTurnAsync(cancellationToken).ConfigureAwait(false);
+                await earliest!.WaitTurnAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         finally

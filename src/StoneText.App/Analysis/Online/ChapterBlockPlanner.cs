@@ -148,15 +148,14 @@ public static partial class ChapterBlockPlanner
     private static List<TextSpan> UtteranceSpans(string text)
     {
         List<TextSpan> spans = [];
-        OpenSpan? quote = null;
+        List<OpenQuote> quotes = [];
         int lineStart = 0;
         foreach (string rawLine in text.Split('\n'))
         {
             string line = rawLine.Trim();
-            if (quote is { } carried && StartsWithQuoteOpener(line))
+            if (quotes.Count > 0 && StartsWithQuoteOpener(line))
             {
-                AddQuoted(spans, carried, lineStart);
-                quote = null;
+                CloseAll(spans, quotes, lineStart);
             }
 
             int bracket = -1;
@@ -167,18 +166,8 @@ public static partial class ChapterBlockPlanner
             {
                 char character = rawLine[offset];
                 int position = lineStart + offset;
-                if (IsQuoteMarker(character))
+                if (HandleQuote(character, position, text, spans, quotes))
                 {
-                    if (quote is { } openQuote)
-                    {
-                        AddQuoted(spans, openQuote, position + 1);
-                        quote = null;
-                    }
-                    else
-                    {
-                        quote = new OpenSpan(position);
-                    }
-
                     continue;
                 }
 
@@ -243,22 +232,113 @@ public static partial class ChapterBlockPlanner
             lineStart += rawLine.Length + 1;
         }
 
-        if (quote is { } trailingQuote)
-        {
-            AddQuoted(spans, trailingQuote, text.Length);
-        }
-
+        CloseAll(spans, quotes, text.Length);
         return spans;
     }
 
     private static bool StartsWithQuoteOpener(string line) =>
         line.Length > 0 && line[0] is '"' or '“' or '«' or '„' or '‘' or '‹';
 
-    private static bool IsQuoteMarker(char character) =>
-        character is '"' or '“' or '”' or '«' or '»' or '„' or '‘' or '‹' or '›';
+    private static bool HandleQuote(
+        char character,
+        int position,
+        string text,
+        List<TextSpan> spans,
+        List<OpenQuote> quotes)
+    {
+        switch (character)
+        {
+            case '"':
+                if (!CloseQuote(QuoteKind.Straight, position, spans, quotes))
+                {
+                    quotes.Add(new OpenQuote(QuoteKind.Straight, position));
+                }
 
-    private static void AddQuoted(List<TextSpan> spans, OpenSpan open, int end) =>
-        spans.Add(new TextSpan(open.Start, end));
+                return true;
+            case '“':
+                if (!CloseQuote(QuoteKind.GermanDouble, position, spans, quotes))
+                {
+                    quotes.Add(new OpenQuote(QuoteKind.CurlyDouble, position));
+                }
+
+                return true;
+            case '”':
+                if (!CloseQuote(QuoteKind.CurlyDouble, position, spans, quotes))
+                {
+                    CloseQuote(QuoteKind.GermanDouble, position, spans, quotes);
+                }
+
+                return true;
+            case '„':
+                quotes.Add(new OpenQuote(QuoteKind.GermanDouble, position));
+                return true;
+            case '«':
+                quotes.Add(new OpenQuote(QuoteKind.Guillemet, position));
+                return true;
+            case '»':
+                CloseQuote(QuoteKind.Guillemet, position, spans, quotes);
+                return true;
+            case '‘':
+                quotes.Add(new OpenQuote(QuoteKind.Single, position));
+                return true;
+            case '’':
+                if (!IsIntraWordApostrophe(text, position))
+                {
+                    CloseQuote(QuoteKind.Single, position, spans, quotes);
+                }
+
+                return true;
+            case '‹':
+                quotes.Add(new OpenQuote(QuoteKind.Single, position));
+                return true;
+            case '›':
+                CloseQuote(QuoteKind.Single, position, spans, quotes);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool CloseQuote(
+        QuoteKind kind,
+        int position,
+        List<TextSpan> spans,
+        List<OpenQuote> quotes)
+    {
+        for (int index = quotes.Count - 1; index >= 0; index--)
+        {
+            if (quotes[index].Kind != kind)
+            {
+                continue;
+            }
+
+            for (int nested = quotes.Count - 1; nested >= index; nested--)
+            {
+                spans.Add(new TextSpan(quotes[nested].Start, position + 1));
+            }
+
+            quotes.RemoveRange(index, quotes.Count - index);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void CloseAll(List<TextSpan> spans, List<OpenQuote> quotes, int end)
+    {
+        foreach (OpenQuote quote in quotes)
+        {
+            spans.Add(new TextSpan(quote.Start, end));
+        }
+
+        quotes.Clear();
+    }
+
+    private static bool IsIntraWordApostrophe(string text, int position) =>
+        position > 0
+        && position + 1 < text.Length
+        && char.IsLetterOrDigit(text[position - 1])
+        && char.IsLetterOrDigit(text[position + 1]);
 
     private static void AddConditional(List<TextSpan> spans, string text, int start, int end)
     {
@@ -297,7 +377,16 @@ public static partial class ChapterBlockPlanner
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ThoughtVerb();
 
-    private readonly record struct OpenSpan(int Start);
+    private enum QuoteKind
+    {
+        Straight,
+        CurlyDouble,
+        GermanDouble,
+        Guillemet,
+        Single,
+    }
+
+    private readonly record struct OpenQuote(QuoteKind Kind, int Start);
 
     private readonly record struct TextSpan(int Start, int End);
 }

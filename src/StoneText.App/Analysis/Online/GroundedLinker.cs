@@ -66,6 +66,12 @@ internal static class GroundedLinker
             for (int rightIndex = leftIndex + 1; rightIndex < facts.Count; rightIndex++)
             {
                 ClusterFacts right = facts[rightIndex];
+                if (left.Cluster.BlockIndices.Overlaps(right.Cluster.BlockIndices)
+                    || HasGenderConflict(left.Genders, right.Genders))
+                {
+                    continue;
+                }
+
                 (int Min, int Max) key = (left.Ordinal, right.Ordinal);
                 int gap = SpeakerClusters.ChapterGap(left.Cluster, right.Cluster);
                 Consider(unique, key, left, right, GroundedTrigger.Exact, left.ExactWith(right, gap));
@@ -418,6 +424,18 @@ internal static class GroundedLinker
             HasNamedViewpoint = cluster.Occurrences.Any(
                 occurrence => occurrence.Viewpoint && StageOneProjection.IsProperName(occurrence.Name));
 
+            HashSet<string> genders = new(StringComparer.Ordinal);
+            foreach (StageOneOccurrence occurrence in cluster.Occurrences)
+            {
+                string gender = occurrence.Gender.Trim().ToLowerInvariant();
+                if (gender is "male" or "female")
+                {
+                    genders.Add(gender);
+                }
+            }
+
+            Genders = genders;
+
             HashSet<string> aliasSet = new(StringComparer.OrdinalIgnoreCase);
             foreach (StageOneOccurrence occurrence in cluster.Occurrences)
             {
@@ -482,6 +500,8 @@ internal static class GroundedLinker
         internal int Passages { get; }
 
         internal bool HasNamedViewpoint { get; }
+
+        internal HashSet<string> Genders { get; }
 
         internal HashSet<string> AliasSet { get; }
 

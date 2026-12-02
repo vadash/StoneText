@@ -80,6 +80,8 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         int completedBlocks = 0;
         int completedChapters = 0;
         object progressGate = new();
+        string lastStageOne = "";
+        const int StageOneShare = 85;
 
         void Report()
         {
@@ -87,10 +89,12 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             {
                 int doneBlocks = Volatile.Read(ref completedBlocks);
                 int doneChapters = Volatile.Read(ref completedChapters);
+                string stage = "stage 1 " + doneBlocks + "/" + blocks.Count + " blocks, "
+                    + doneChapters + "/" + chapterOrder.Length + " chapters";
+                lastStageOne = stage;
                 progress?.Report(new WorkerProtocol.AnalysisProgress(
-                    doneBlocks * 100 / Math.Max(1, blocks.Count),
-                    "stage 1 " + doneBlocks + "/" + blocks.Count + " blocks, "
-                        + doneChapters + "/" + chapterOrder.Length + " chapters"));
+                    doneBlocks * StageOneShare / Math.Max(1, blocks.Count),
+                    stage));
             }
         }
 
@@ -212,14 +216,30 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
 
         StageOneLocalResult local = StageOneProjection.Build(blocks, responses);
         IReadOnlyList<SpeakerCluster> clusters = SpeakerClusters.Fold(local.Occurrences);
+        bool stageTwoReported = false;
         clusters = await GroundedLinker.LinkAsync(
             clusters,
             wire,
             options.Streaming,
-            (done, total) => progress?.Report(new WorkerProtocol.AnalysisProgress(
-                100,
-                "stage 2 " + done + "/" + total + " batches")),
+            (done, total) =>
+            {
+                stageTwoReported = true;
+                progress?.Report(new WorkerProtocol.AnalysisProgress(
+                    StageOneShare + done * (100 - StageOneShare) / total,
+                    "stage 2 " + done + "/" + total + " batches"));
+            },
             cancellationToken).ConfigureAwait(false);
+        if (!stageTwoReported && progress is not null)
+        {
+            string stage;
+            lock (progressGate)
+            {
+                stage = lastStageOne;
+            }
+
+            progress.Report(new WorkerProtocol.AnalysisProgress(100, stage));
+        }
+
         AnalysisResult result = SpeakerClusters.Project(clusters, local.UnknownSpans, failedBlocks);
         Log.Information(
             "Online pipeline {OnlineEvent}: {ElapsedMs} ms, stage 1 produced {Characters} characters and {UnknownSpans} unknown spans across {Blocks} blocks.",
@@ -247,35 +267,34 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
 
     /// <summary>
     /// The acceptance gate over one parsed reply: at least 90% of the returned assignment entries
-    /// are "U" or a declared speaker id, the assignments cover at least 50% of the block's keyed
-    /// sentences, and a keyed block returns at least one entry. An all-"U" reply passes when it
-    /// covers the keyed sentences.
+    /// name a keyed line and carry "U" or a declared speaker id, the valid assignments cover at
+    /// least 50% of the block's keyed sentences, and a keyed block returns at least one entry. An
+    /// all-"U" reply passes when it covers the keyed sentences.
     /// </summary>
     private static bool PassesGate(StageOneResult reply, ChapterBlock block)
     {
         HashSet<string> declared = [.. reply.Speakers.Select(speaker => speaker.Id)];
+        HashSet<string> keyedKeys = [.. block.Sentences
+            .Where(sentence => sentence.Key is not null)
+            .Select(sentence => sentence.Key!)];
         int returned = reply.Assignments.Count;
-        int valid = reply.Assignments.Values.Count(
-            code => string.Equals(code, "U", StringComparison.Ordinal) || declared.Contains(code));
-        int keyed = 0;
+        int valid = reply.Assignments.Count(assignment =>
+            keyedKeys.Contains(assignment.Key)
+            && (string.Equals(assignment.Value, "U", StringComparison.Ordinal)
+                || declared.Contains(assignment.Value)));
         int covered = 0;
-        foreach (KeyedSentence sentence in block.Sentences)
+        foreach (string key in keyedKeys)
         {
-            if (sentence.Key is null)
-            {
-                continue;
-            }
-
-            keyed++;
-            if (reply.Assignments.ContainsKey(sentence.Key))
+            if (reply.Assignments.TryGetValue(key, out string? code)
+                && (string.Equals(code, "U", StringComparison.Ordinal) || declared.Contains(code)))
             {
                 covered++;
             }
         }
 
         return valid * 100 >= returned * 90
-            && covered * 2 >= keyed
-            && (keyed == 0 || returned > 0);
+            && covered * 2 >= keyedKeys.Count
+            && (keyedKeys.Count == 0 || returned > 0);
     }
 
     /// <summary>One chapter's spine position and its planned blocks in block-index order.</summary>

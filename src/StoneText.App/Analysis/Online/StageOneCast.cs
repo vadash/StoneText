@@ -201,9 +201,10 @@ internal static class StageOneCast
 
     /// <summary>
     /// Builds the previous wave's recent cast. Chapters scan from the highest spine index down,
-    /// skipping chapters with no keyed lines, a failed block, or no active non-System speaker.
-    /// The first qualifying chapter contributes the active speakers of its last successful keyed
-    /// block, filtered to proper names and capped at 5. An empty filtered list omits the cast.
+    /// skipping chapters with no keyed lines, a failed block, or no usable proper-name speaker.
+    /// Each chapter scans its blocks from the last one backward and returns the first block with
+    /// active proper-name, non-protagonist, non-system speakers, capped at 5. An empty result
+    /// omits the cast.
     /// </summary>
     internal static IReadOnlyList<StageOneCastSpeaker> BuildRecentCast(
         IReadOnlyList<StageOneChapterCast> chapters)
@@ -212,42 +213,31 @@ internal static class StageOneCast
 
         foreach (StageOneChapterCast chapter in chapters.OrderByDescending(chapter => chapter.SpineIndex))
         {
-            if (chapter.Failed.Count > 0
-                || !chapter.Blocks.Any(block => block.Sentences.Any(sentence => sentence.Key is not null)))
+            if (chapter.Failed.Count > 0)
             {
                 continue;
             }
 
-            List<StageOneCastActor> chapterActors = [];
-            foreach (ChapterBlock block in chapter.Blocks)
+            for (int index = chapter.Blocks.Count - 1; index >= 0; index--)
             {
-                if (chapter.Replies.TryGetValue(block.BlockIndex, out StageOneResult? reply))
+                ChapterBlock block = chapter.Blocks[index];
+                if (!block.Sentences.Any(sentence => sentence.Key is not null)
+                    || !chapter.Replies.TryGetValue(block.BlockIndex, out StageOneResult? reply))
                 {
-                    chapterActors.AddRange(ActiveSpeakers(block, reply));
+                    continue;
+                }
+
+                List<StageOneCastSpeaker> speakers = [.. ActiveSpeakers(block, reply)
+                    .Where(actor => !StageOneProjection.IsSystemLabel(actor.Name)
+                        && !StageOneProjection.IsProtagonist(actor.Name)
+                        && StageOneProjection.IsProperName(actor.Name))
+                    .Take(MaxRecentCast)
+                    .Select(actor => new StageOneCastSpeaker(actor.Name.Trim(), actor.Gender, []))];
+                if (speakers.Count > 0)
+                {
+                    return speakers;
                 }
             }
-
-            if (!chapterActors.Any(actor => !StageOneProjection.IsSystemLabel(actor.Name)))
-            {
-                continue;
-            }
-
-            ChapterBlock? lastBlock = chapter.Blocks
-                .Where(block => block.Sentences.Any(sentence => sentence.Key is not null)
-                    && chapter.Replies.ContainsKey(block.BlockIndex))
-                .OrderByDescending(block => block.BlockIndex)
-                .FirstOrDefault();
-            if (lastBlock is null)
-            {
-                continue;
-            }
-
-            return [.. ActiveSpeakers(lastBlock, chapter.Replies[lastBlock.BlockIndex])
-                .Where(actor => !StageOneProjection.IsSystemLabel(actor.Name)
-                    && !StageOneProjection.IsProtagonist(actor.Name)
-                    && StageOneProjection.IsProperName(actor.Name))
-                .Take(MaxRecentCast)
-                .Select(actor => new StageOneCastSpeaker(actor.Name.Trim(), actor.Gender, []))];
         }
 
         return [];

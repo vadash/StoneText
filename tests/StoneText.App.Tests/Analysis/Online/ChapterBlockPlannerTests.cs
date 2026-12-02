@@ -226,6 +226,39 @@ public sealed class ChapterBlockPlannerTests
     }
 
     [Fact]
+    public void Plan_keeps_nested_single_quotes_from_carrying_into_narration()
+    {
+        Chapter chapter = new(0, "“Wait, ‘hello’ she said.”\nThe rain keeps falling.");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.Equal([true, false], block.Sentences.Select(sentence => sentence.Key is not null));
+    }
+
+    [Fact]
+    public void Plan_keeps_nested_guillemets_inside_double_quotes()
+    {
+        Chapter chapter = new(0, "“She said, «Bonjour» calmly.”\nThe rain keeps falling.");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.Equal([true, false], block.Sentences.Select(sentence => sentence.Key is not null));
+    }
+
+    [Fact]
+    public void Plan_closes_curly_single_quoted_dialogue_at_its_closing_mark()
+    {
+        Chapter chapter = new(0, "‘Don’t go,’ she said.\nThe rain keeps falling.");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.Equal([true, false], block.Sentences.Select(sentence => sentence.Key is not null));
+    }
+
+    [Fact]
     public void Plan_keys_cyrillic_guillemet_dialogue()
     {
         Chapter chapter = new(0, "«Привет,» — сказал он.\nОн кивнул.");
