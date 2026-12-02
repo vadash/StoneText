@@ -1,0 +1,128 @@
+namespace StoneText.App.Analysis.Online;
+
+/// <summary>
+/// Stage 1: reads one chapter block as keyed utterance lines plus bare narration, finds only the
+/// characters who actually speak, think, or emit system text, and assigns each keyed utterance
+/// line to a block-local speaker. Later stages consume the local speakers and assignments.
+/// </summary>
+public static class StageOnePrompt
+{
+    public const string Role = """
+stage 1: find only the characters who actually **speak**, **think**, or emit **system text** in <lines>, then assign each keyed utterance line to its local speaker.
+
+method:
+* read <lines> in order; a line that starts with "[key]" is an assignable utterance, and a bare line is narration context.
+* a keyed line may mix narration with speech; assign it to the character who speaks, thinks, or emits the system text.
+* use local ids "S1", "S2", ... in first-appearance order; "U" means an unknown or unnamed speaker.
+* a mentioned-only name, a vocative, a possessive, or a name inside another speaker's quote is not a speaker and not an alias.
+* merge obvious aliases of one speaker into one entry; keep "name" as the best proper name and omit it from "aliases".
+""";
+
+    public const string Rules = """
+## What counts as a speaker
+* a character who speaks, thinks, or emits system text in <lines> -> include as a local speaker.
+* mentioned-only names -> skip; they are neither speakers nor aliases.
+* vocatives inside a quote ("Ajax, hold the gate.") -> skip the addressed name.
+* possessives ("Grant's sword") -> skip the owner name unless that character also speaks or thinks.
+* names inside another speaker's quote -> skip; quoting a name does not make that name a speaker.
+
+## Local ids and assignments
+* local speaker ids -> "S1", "S2", ... in first-appearance order; "U" is reserved for an unknown or unnamed speaker and never appears in "speakers".
+* keyed line ("[key] text") -> assign its key to the local speaker id, or to "U" when no speaker can be identified.
+* line without a key -> context only; never an assignment target and never a source of a speaker.
+* keyed line that mixes narration with a quote or thought -> assign only the speaking, thinking, or system character.
+* a keyed line with no identifiable speaker -> omit its assignment; the caller treats an omitted assignment as unknown.
+* narration may identify a speaker through a speech tag or action beat; use it to assign the adjacent keyed line.
+
+## Speaker fields
+* "name": best proper name, keeping the source script and spelling.
+* "aliases": other proper names or titles for the same speaker, excluding "name".
+* "gender": strictly "male", "female", or "unknown".
+* "viewpoint": true only for the first-person "I" narrator of the block, otherwise false.
+""";
+
+    public const string SchemaText = """
+{
+  "reasoning": null,
+  "speakers": [
+    {
+      "id": "S1",
+      "name": "Best Name",
+      "aliases": ["Other Name", "Title"],
+      "gender": "male",
+      "viewpoint": false
+    }
+  ],
+  "assignments": {
+    "k7": "S1",
+    "v9": "U"
+  }
+}
+
+* **reasoning**: null or one short note about an ambiguous or corrected assignment.
+* **speakers**: only characters who actually speak, think, or emit system text in <lines>; "U" is never declared here.
+* **assignments**: every assigned key maps to a local speaker id or "U"; a keyed line with no speaker may be omitted.
+* **ids**: "S1", "S2", ... are block-local; never reuse a roster id or invent a name.
+""";
+
+    public static IReadOnlyList<OnlinePromptExample> GetExamples() =>
+    [
+        new(
+            """
+[k7] "Almost," he replied, checking the green indicator.
+He folded his hands in his lap.
+[3q] "Tell Ajax to hold the outer gate."
+[v9] "On it, Majesty!" a guard near the hatch barked.
+[m2] [Alert: Docking Bay 4 Pressurized]
+""".Trim(),
+            """
+{
+  "reasoning": null,
+  "speakers": [
+    {
+      "id": "S1",
+      "name": "Grant",
+      "aliases": ["Prince Grantyde"],
+      "gender": "male",
+      "viewpoint": false
+    }
+  ],
+  "assignments": {
+    "k7": "S1",
+    "v9": "U"
+  }
+}
+""".Trim(),
+            "(EN/StageOne)"),
+    ];
+
+    /// <summary>
+    /// Renders one keyed line as "[key] text" and one narration line as its bare text. A block
+    /// with no keyed lines renders as all bare narration, because the runner decides what to send.
+    /// </summary>
+    public static string FormatLines(IReadOnlyList<KeyedSentence> sentences) =>
+        string.Join(
+            "\n",
+            sentences.Select(sentence => sentence.Key is null
+                ? sentence.Text
+                : "[" + sentence.Key + "] " + sentence.Text));
+
+    public static IReadOnlyList<OnlinePromptMessage> BuildMessages(
+        ChapterBlock block,
+        bool repeatPrompt = false)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        string systemBody = PromptTopology.AssembleSystemPrompt(
+            Role,
+            PromptTopology.FormatExamples(GetExamples()));
+        string user = "<lines>\n" + FormatLines(block.Sentences) + "\n</lines>";
+        string previousContext = PromptTopology.FormatOverlapContext(block.OverlapSentences);
+        if (previousContext.Length > 0)
+        {
+            user += "\n\n" + previousContext;
+        }
+
+        user += "\n\n" + PromptTopology.AssembleUserConstraints(Rules, SchemaText);
+        return PromptTopology.BuildMessages(systemBody, user, repeatPrompt);
+    }
+}

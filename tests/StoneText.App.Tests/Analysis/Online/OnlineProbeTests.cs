@@ -88,15 +88,26 @@ public sealed class OnlineProbeTests
     }
 
     [Fact]
-    public void Probe_block_is_fixed_tiny_with_one_dialogue_passage()
+    public void Probe_sends_the_stage_one_contract()
     {
         IReadOnlyList<OnlinePromptMessage> messages = OnlineProbe.BuildProbeMessages();
 
         Assert.Equal(2, messages.Count);
+        string system = messages[0].Content;
         string user = messages[1].Content;
-        Assert.Contains(OnlineProbe.ProbeText.Trim(), user, StringComparison.Ordinal);
-        Assert.Contains("\"", OnlineProbe.ProbeText, StringComparison.Ordinal);
-        Assert.True(OnlineProbe.ProbeText.Length < 500, "Probe stays a fixed tiny block.");
+        Assert.Contains("stage 1", system, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"speakers\"", system, StringComparison.Ordinal);
+        Assert.Contains("\"assignments\"", system, StringComparison.Ordinal);
+
+        string keyed = Assert.Single(
+            user.Split('\n'),
+            line => line.Contains("\"Did you sleep well?\"", StringComparison.Ordinal));
+        Assert.Matches(@"^\[[0-9a-z]{2,3}\] ", keyed);
+        Assert.Contains(user.Split('\n'), line => line == "Morning light filled the kitchen.");
+        Assert.Contains(user.Split('\n'), line => line == "Jon nodded and poured the tea.");
+        Assert.DoesNotContain("(narration)", user, StringComparison.Ordinal);
+        Assert.Contains("\"speakers\"", user, StringComparison.Ordinal);
+        Assert.Contains("\"assignments\"", user, StringComparison.Ordinal);
     }
 
     [Fact]

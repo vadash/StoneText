@@ -1,12 +1,13 @@
 using System.Diagnostics;
 using System.Net.Http;
 using System.Globalization;
+using StoneText.App.BookProcessing;
 
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>
 /// The one-request first-entry probe behind the Settings Test LLM action: a fixed tiny
-/// block through the pass's own extract request builder, sent through the first valid
+/// block through the pass's own Stage 1 request builder, sent through the first valid
 /// entry only. A failure on that entry is reported under its own name; the next entry
 /// is never touched. The probe writes nothing: the returned line is its only effect.
 /// </summary>
@@ -19,9 +20,12 @@ public static class OnlineProbe
     public const string ProbeText =
         "Morning light filled the kitchen. \"Did you sleep well?\" Mara asked. Jon nodded and poured the tea.";
 
-    /// <summary>Builds the probe prompt through the extract pass's own request builder.</summary>
-    public static IReadOnlyList<OnlinePromptMessage> BuildProbeMessages() =>
-        ExtractPrompt.BuildExtractPrompt(ProbeText);
+    /// <summary>Builds the Stage 1 probe prompt from one fixed chapter block.</summary>
+    public static IReadOnlyList<OnlinePromptMessage> BuildProbeMessages()
+    {
+        IReadOnlyList<ChapterBlock> blocks = ChapterBlockPlanner.Plan([new Chapter(0, ProbeText)]);
+        return StageOnePrompt.BuildMessages(blocks[0]);
+    }
 
     /// <summary>
     /// Runs the probe once through the first entry in line order and formats the one
