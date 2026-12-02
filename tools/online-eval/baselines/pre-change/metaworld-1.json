@@ -1,0 +1,1006 @@
+{
+  "run": "metaworld-1",
+  "head": "7e10e8672ddd2dd0d5cf971cc3feeff34b5534d8",
+  "capturedAt": "2026-12-02T16:56:55.4545065\u002B00:00",
+  "entries": [
+    {
+      "name": "nvidia-01",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-02",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-03",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-04",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-05",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-06",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-07",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-08",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-09",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-10",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-11",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-12",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-13",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-14",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-15",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-16",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-17",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-18",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-19",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    }
+  ],
+  "concurrency": 4,
+  "chapters": [
+    {
+      "fixture": "metaworld/01-some-things-begin-somethings-end.json",
+      "sourceSpine": 4,
+      "title": "Chapter 1 - Some Things Begin, Somethings End",
+      "index": 0,
+      "keyed": [
+        {
+          "text": "\u201CJudging whether life is or is not worth living, that is the fundamental question of philosophy.\u201D",
+          "spineIndex": 0,
+          "charStart": 47,
+          "charEnd": 144
+        },
+        {
+          "text": "\u201COh my, you\u2019re awake.\u201D",
+          "spineIndex": 0,
+          "charStart": 2179,
+          "charEnd": 2201
+        },
+        {
+          "text": "\u201CI\u2019ll inform the doctor right away.\u201D",
+          "spineIndex": 0,
+          "charStart": 2300,
+          "charEnd": 2336
+        },
+        {
+          "text": "From the name tag, she was apparently in a place called \u201CSt Marten\u2019s Children\u2019s Hospital\u201D.",
+          "spineIndex": 0,
+          "charStart": 2490,
+          "charEnd": 2580
+        },
+        {
+          "text": "\u201CAh, our little bird is awake. I have good news, and bad news,\u201D the weedy voice of her guilty-looking physician spoke through his spectacles.",
+          "spineIndex": 0,
+          "charStart": 2835,
+          "charEnd": 2976
+        },
+        {
+          "text": "\u201CWe\u2019ve treated your injuries as required by the Emergency Medical Treatment and Active Labour Act, then we found out that you have no insurance\u2026 Fortunately, someone offered to pay your operating expense, but the aftercare is still outstanding\u2026 As you are a ward of the state\u2026\u201D",
+          "spineIndex": 0,
+          "charStart": 2977,
+          "charEnd": 3254
+        },
+        {
+          "text": "\u201C... But don\u2019t worry about all that. For now, all of us here at St Marten\u2019s will fight to make you whole again. Of course, there are some caveats. You may be asked to sign something once you recover. That is, unless your caseworker...\u201D",
+          "spineIndex": 0,
+          "charStart": 3529,
+          "charEnd": 3764
+        },
+        {
+          "text": "\u201CAlright, Doctor Mills, that\u2019s enough. Nwam needs rest, can\u2019t you see that? I think her ibuprofen is wearing off\u2026\u201D The nurse said.",
+          "spineIndex": 0,
+          "charStart": 3966,
+          "charEnd": 4096
+        },
+        {
+          "text": "\u201CAre you in pain, Miss?\u201D",
+          "spineIndex": 0,
+          "charStart": 4129,
+          "charEnd": 4153
+        },
+        {
+          "text": "\u201CSo er\u2026 that\u2019s the good news,\u201D her physician said happily.",
+          "spineIndex": 0,
+          "charStart": 4239,
+          "charEnd": 4297
+        },
+        {
+          "text": "\u201CNow that we don\u2019t have to worry about your insurance, you\u2019ll get more than just Tylenol.\u201D",
+          "spineIndex": 0,
+          "charStart": 4298,
+          "charEnd": 4388
+        },
+        {
+          "text": "\u201CHa\u2026 that was a joke. Let\u2019s do a head-to-toe, and I\u2019ll see if we can ease your, ah\u2026 discomfort.\u201D",
+          "spineIndex": 0,
+          "charStart": 4454,
+          "charEnd": 4550
+        },
+        {
+          "text": "\u201CNurse Bessey, privacy curtain, please. Now\u2026 look at my finger. Try to follow it\u2026 good\u2026 now\u2026\u201D",
+          "spineIndex": 0,
+          "charStart": 4700,
+          "charEnd": 4793
+        },
+        {
+          "text": "\u201CIs this your name?\u201D",
+          "spineIndex": 0,
+          "charStart": 4856,
+          "charEnd": 4876
+        },
+        {
+          "text": "\u201COh\u2026\u201D",
+          "spineIndex": 0,
+          "charStart": 5051,
+          "charEnd": 5056
+        },
+        {
+          "text": "\u201CIs this NOT your name? Little lady?\u201D",
+          "spineIndex": 0,
+          "charStart": 5090,
+          "charEnd": 5127
+        },
+        {
+          "text": "\u201CEr\u2026 Bessey?\u201D",
+          "spineIndex": 0,
+          "charStart": 5237,
+          "charEnd": 5250
+        },
+        {
+          "text": "\u201CI\u2019ll speak to Doctor Harper about what medications he may recommend. We\u2019ll need a CT Scan. Can you\u2026\u201D",
+          "spineIndex": 0,
+          "charStart": 5271,
+          "charEnd": 5372
+        },
+        {
+          "text": "\u201CI can.\u201D",
+          "spineIndex": 0,
+          "charStart": 5374,
+          "charEnd": 5382
+        },
+        {
+          "text": "\u201CNow, now, Eppie. I know it\u0027s scary. When the ambulance brought you in, we were almost ready to give you up, but Doctor Harper insisted that we could give you a future, and here we are. A great many people have, despite everything",
+          "spineIndex": 0,
+          "charStart": 5713,
+          "charEnd": 5943
+        },
+        {
+          "text": "done more than what was necessary to keep you in this world. Insurance or no, we\u2019ll take care of you, at least until you can take care of yourself. Do you understand?\u201D",
+          "spineIndex": 0,
+          "charStart": 5945,
+          "charEnd": 6112
+        },
+        {
+          "text": "\u201CGood girl. You survive now. Don\u2019t think about anything else. Only the living can worry about what comes next.\u201D",
+          "spineIndex": 0,
+          "charStart": 6157,
+          "charEnd": 6268
+        },
+        {
+          "text": "\u201CRest. I\u2019ll bring Dr Mills around after breakfast, after you\u2019ve had ten hours of sleep and a meal. Don\u2019t be too harsh on him. He\u2019s a sh\u1ECBsh\u1ECB pincher",
+          "spineIndex": 0,
+          "charStart": 6307,
+          "charEnd": 6454
+        },
+        {
+          "text": "but his heart\u2019s in the right place. Now rest. Nothing will make us happier than to see you walk out of here on your own two feet. Blink if we\u2019re on the same page.\u201D",
+          "spineIndex": 0,
+          "charStart": 6456,
+          "charEnd": 6619
+        },
+        {
+          "text": "\u201COh, bless you, sweetheart.\u201D",
+          "spineIndex": 0,
+          "charStart": 6635,
+          "charEnd": 6663
+        },
+        {
+          "text": "\u201CThank you, Eppie. It means a lot to us.\u201D",
+          "spineIndex": 0,
+          "charStart": 6702,
+          "charEnd": 6743
+        },
+        {
+          "text": "[SYSTEM MESSAGE]",
+          "spineIndex": 0,
+          "charStart": 6932,
+          "charEnd": 6948
+        },
+        {
+          "text": "\u201CDo You Believe in Karma?\u201D",
+          "spineIndex": 0,
+          "charStart": 6950,
+          "charEnd": 6976
+        },
+        {
+          "text": "[YES] / Spend Causality to obtain Potential.",
+          "spineIndex": 0,
+          "charStart": 7518,
+          "charEnd": 7562
+        },
+        {
+          "text": "[No] / Oblivion awaits",
+          "spineIndex": 0,
+          "charStart": 7603,
+          "charEnd": 7625
+        },
+        {
+          "text": "[No] Selected / Oblivion awaits in 3\u2026 2\u2026",
+          "spineIndex": 0,
+          "charStart": 7900,
+          "charEnd": 7940
+        },
+        {
+          "text": "[YES] Selected.",
+          "spineIndex": 0,
+          "charStart": 8094,
+          "charEnd": 8109
+        },
+        {
+          "text": "Exchange complete. [Vitality \u002B2]",
+          "spineIndex": 0,
+          "charStart": 8328,
+          "charEnd": 8360
+        },
+        {
+          "text": "Euphemia Fontaine [Lana Zacanissian]",
+          "spineIndex": 0,
+          "charStart": 8438,
+          "charEnd": 8474
+        },
+        {
+          "text": "TRAITS :: [Prophet of Profits] [Crippled] [Silenced]",
+          "spineIndex": 0,
+          "charStart": 8871,
+          "charEnd": 8923
+        },
+        {
+          "text": "Inactive :: [Weak Willed] [Demure] [Fearful]",
+          "spineIndex": 0,
+          "charStart": 8924,
+          "charEnd": 8968
+        },
+        {
+          "text": "[YES] / To expend Karmic Causality on Roulette",
+          "spineIndex": 0,
+          "charStart": 9991,
+          "charEnd": 10037
+        },
+        {
+          "text": "\u201CYES!\u201D",
+          "spineIndex": 0,
+          "charStart": 10200,
+          "charEnd": 10206
+        },
+        {
+          "text": "[YES] Selected.",
+          "spineIndex": 0,
+          "charStart": 10386,
+          "charEnd": 10401
+        },
+        {
+          "text": "\u0022There are darknesses in life, and there are lights, and you are one of the lights, the light of all lights.\u0022",
+          "spineIndex": 0,
+          "charStart": 10465,
+          "charEnd": 10574
+        },
+        {
+          "text": "[Songstress]",
+          "spineIndex": 0,
+          "charStart": 10689,
+          "charEnd": 10701
+        },
+        {
+          "text": "What she did not know, nor cared for, was that the song\u2019s iconic title was an English corruption of \u0022qu\u00E9 ser\u00E1, ser\u00E1\u0022, first used by the Church of St Nicolas as a motto.",
+          "spineIndex": 0,
+          "charStart": 11080,
+          "charEnd": 11248
+        },
+        {
+          "text": "Livingston had deliberately taken the original inscription in Italian and then added a Spanish flair because, apparently, there were \u201Cmany Spanish-speaking people in the world\u0022.",
+          "spineIndex": 0,
+          "charStart": 11249,
+          "charEnd": 11426
+        },
+        {
+          "text": "[Songstress]?",
+          "spineIndex": 0,
+          "charStart": 11717,
+          "charEnd": 11730
+        },
+        {
+          "text": "At any rate, [Songstress]?",
+          "spineIndex": 0,
+          "charStart": 12096,
+          "charEnd": 12122
+        },
+        {
+          "text": "[Songstress]",
+          "spineIndex": 0,
+          "charStart": 12124,
+          "charEnd": 12136
+        },
+        {
+          "text": "Lana rubbed her eyes, but the \u201Cscreen\u201D did not wobble.",
+          "spineIndex": 0,
+          "charStart": 12449,
+          "charEnd": 12503
+        },
+        {
+          "text": "[SYSTEM MESSAGE]",
+          "spineIndex": 0,
+          "charStart": 12686,
+          "charEnd": 12702
+        },
+        {
+          "text": "\u201CDo You Believe in Karma?\u201D",
+          "spineIndex": 0,
+          "charStart": 12704,
+          "charEnd": 12730
+        },
+        {
+          "text": "\u201CWhat does that mean?\u201D a voice that could only be hers spoke to the curtain.",
+          "spineIndex": 0,
+          "charStart": 13119,
+          "charEnd": 13195
+        },
+        {
+          "text": "\u201CWhat the hell is even Karma?\u201D",
+          "spineIndex": 0,
+          "charStart": 13196,
+          "charEnd": 13226
+        },
+        {
+          "text": "[SYSTEM MESSAGE]",
+          "spineIndex": 0,
+          "charStart": 13228,
+          "charEnd": 13244
+        },
+        {
+          "text": "\u201CMe? I am just a face for the Entertainment Fundies. Everything I enabled were beautiful compromise\u2026 It\u2019s not like I killed anyone. Is this because we sold the IP to the tech bros? Everyone was pardoned",
+          "spineIndex": 0,
+          "charStart": 13382,
+          "charEnd": 13584
+        },
+        {
+          "text": "if you must know. The President didn\u2019t even use an autopen. If this is why I am here instead of in an actual hospital, I object.\u201D",
+          "spineIndex": 0,
+          "charStart": 13586,
+          "charEnd": 13715
+        },
+        {
+          "text": "[SYSTEM MESSAGE]",
+          "spineIndex": 0,
+          "charStart": 13717,
+          "charEnd": 13733
+        },
+        {
+          "text": "\u201CHold up,\u201D Lana\u2019s throat grew suddenly dry once more.",
+          "spineIndex": 0,
+          "charStart": 14502,
+          "charEnd": 14555
+        },
+        {
+          "text": "\u201CIs this divine judgement? If so\u2026 what denomination are you? I went to Church a dozen times, if you must know. I donated millions to the Church-led PACs. I\u2019ll convert, right now, if needed.\u201D",
+          "spineIndex": 0,
+          "charStart": 14556,
+          "charEnd": 14746
+        },
+        {
+          "text": "\u201CWhat happens when\u2026 I am out of [Dasein]?\u201D",
+          "spineIndex": 0,
+          "charStart": 15146,
+          "charEnd": 15188
+        },
+        {
+          "text": "[SYSTEM MESSAGE]",
+          "spineIndex": 0,
+          "charStart": 15190,
+          "charEnd": 15206
+        },
+        {
+          "text": "\u201CAh, that\u2019s not so bad. At least it\u0027s not hell\u2026 So I guess the powers that be ain\u2019t our brand of Christianity\u2026\u201D",
+          "spineIndex": 0,
+          "charStart": 15241,
+          "charEnd": 15352
+        },
+        {
+          "text": "[SYSTEM MESSAGE]",
+          "spineIndex": 0,
+          "charStart": 15354,
+          "charEnd": 15370
+        },
+        {
+          "text": "\u201CWhat the fu\u2014\u201D Lana\u2019s eyes darted from screen to room, to the dark silhouette of her body covered by the white, perforated sheet, then back to the \u201Cscreen\u201D.",
+          "spineIndex": 0,
+          "charStart": 15435,
+          "charEnd": 15591
+        },
+        {
+          "text": "\u201CI see.\u201D",
+          "spineIndex": 0,
+          "charStart": 15789,
+          "charEnd": 15797
+        },
+        {
+          "text": "\u201CSo, is this like Groundhog Day? I know it isn\u2019t a do-over. Are we even on Earth?\u201D",
+          "spineIndex": 0,
+          "charStart": 15812,
+          "charEnd": 15894
+        },
+        {
+          "text": "\u201CHello? System Sir? Ma\u2019am? Sir, They? Oh my\u2014\u201D",
+          "spineIndex": 0,
+          "charStart": 15929,
+          "charEnd": 15974
+        },
+        {
+          "text": "\u201C[Health]?\u201D",
+          "spineIndex": 0,
+          "charStart": 15996,
+          "charEnd": 16007
+        },
+        {
+          "text": "[Health]12 / 25",
+          "spineIndex": 0,
+          "charStart": 16022,
+          "charEnd": 16037
+        },
+        {
+          "text": "This quantification is affected by [Vitality]",
+          "spineIndex": 0,
+          "charStart": 16283,
+          "charEnd": 16328
+        },
+        {
+          "text": "\u201C[Vitality]?\u201D",
+          "spineIndex": 0,
+          "charStart": 16330,
+          "charEnd": 16343
+        },
+        {
+          "text": "[Vitality] 15 - 4 (injury) = 11",
+          "spineIndex": 0,
+          "charStart": 16345,
+          "charEnd": 16376
+        },
+        {
+          "text": "The Usurper is presently afflicted by [Crippled] and [Silenced].",
+          "spineIndex": 0,
+          "charStart": 16567,
+          "charEnd": 16631
+        },
+        {
+          "text": "\u201CHmm\u2026 [Intelligence]?\u0022",
+          "spineIndex": 0,
+          "charStart": 16781,
+          "charEnd": 16803
+        },
+        {
+          "text": "[Intelligence] 35",
+          "spineIndex": 0,
+          "charStart": 16805,
+          "charEnd": 16822
+        },
+        {
+          "text": "\u201C[Comeliness]?\u201D",
+          "spineIndex": 0,
+          "charStart": 17308,
+          "charEnd": 17323
+        },
+        {
+          "text": "[Comeliness] 22 - 4 (injury) = 18",
+          "spineIndex": 0,
+          "charStart": 17325,
+          "charEnd": 17358
+        },
+        {
+          "text": "\u201CAlright\u2026\u201D",
+          "spineIndex": 0,
+          "charStart": 17680,
+          "charEnd": 17690
+        },
+        {
+          "text": "\u201CWhat the hell is the [The Prophet of Profits]?\u201D",
+          "spineIndex": 0,
+          "charStart": 17953,
+          "charEnd": 18001
+        },
+        {
+          "text": "[The Prophet of Profits]",
+          "spineIndex": 0,
+          "charStart": 18003,
+          "charEnd": 18027
+        },
+        {
+          "text": "\u201CI am here because I created too much value for my shareholders?\u201D",
+          "spineIndex": 0,
+          "charStart": 18504,
+          "charEnd": 18569
+        },
+        {
+          "text": "\u201CThat doesn\u2019t seem fair.\u201D",
+          "spineIndex": 0,
+          "charStart": 18644,
+          "charEnd": 18669
+        }
+      ]
+    }
+  ],
+  "result": {
+    "characters": [
+      {
+        "id": "System",
+        "displayName": "System",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 6932,
+            "charEnd": 6948
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6950,
+            "charEnd": 6976
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7518,
+            "charEnd": 7562
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7603,
+            "charEnd": 7625
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7900,
+            "charEnd": 7940
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8094,
+            "charEnd": 8109
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8328,
+            "charEnd": 8360
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8438,
+            "charEnd": 8474
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8871,
+            "charEnd": 8923
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8924,
+            "charEnd": 8968
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 9991,
+            "charEnd": 10037
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10386,
+            "charEnd": 10401
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10465,
+            "charEnd": 10574
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 11717,
+            "charEnd": 11730
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12124,
+            "charEnd": 12136
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12686,
+            "charEnd": 12702
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12704,
+            "charEnd": 12730
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 13228,
+            "charEnd": 13244
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 13717,
+            "charEnd": 13733
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 15190,
+            "charEnd": 15206
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 15354,
+            "charEnd": 15370
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 16022,
+            "charEnd": 16037
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 16283,
+            "charEnd": 16328
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 16345,
+            "charEnd": 16376
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 16567,
+            "charEnd": 16631
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 16805,
+            "charEnd": 16822
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 17325,
+            "charEnd": 17358
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 18003,
+            "charEnd": 18027
+          }
+        ]
+      },
+      {
+        "id": "Lana Zacanissian",
+        "displayName": "Lana Zacanissian",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 47,
+            "charEnd": 144
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2490,
+            "charEnd": 2580
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10200,
+            "charEnd": 10206
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 11080,
+            "charEnd": 11248
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 11249,
+            "charEnd": 11426
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12096,
+            "charEnd": 12122
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12449,
+            "charEnd": 12503
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 13119,
+            "charEnd": 13195
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 13196,
+            "charEnd": 13226
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 13382,
+            "charEnd": 13584
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 13586,
+            "charEnd": 13715
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 14502,
+            "charEnd": 14555
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 14556,
+            "charEnd": 14746
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 15146,
+            "charEnd": 15188
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 15241,
+            "charEnd": 15352
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 15435,
+            "charEnd": 15591
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 15789,
+            "charEnd": 15797
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 15812,
+            "charEnd": 15894
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 15929,
+            "charEnd": 15974
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 15996,
+            "charEnd": 16007
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 16330,
+            "charEnd": 16343
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 16781,
+            "charEnd": 16803
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 17308,
+            "charEnd": 17323
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 17680,
+            "charEnd": 17690
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 17953,
+            "charEnd": 18001
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 18504,
+            "charEnd": 18569
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 18644,
+            "charEnd": 18669
+          }
+        ]
+      },
+      {
+        "id": "Doctor Mills",
+        "displayName": "Doctor Mills",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 2835,
+            "charEnd": 2976
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2977,
+            "charEnd": 3254
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3529,
+            "charEnd": 3764
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4239,
+            "charEnd": 4297
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4298,
+            "charEnd": 4388
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4454,
+            "charEnd": 4550
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4700,
+            "charEnd": 4793
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4856,
+            "charEnd": 4876
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5051,
+            "charEnd": 5056
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5090,
+            "charEnd": 5127
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5237,
+            "charEnd": 5250
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5271,
+            "charEnd": 5372
+          }
+        ]
+      },
+      {
+        "id": "Nurse Bessey",
+        "displayName": "Nurse Bessey",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 2179,
+            "charEnd": 2201
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2300,
+            "charEnd": 2336
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3966,
+            "charEnd": 4096
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4129,
+            "charEnd": 4153
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5374,
+            "charEnd": 5382
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5713,
+            "charEnd": 5943
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5945,
+            "charEnd": 6112
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6157,
+            "charEnd": 6268
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6307,
+            "charEnd": 6454
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6456,
+            "charEnd": 6619
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6635,
+            "charEnd": 6663
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6702,
+            "charEnd": 6743
+          }
+        ]
+      }
+    ],
+    "unknownSpans": [
+      {
+        "spineIndex": 0,
+        "charStart": 10689,
+        "charEnd": 10701
+      }
+    ],
+    "failedBlocks": []
+  },
+  "elapsedMs": 11110
+}
