@@ -6,10 +6,11 @@ public sealed record StageOneCastSpeaker(
     string Gender,
     IReadOnlyList<string> Aliases);
 
-/// <summary>The known and recent cast blocks sent with one Stage 1 request.</summary>
+/// <summary>The known, recent, and scene cast blocks sent with one Stage 1 request.</summary>
 public sealed record StageOneCastContext(
     IReadOnlyList<StageOneCastSpeaker> KnownCast,
-    IReadOnlyList<StageOneCastSpeaker> RecentCast);
+    IReadOnlyList<StageOneCastSpeaker> RecentCast,
+    IReadOnlyList<StageOneCastSpeaker> SceneCast);
 
 /// <summary>One declared speaker with at least one assignment in one successful block reply.</summary>
 internal sealed record StageOneCastActor(
@@ -30,15 +31,16 @@ internal sealed record StageOneChapterCast(
     IReadOnlySet<int> Failed);
 
 /// <summary>
-/// The wave-level cast facts for Stage 1: active speakers from one block reply, the cumulative
-/// known cast, and the previous wave's recent cast. Cast construction runs after a wave barrier,
-/// so it never depends on request completion order.
+/// The cast facts for Stage 1: active speakers from one block reply, the cumulative known cast,
+/// the previous wave's recent cast, and the previous sub-block's scene cast. Wave-level
+/// construction runs after the barrier, so it never depends on request completion order.
 /// </summary>
 internal static class StageOneCast
 {
     internal const int MaxKnownCast = 40;
     internal const int MaxKnownAliases = 3;
     internal const int MaxRecentCast = 5;
+    internal const int MaxSceneCast = 8;
 
     /// <summary>
     /// Returns the declared speakers that own at least one keyed assignment in the block, ordered
@@ -249,6 +251,30 @@ internal static class StageOneCast
         }
 
         return [];
+    }
+
+    /// <summary>
+    /// Builds the scene cast for a later sub-block from the immediately preceding sub-block of
+    /// the same chapter. A missing, failed, or keyless previous block yields no cast. Active
+    /// speakers are filtered only for system labels, because a bare role and the protagonist can
+    /// continue speaking across the seam; the result is capped at 8 and carries names and genders.
+    /// </summary>
+    internal static IReadOnlyList<StageOneCastSpeaker> BuildSceneCast(
+        ChapterBlock? previousBlock,
+        IReadOnlyDictionary<int, StageOneResult> replies)
+    {
+        ArgumentNullException.ThrowIfNull(replies);
+        if (previousBlock is null
+            || !previousBlock.Sentences.Any(sentence => sentence.Key is not null)
+            || !replies.TryGetValue(previousBlock.BlockIndex, out StageOneResult? reply))
+        {
+            return [];
+        }
+
+        return [.. ActiveSpeakers(previousBlock, reply)
+            .Where(actor => !StageOneProjection.IsSystemLabel(actor.Name))
+            .Take(MaxSceneCast)
+            .Select(actor => new StageOneCastSpeaker(actor.Name.Trim(), actor.Gender, []))];
     }
 
     private sealed class KnownCastGroup(string name)

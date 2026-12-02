@@ -1259,6 +1259,115 @@ public sealed class OnlineAnalysisRunnerTests
         }
     }
 
+    [Fact]
+    public async Task Scene_cast_uses_the_previous_sub_block_in_the_same_chapter()
+    {
+        Chapter chapter = new(0, LongChapter(0));
+        var wire = new StageOneWire(lines => SingleSpeakerReply(lines, "Grant", "male"));
+
+        await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([chapter], Options(wire.AppDirectory, 8));
+
+        string[] prompts = PromptsForChapter(wire.UserPrompts, 0);
+        Assert.True(prompts.Length >= 2, "The chapter did not split into sub-blocks.");
+        Assert.Null(Section(prompts[0], "scene_cast"));
+        Assert.Null(Section(prompts[0], "prev"));
+        string[] scene = CastLines(prompts[1], "scene_cast");
+        Assert.Equal(["* Grant, male"], scene);
+        Assert.DoesNotContain(scene, line => line.Contains("aliases:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Scene_cast_excludes_system_and_keeps_protagonist_and_bare_role()
+    {
+        Chapter chapter = new(0, LongChapter(0));
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text.Contains("-000", StringComparison.Ordinal))
+            ? AlternatingReply(
+                lines,
+                new ScriptedSpeaker("S1", "Grant", "male"),
+                new ScriptedSpeaker("S2", "Protagonist", "unknown"),
+                new ScriptedSpeaker("S3", "the guard", "unknown"),
+                new ScriptedSpeaker("S4", "System", "female"))
+            : SingleSpeakerReply(lines, "Later", "male"));
+
+        await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([chapter], Options(wire.AppDirectory, 8));
+
+        string[] prompts = PromptsForChapter(wire.UserPrompts, 0);
+        Assert.True(prompts.Length >= 2, "The chapter did not split into sub-blocks.");
+        string[] scene = CastLines(prompts[1], "scene_cast");
+        Assert.Equal(3, scene.Length);
+        Assert.Contains("* Grant, male", scene);
+        Assert.Contains("* Protagonist, unknown", scene);
+        Assert.Contains("* the guard, unknown", scene);
+        Assert.DoesNotContain(scene, line => line.StartsWith("* System,", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Scene_cast_omits_when_the_previous_sub_block_has_no_active_speakers()
+    {
+        Chapter chapter = new(0, LongChapter(0));
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text.Contains("-000", StringComparison.Ordinal))
+            ? AllUnknownReply(lines)
+            : SingleSpeakerReply(lines, "Later", "male"));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([chapter], Options(wire.AppDirectory, 8));
+
+        string[] prompts = PromptsForChapter(wire.UserPrompts, 0);
+        Assert.True(prompts.Length >= 2, "The chapter did not split into sub-blocks.");
+        Assert.Null(Section(prompts[0], "scene_cast"));
+        Assert.Null(Section(prompts[1], "scene_cast"));
+        Assert.Contains(result.Characters, character => character.DisplayName == "Later");
+    }
+
+    [Fact]
+    public async Task Scene_cast_never_crosses_a_chapter()
+    {
+        Chapter[] chapters = [new(0, LongChapter(0)), new(1, LongChapter(1))];
+        var wire = new StageOneWire(lines => ChapterIndexOf(lines) == 0
+            ? SingleSpeakerReply(lines, "Leaky", "male")
+            : SingleSpeakerReply(lines, "Home", "female"));
+
+        await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8));
+
+        string[] chapterOne = PromptsForChapter(wire.UserPrompts, 1);
+        Assert.True(chapterOne.Length >= 2, "The second chapter did not split into sub-blocks.");
+        Assert.Null(Section(chapterOne[0], "scene_cast"));
+        string[] scene = CastLines(chapterOne[1], "scene_cast");
+        Assert.Equal(["* Home, female"], scene);
+        Assert.DoesNotContain("Leaky", string.Join("\n", scene), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Prev_overlap_is_read_only_and_only_on_later_sub_blocks()
+    {
+        Chapter chapter = new(0, LongChapter(0));
+        var wire = new StageOneWire(lines => AlternatingReply(
+            lines,
+            new ScriptedSpeaker("S1", "Grant", "male"),
+            new ScriptedSpeaker("S2", "Vora", "female")));
+
+        await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([chapter], Options(wire.AppDirectory, 8));
+
+        string[] prompts = PromptsForChapter(wire.UserPrompts, 0);
+        Assert.True(prompts.Length >= 2, "The chapter did not split into sub-blocks.");
+        Assert.Null(Section(prompts[0], "prev"));
+        string previous = Assert.IsType<string>(Section(prompts[1], "prev"));
+        Assert.All(
+            previous.Split('\n'),
+            line => Assert.Contains("Chapter 0-", line, StringComparison.Ordinal));
+        HashSet<string> overlapKeys = [.. KeysIn(previous)];
+        HashSet<string> assignableKeys = [.. StageOneWire.PromptLines(prompts[1])
+            .Where(line => line.Key is not null)
+            .Select(line => line.Key!)];
+        Assert.NotEmpty(overlapKeys);
+        Assert.NotEmpty(assignableKeys);
+        Assert.Empty(overlapKeys.Intersect(assignableKeys, StringComparer.Ordinal));
+    }
+
     private static string[] SpanTexts(string text, IEnumerable<SourceSpan> spans) =>
         spans.Select(span => SpanText(text, span)).ToArray();
 
@@ -1273,6 +1382,40 @@ public sealed class OnlineAnalysisRunnerTests
             " ",
             Enumerable.Range(0, passages).Select(passage =>
                 "\"Chapter " + index + " line " + passage + ",\" said " + speaker + "."));
+
+    private static string LongChapter(int index, int lineCount = 100) =>
+        string.Join(
+            "\n",
+            Enumerable.Range(0, lineCount).Select(line =>
+                "\"Chapter " + index + "-" + line.ToString("D3", CultureInfo.InvariantCulture)
+                + new string('a', 242) + ".\""));
+
+    private static string AlternatingReply(
+        IReadOnlyList<PromptLine> lines,
+        params ScriptedSpeaker[] speakers)
+    {
+        string[] keys = [.. lines.Where(line => line.Key is not null).Select(line => line.Key!)];
+        Dictionary<string, string> assignments = [];
+        for (int index = 0; index < keys.Length; index++)
+        {
+            assignments[keys[index]] = speakers[index % speakers.Length].Id;
+        }
+
+        return Reply(speakers, assignments);
+    }
+
+    private static string AllUnknownReply(IReadOnlyList<PromptLine> lines) =>
+        Reply(
+            [new ScriptedSpeaker("S1", "Unknown", "unknown")],
+            lines
+                .Where(line => line.Key is not null)
+                .ToDictionary(line => line.Key!, _ => "U"));
+
+    private static string[] KeysIn(string section) =>
+        [.. section.Split('\n')
+            .Select(line => Regex.Match(line, @"^\[([0-9a-z]+)\] ", RegexOptions.CultureInvariant))
+            .Where(match => match.Success)
+            .Select(match => match.Groups[1].Value)];
 
     private static string SingleSpeakerReply(
         IReadOnlyList<PromptLine> lines,

@@ -109,9 +109,10 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 {
                     StageOneCastContext? blockCast = index == 0
                         ? castContext
-                        : castContext is null
-                            ? null
-                            : new StageOneCastContext(castContext.KnownCast, []);
+                        : new StageOneCastContext(
+                            castContext?.KnownCast ?? [],
+                            [],
+                            StageOneCast.BuildSceneCast(chapter.Blocks[index - 1], replies));
                     string blockName = "stage1/block-" + block.BlockIndex;
                     IReadOnlyList<OnlinePromptMessage> messages = StageOnePrompt.BuildMessages(
                         block,
@@ -204,7 +205,8 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             castActors.AddRange(waveActors);
             castContext = new StageOneCastContext(
                 StageOneCast.BuildKnownCast(castActors),
-                StageOneCast.BuildRecentCast(waveChapters));
+                StageOneCast.BuildRecentCast(waveChapters),
+                []);
         }
 
         AnalysisResult result = StageOneProjection.Project(blocks, responses, failedBlocks).Result;

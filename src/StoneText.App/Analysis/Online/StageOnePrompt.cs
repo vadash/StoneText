@@ -35,7 +35,7 @@ method:
 * narration may identify a speaker through a speech tag or action beat; use it to assign the adjacent keyed line.
 
 ## Cast hints
-* known-cast and recent-cast lines list nearby speaker names and genders -> naming hints only, never force-fits; use a listed name only when <lines> or <prev> confirms it.
+* known-cast, recent-cast, and scene-cast lines list nearby speaker names and genders -> naming hints only, never force-fits; use a listed name only when <lines> or <prev> confirms it.
 * first-person "I" -> resolve to a listed cast name only when pronouns, gender, or context confirm it; otherwise emit "Protagonist".
 
 ## Speaker fields
@@ -131,6 +131,12 @@ He folded his hands in his lap.
         if (recentCast.Length > 0)
         {
             sections.Add(recentCast);
+        }
+
+        string sceneCast = FormatCast("scene_cast", castContext?.SceneCast);
+        if (sceneCast.Length > 0)
+        {
+            sections.Add(sceneCast);
         }
 
         string previousContext = PromptTopology.FormatOverlapContext(block.OverlapSentences);
