@@ -250,7 +250,22 @@ public static partial class ChapterBlockPlanner
         switch (character)
         {
             case '"':
-                if (!CloseQuote(QuoteKind.Straight, position, spans, quotes))
+                if (HasOpenQuote(quotes, QuoteKind.Straight))
+                {
+                    // Inside straight quotes a digit-led mark (5'2", 12") is a
+                    // measurement, never a closer.
+                    if (!QuoteTypography.IsInchMark(text, position))
+                    {
+                        CloseQuote(QuoteKind.Straight, position, spans, quotes);
+                    }
+
+                    return true;
+                }
+
+                // A straight quote opens only at a typographic boundary: line start
+                // or after whitespace/opening punctuation, followed by non-whitespace.
+                // Stray closers (5'2", Hello.") never open.
+                if (QuoteTypography.CanOpenStraightQuote(text, position))
                 {
                     quotes.Add(new OpenQuote(QuoteKind.Straight, position));
                 }
@@ -320,6 +335,19 @@ public static partial class ChapterBlockPlanner
 
             quotes.RemoveRange(index, quotes.Count - index);
             return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasOpenQuote(List<OpenQuote> quotes, QuoteKind kind)
+    {
+        foreach (OpenQuote quote in quotes)
+        {
+            if (quote.Kind == kind)
+            {
+                return true;
+            }
         }
 
         return false;

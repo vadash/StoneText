@@ -18,7 +18,8 @@ internal sealed record StageOneOccurrence(
     bool Viewpoint,
     IReadOnlyList<int> SentenceIndices,
     IReadOnlyList<string> Texts,
-    IReadOnlyList<SourceSpan> Spans);
+    IReadOnlyList<SourceSpan> Spans,
+    bool Proper = true);
 
 /// <summary>The retained local occurrences and the spans no retained speaker owns.</summary>
 internal sealed record StageOneLocalResult(
@@ -29,10 +30,10 @@ internal sealed record StageOneLocalResult(
 /// Builds the local speaker occurrences from the parsed Stage 1 replies and routes every keyed
 /// sentence no retained speaker owns to unknown spans. A system label folds globally into one
 /// fixed-female row, the protagonist always becomes a row, and every other speaker becomes a row
-/// only when it is a proper name or has at least two assigned passages in its block. The local
-/// occurrences feed deterministic exact-name folding, optional grounded linking, and the final
-/// review projection, where a recurring bare role gets a chapter suffix and a same-section
-/// collision adds an occurrence suffix.
+/// only when both Stage 1 and the closed-class name check agree it is proper, or when it has at
+/// least two assigned passages in its block. The local occurrences feed deterministic exact-name
+/// folding, optional grounded linking, and the final review projection, where a recurring bare
+/// role gets a chapter suffix and a same-section collision adds an occurrence suffix.
 /// </summary>
 internal static class StageOneProjection
 {
@@ -118,9 +119,13 @@ internal static class StageOneProjection
                     speaker.Viewpoint,
                     sentences.Select(entry => block.SentenceStartIndex + entry.Offset).ToArray(),
                     sentences.Select(entry => entry.Sentence.Text).ToArray(),
-                    sentences.Select(entry => entry.Sentence.Span).ToArray());
+                    sentences.Select(entry => entry.Sentence.Span).ToArray(),
+                    speaker.Proper ?? true);
+                // The C# floor: a speaker is bare whenever Stage 1 says proper:false or the
+                // closed-class name check says false. Bare occurrences need two passages.
                 if (IsSystemLabel(occurrence.Name)
-                    || IsProperOrProtagonist(occurrence.Name)
+                    || IsProtagonist(occurrence.Name)
+                    || (occurrence.Proper && IsProperName(occurrence.Name))
                     || occurrence.SentenceIndices.Count >= 2)
                 {
                     blockOccurrences.Add(occurrence);
@@ -199,9 +204,6 @@ internal static class StageOneProjection
             ? value[..(digitStart - 1)]
             : value;
     }
-
-    private static bool IsProperOrProtagonist(string name) =>
-        IsProtagonist(name) || IsProperName(name);
 
     internal static bool IsProtagonist(string name) =>
         string.Equals(name.Trim(), "Protagonist", StringComparison.OrdinalIgnoreCase);

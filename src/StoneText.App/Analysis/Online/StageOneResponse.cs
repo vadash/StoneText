@@ -2,13 +2,14 @@ using System.Text.Json;
 
 namespace StoneText.App.Analysis.Online;
 
-/// <summary>One declared block-local Stage 1 speaker, with its id, name, aliases, and gender tag.</summary>
+/// <summary>One declared block-local Stage 1 speaker, with its id, name, aliases, gender tag, and model proper-name flag.</summary>
 internal sealed record StageOneSpeaker(
     string Id,
     string Name,
     IReadOnlyList<string> Aliases,
     string Gender,
-    bool Viewpoint);
+    bool Viewpoint,
+    bool? Proper = null);
 
 /// <summary>One parsed Stage 1 reply: the declared speakers and the keyed-sentence assignments.</summary>
 internal sealed record StageOneResult(
@@ -16,9 +17,10 @@ internal sealed record StageOneResult(
     IReadOnlyDictionary<string, string> Assignments)
 {
     /// <summary>
-    /// Parses one Stage 1 reply. Missing aliases, gender, or viewpoint default to empty, unknown,
-    /// and false; an unusable gender value stays unknown. A malformed reply or a reply without
-    /// the speakers array and assignments object fails the named block.
+    /// Parses one Stage 1 reply. Missing aliases, gender, viewpoint, and proper default to empty,
+    /// unknown, false, and undecided; an unusable gender value stays unknown and an unusable proper
+    /// value stays undecided. A malformed reply or a reply without the speakers array and
+    /// assignments object fails the named block.
     /// </summary>
     public static StageOneResult Parse(string json, string blockName)
     {
@@ -89,7 +91,19 @@ internal sealed record StageOneResult(
 
                 bool viewpoint = speaker.TryGetProperty("viewpoint", out JsonElement rawViewpoint)
                     && rawViewpoint.ValueKind == JsonValueKind.True;
-                speakers.Add(new StageOneSpeaker(id, name, aliases, gender, viewpoint));
+                bool? proper = null;
+                if (speaker.TryGetProperty("proper", out JsonElement rawProper))
+                {
+                    if (rawProper.ValueKind == JsonValueKind.True)
+                    {
+                        proper = true;
+                    }
+                    else if (rawProper.ValueKind == JsonValueKind.False)
+                    {
+                        proper = false;
+                    }
+                }
+                speakers.Add(new StageOneSpeaker(id, name, aliases, gender, viewpoint, proper));
             }
 
             Dictionary<string, string> assignments = new(StringComparer.Ordinal);

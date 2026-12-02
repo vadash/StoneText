@@ -130,6 +130,36 @@ public sealed class ChapterBlockPlannerTests
     }
 
     [Fact]
+    public void Plan_ignores_an_inch_mark_inside_and_outside_dialogue()
+    {
+        Chapter chapter = new(
+            0,
+            "\"She is 5'2\" tall,\" he said.\nShe was 5'2\" tall.");
+
+        IReadOnlyList<ChapterBlock> blocks = ChapterBlockPlanner.Plan([chapter]);
+
+        ChapterBlock block = Assert.Single(blocks);
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.Equal("\"She is 5'2\" tall,\" he said.", block.Sentences[0].Text);
+        Assert.NotNull(block.Sentences[0].Key);
+        Assert.Equal("She was 5'2\" tall.", block.Sentences[1].Text);
+        Assert.Null(block.Sentences[1].Key);
+    }
+
+    [Fact]
+    public void Plan_ignores_a_stray_closing_quote_without_an_opener()
+    {
+        Chapter chapter = new(0, "Hello.\"\n\"Hi,\" she said.");
+
+        IReadOnlyList<ChapterBlock> blocks = ChapterBlockPlanner.Plan([chapter]);
+
+        ChapterBlock block = Assert.Single(blocks);
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.Null(block.Sentences[0].Key);
+        Assert.NotNull(block.Sentences[1].Key);
+    }
+
+    [Fact]
     public void Plan_leaves_number_brackets_and_dividers_bare()
     {
         Chapter chapter = new(0, "[1]\nThe divider <---> glows.");

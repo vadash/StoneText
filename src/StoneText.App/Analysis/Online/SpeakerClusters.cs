@@ -98,8 +98,8 @@ internal static class SpeakerClusters
     /// <summary>
     /// Folds local occurrences in reading order. Proper names join the nearest preceding
     /// compatible cluster with the same normalized identity when no block is shared, the genders
-    /// are compatible, and the chapter gap is at most two. System labels fold into one cluster;
-    /// the protagonist and every bare role stay separate.
+    /// are compatible, and the chapter gap is at most two. Proper here means both Stage 1 and
+    /// the closed-class name check agree; the protagonist and every bare role stay separate.
     /// </summary>
     internal static IReadOnlyList<SpeakerCluster> Fold(IReadOnlyList<StageOneOccurrence> occurrences)
     {
@@ -122,7 +122,7 @@ internal static class SpeakerClusters
             }
 
             string key = NormalizeName(occurrence.Name);
-            bool properName = StageOneProjection.IsProperName(occurrence.Name);
+            bool properName = occurrence.Proper && StageOneProjection.IsProperName(occurrence.Name);
             bool protagonist = StageOneProjection.IsProtagonist(occurrence.Name);
             if (!properName || protagonist)
             {
@@ -418,7 +418,10 @@ internal static class SpeakerClusters
             bool collides = group.Count > 1;
             foreach (RowDraft draft in group)
             {
-                if (!collides && !IsBareRoleName(draft.ElectedName))
+                // A row is bare when the name check says so or any occurrence carries
+                // Stage 1 proper:false; bare rows always take the chapter suffix.
+                bool modelBare = draft.Cluster.Occurrences.Any(occurrence => !occurrence.Proper);
+                if (!collides && !IsBareRoleName(draft.ElectedName) && !modelBare)
                 {
                     continue;
                 }

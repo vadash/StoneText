@@ -21,7 +21,8 @@ internal sealed record StageOneCastActor(
     IReadOnlyList<string> Aliases,
     int PassageCount,
     int FirstSentenceIndex,
-    int LastSentenceIndex);
+    int LastSentenceIndex,
+    bool Proper = true);
 
 /// <summary>One chapter's planned blocks and wave outcome, used to build the next recent cast.</summary>
 internal sealed record StageOneChapterCast(
@@ -102,7 +103,8 @@ internal static class StageOneCast
                 StageOneProjection.CleanAliases(speaker, declared),
                 span.Count,
                 span.First,
-                span.Last));
+                span.Last,
+                speaker.Proper ?? true));
         }
 
         actors.Sort((left, right) =>
@@ -136,7 +138,8 @@ internal static class StageOneCast
         foreach (StageOneCastActor actor in actors)
         {
             string name = actor.Name.Trim();
-            if (!StageOneProjection.IsProperName(name)
+            if (!actor.Proper
+                || !StageOneProjection.IsProperName(name)
                 || StageOneProjection.IsSystemLabel(name)
                 || StageOneProjection.IsProtagonist(name))
             {
@@ -229,7 +232,8 @@ internal static class StageOneCast
                 }
 
                 List<StageOneCastSpeaker> speakers = [.. ActiveSpeakers(block, reply)
-                    .Where(actor => !StageOneProjection.IsSystemLabel(actor.Name)
+                    .Where(actor => actor.Proper
+                        && !StageOneProjection.IsSystemLabel(actor.Name)
                         && !StageOneProjection.IsProtagonist(actor.Name)
                         && StageOneProjection.IsProperName(actor.Name))
                     .Take(MaxRecentCast)

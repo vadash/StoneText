@@ -16,6 +16,7 @@ method:
 * use local ids "S1", "S2", ... in first-appearance order; "U" means an unknown or unnamed speaker.
 * a mentioned-only name, a vocative, a possessive, or a name inside another speaker's quote is not a speaker and not an alias.
 * merge obvious aliases of one speaker into one entry; keep "name" as the best proper name and omit it from "aliases".
+* mark "proper" true only for a personal proper name; roles, descriptions, crowds, "Protagonist", and system labels are false.
 """;
 
     public const string Rules = """
@@ -25,6 +26,7 @@ method:
 * vocatives inside a quote ("Ajax, hold the gate.") -> skip the addressed name.
 * possessives ("Grant's sword") -> skip the owner name unless that character also speaks or thinks.
 * names inside another speaker's quote -> skip; quoting a name does not make that name a speaker.
+* an unnamed role, profession, description, or crowd that speaks -> include it, but its "proper" is false.
 
 ## Local ids and assignments
 * local speaker ids -> "S1", "S2", ... in first-appearance order; "U" is reserved for an unknown or unnamed speaker and never appears in "speakers".
@@ -43,6 +45,7 @@ method:
 * "aliases": other proper names or titles for the same speaker, excluding "name".
 * "gender": strictly "male", "female", or "unknown".
 * "viewpoint": true only for the first-person "I" narrator of the block, otherwise false.
+* "proper": true only for a personal proper name (Keith, Grant, Aunt May); false for an unnamed role, profession, description, or crowd (Manager, the guard, Onlookers), and always false for "Protagonist" and system labels.
 """;
 
     public const string SchemaText = """
@@ -54,7 +57,8 @@ method:
       "name": "Best Name",
       "aliases": ["Other Name", "Title"],
       "gender": "male",
-      "viewpoint": false
+      "viewpoint": false,
+      "proper": true
     }
   ],
   "assignments": {
@@ -88,14 +92,16 @@ Grant folded his hands in his lap.
       "name": "Grant",
       "aliases": [],
       "gender": "male",
-      "viewpoint": false
+      "viewpoint": false,
+      "proper": true
     },
     {
       "id": "S2",
       "name": "Alert",
       "aliases": [],
       "gender": "female",
-      "viewpoint": false
+      "viewpoint": false,
+      "proper": false
     }
   ],
   "assignments": {

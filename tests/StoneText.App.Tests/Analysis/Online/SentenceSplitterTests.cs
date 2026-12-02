@@ -82,6 +82,65 @@ public sealed class SentenceSplitterTests
     }
 
     [Fact]
+    public void Split_keeps_any_lowercase_continuation_after_a_strong_break()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "\"Wait!\" he yelled. \"Why?\" she informed him. \"Run!\" the boy spoke.");
+
+        Assert.Equal(
+        [
+            "\"Wait!\" he yelled.",
+            "\"Why?\" she informed him.",
+            "\"Run!\" the boy spoke.",
+        ],
+        sentences.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
+    public void Split_separates_an_uppercase_non_tag_verb_after_a_strong_break()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "\"Leave!\" She informed him. \"Stop!\" She spoke.");
+
+        Assert.Equal(
+        [
+            "\"Leave!\"",
+            "She informed him.",
+            "\"Stop!\"",
+            "She spoke.",
+        ],
+        sentences.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
+    public void Split_ignores_an_inch_mark_when_ending_sentences()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "She was 5'2\" tall. She left.");
+
+        Assert.Equal(
+        [
+            "She was 5'2\" tall.",
+            "She left.",
+        ],
+        sentences.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
+    public void Split_keeps_dialogue_with_an_inch_mark_on_its_own_sentence()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "\"She is 5'2\" tall.\" She left.");
+
+        Assert.Equal(
+        [
+            "\"She is 5'2\" tall.\"",
+            "She left.",
+        ],
+        sentences.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
     public void Split_keeps_a_question_mark_with_a_proper_name_speech_tag()
     {
         IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(

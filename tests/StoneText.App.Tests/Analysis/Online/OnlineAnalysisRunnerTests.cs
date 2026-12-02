@@ -142,6 +142,58 @@ public sealed partial class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Model_bare_role_with_many_passages_gets_a_chapter_suffix()
+    {
+        string text = string.Join(" ", Enumerable.Range(1, 5).Select(i => "\"Table " + i + ",\" the manager said."));
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Manager", "male", Proper: false)],
+            lines.Where(line => line.Key is not null).ToDictionary(line => line.Key!, _ => "S1")));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview manager = Assert.Single(result.Characters);
+        Assert.Equal("Manager (ch. 1)", manager.DisplayName);
+        Assert.Equal("Manager (ch. 1)", manager.CharacterId);
+        Assert.Equal(5, manager.PassageCount);
+    }
+
+    [Fact]
+    public async Task Model_bare_role_does_not_fold_across_chapters()
+    {
+        const string first = "\"Soup,\" the nurse said. \"Seconds,\" the nurse said.";
+        const string second = "\"Bread,\" the nurse said. \"Water,\" the nurse said.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Nurse", "female", Proper: false)],
+            lines.Where(line => line.Key is not null).ToDictionary(line => line.Key!, _ => "S1")));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, first), new Chapter(1, second)], Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        Assert.Contains(result.Characters, character => character.DisplayName == "Nurse (ch. 1)");
+        Assert.Contains(result.Characters, character => character.DisplayName == "Nurse (ch. 2)");
+    }
+
+    [Fact]
+    public async Task Model_proper_homograph_keeps_proper_behavior()
+    {
+        const string first = "\"One,\" Grant said.";
+        const string second = "\"Two,\" Grant said.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Grant", "male", Proper: true)],
+            lines.Where(line => line.Key is not null).ToDictionary(line => line.Key!, _ => "S1")));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, first), new Chapter(1, second)], Options(wire.AppDirectory));
+
+        CharacterReview grant = Assert.Single(result.Characters);
+        Assert.Equal("Grant", grant.DisplayName);
+        Assert.Equal("Grant", grant.CharacterId);
+        Assert.Equal(2, grant.PassageCount);
+    }
+
+    [Fact]
     public async Task U_unknown_code_and_omitted_assignment_become_unknown_spans_in_reading_order()
     {
         const string first = "\"One,\" said Alice.";
@@ -249,6 +301,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Contains("stage 1", system, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"speakers\"", system, StringComparison.Ordinal);
         Assert.Contains("\"assignments\"", system, StringComparison.Ordinal);
+        Assert.Contains("\"proper\"", user, StringComparison.Ordinal);
         Assert.Contains("\"speakers\"", user, StringComparison.Ordinal);
         Assert.Contains("\"assignments\"", user, StringComparison.Ordinal);
         Assert.Contains("never omit a keyed line", user, StringComparison.Ordinal);
@@ -1695,6 +1748,7 @@ public sealed partial class OnlineAnalysisRunnerTests
                 aliases = speaker.Aliases ?? Array.Empty<string>(),
                 gender = speaker.Gender,
                 viewpoint = speaker.Viewpoint,
+                proper = speaker.Proper,
             }),
             assignments,
         });
@@ -1727,7 +1781,8 @@ public sealed partial class OnlineAnalysisRunnerTests
         string Name,
         string Gender = "unknown",
         string[]? Aliases = null,
-        bool Viewpoint = false);
+        bool Viewpoint = false,
+        bool? Proper = null);
 
     private sealed record ScriptedSide(
         string Name,

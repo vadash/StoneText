@@ -419,12 +419,11 @@ internal static class GroundedLinker
             Name = SpeakerClusters.ElectName(cluster);
             NormalizedName = SpeakerClusters.NormalizeName(Name);
             Core = NormalizeCore(Name);
-            Proper = StageOneProjection.IsProperName(Name);
+            Proper = cluster.Occurrences.All(occurrence => occurrence.Proper && StageOneProjection.IsProperName(occurrence.Name));
             IsProtagonist = StageOneProjection.IsProtagonist(Name);
             Passages = cluster.Occurrences.Sum(occurrence => occurrence.SentenceIndices.Count);
             HasNamedViewpoint = cluster.Occurrences.Any(
-                occurrence => occurrence.Viewpoint && StageOneProjection.IsProperName(occurrence.Name));
-
+                occurrence => occurrence.Viewpoint && occurrence.Proper && StageOneProjection.IsProperName(occurrence.Name));
             HashSet<string> genders = new(StringComparer.Ordinal);
             foreach (StageOneOccurrence occurrence in cluster.Occurrences)
             {

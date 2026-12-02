@@ -130,12 +130,21 @@ public static partial class SentenceSplitter
     private static int FindSentenceEnd(string line, int start)
     {
         int quoteDepth = 0;
+        bool straightOpen = false;
         int i = start;
         while (i < line.Length)
         {
             char c = line[i];
             if (c is '"' or '“' or '”' or '«' or '»' or '„' or '‘' or '‹' or '›')
             {
+                // A straight mark toggles only when it opens or closes; inch marks
+                // and stray closers leave the depth untouched, like keying.
+                if (c == '"' && !QuoteTypography.TrackStraight(line, i, ref straightOpen))
+                {
+                    i++;
+                    continue;
+                }
+
                 quoteDepth = quoteDepth == 0 ? 1 : 0;
                 i++;
                 continue;
@@ -202,6 +211,10 @@ public static partial class SentenceSplitter
                 // the closers in [runEnd, closeEnd), not the pre-close depth.
                 int effectiveDepth = ClosingDepth(line, quoteDepth, runEnd, closeEnd);
                 bool closedQuote = quoteDepth != 0 && effectiveDepth == 0;
+                // No sentence starts with a lowercase letter in English or Russian, so a
+                // closed quote followed by lowercase ("Wait!" he yelled, "Why?" she
+                // informed him) never splits, for every verb with zero list growth.
+                bool nextIsLowerLetter = next < line.Length && char.IsLower(line[next]);
                 // An attached dialogue tag is never a boundary, even on ? or !: the old
                 // single-word check split "Hello!" she shouted while keeping "Hello."
                 // Grant says only by accident of the stale depth.
@@ -222,9 +235,9 @@ public static partial class SentenceSplitter
                 {
                     if (closedQuote)
                     {
-                        // A closed quote followed by a new clause ends the sentence;
-                        // a lowercase continuation ("and he left") does not.
-                        if (strongBreak || nextIsOpener || nextIsUpper)
+                        // A closed quote followed by a new clause ends the sentence, but
+                        // never on a lowercase continuation ("and he left" included).
+                        if (!nextIsLowerLetter && (strongBreak || nextIsOpener || nextIsUpper))
                         {
                             return closeEnd;
                         }
