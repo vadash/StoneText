@@ -257,7 +257,7 @@ internal static class SpeakerClusters
         return ChapterGap(cluster, occurrence.SpineIndex) <= 2;
     }
 
-    private static bool GendersCompatible(string left, string right)
+    internal static bool GendersCompatible(string left, string right)
     {
         if (string.Equals(left, "unknown", StringComparison.OrdinalIgnoreCase)
             || string.Equals(right, "unknown", StringComparison.OrdinalIgnoreCase))
@@ -268,7 +268,7 @@ internal static class SpeakerClusters
         return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static int ChapterGap(SpeakerCluster cluster, int chapter)
+    internal static int ChapterGap(SpeakerCluster cluster, int chapter)
     {
         if (chapter < cluster.FirstChapter)
         {
@@ -278,7 +278,17 @@ internal static class SpeakerClusters
         return chapter > cluster.LastChapter ? chapter - cluster.LastChapter : 0;
     }
 
-    private static int CompareReadingOrder(StageOneOccurrence left, StageOneOccurrence right)
+    internal static int ChapterGap(SpeakerCluster left, SpeakerCluster right)
+    {
+        if (left.LastChapter < right.FirstChapter)
+        {
+            return right.FirstChapter - left.LastChapter;
+        }
+
+        return right.LastChapter < left.FirstChapter ? left.FirstChapter - right.LastChapter : 0;
+    }
+
+    internal static int CompareReadingOrder(StageOneOccurrence left, StageOneOccurrence right)
     {
         int comparison = ReadingKey(left).CompareTo(ReadingKey(right));
         return comparison != 0
@@ -295,7 +305,7 @@ internal static class SpeakerClusters
         return (occurrence.SpineIndex, occurrence.BlockIndex, sentence);
     }
 
-    private static string NormalizeName(string name)
+    internal static string NormalizeName(string name)
     {
         string normalized = name.Trim().Normalize(NormalizationForm.FormC);
         int digitStart = normalized.Length;
@@ -312,7 +322,7 @@ internal static class SpeakerClusters
         return normalized.ToLowerInvariant();
     }
 
-    private static string ElectName(SpeakerCluster cluster)
+    internal static string ElectName(SpeakerCluster cluster)
     {
         Dictionary<string, NameCandidate> candidates = new(StringComparer.Ordinal);
         foreach (StageOneOccurrence occurrence in cluster.Occurrences)

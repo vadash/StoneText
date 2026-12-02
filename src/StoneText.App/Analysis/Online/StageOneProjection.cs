@@ -20,19 +20,19 @@ internal sealed record StageOneOccurrence(
     IReadOnlyList<string> Texts,
     IReadOnlyList<SourceSpan> Spans);
 
-/// <summary>The projected review rows plus the retained local occurrences.</summary>
-internal sealed record StageOneProjectionResult(
-    AnalysisResult Result,
-    IReadOnlyList<StageOneOccurrence> Occurrences);
+/// <summary>The retained local occurrences and the spans no retained speaker owns.</summary>
+internal sealed record StageOneLocalResult(
+    IReadOnlyList<StageOneOccurrence> Occurrences,
+    IReadOnlyList<SourceSpan> UnknownSpans);
 
 /// <summary>
 /// Builds the local speaker occurrences from the parsed Stage 1 replies and routes every keyed
 /// sentence no retained speaker owns to unknown spans. A system label folds globally into one
 /// fixed-female row, the protagonist always becomes a row, and every other speaker becomes a row
 /// only when it is a proper name or has at least two assigned passages in its block. The local
-/// occurrences then pass through deterministic exact-name folding and the final review
-/// projection, where a recurring bare role gets a chapter suffix and a same-section collision
-/// adds an occurrence suffix.
+/// occurrences feed deterministic exact-name folding, optional grounded linking, and the final
+/// review projection, where a recurring bare role gets a chapter suffix and a same-section
+/// collision adds an occurrence suffix.
 /// </summary>
 internal static class StageOneProjection
 {
@@ -42,10 +42,9 @@ internal static class StageOneProjection
         "Alert", "Warning", "Status", "Level Up", "Message",
     };
 
-    public static StageOneProjectionResult Project(
+    internal static StageOneLocalResult Build(
         IReadOnlyList<ChapterBlock> blocks,
-        IReadOnlyDictionary<int, StageOneResult> responses,
-        IReadOnlyList<FailedAnalysisBlock>? failedBlocks = null)
+        IReadOnlyDictionary<int, StageOneResult> responses)
     {
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(responses);
@@ -143,9 +142,7 @@ internal static class StageOneProjection
             return spine != 0 ? spine : left.CharStart.CompareTo(right.CharStart);
         });
 
-        IReadOnlyList<SpeakerCluster> clusters = SpeakerClusters.Fold(occurrences);
-        return new StageOneProjectionResult(
-            SpeakerClusters.Project(clusters, unknownSpans, failedBlocks), occurrences);
+        return new StageOneLocalResult(occurrences, unknownSpans);
     }
 
     /// <summary>

@@ -16,7 +16,8 @@ public sealed record OnlineAnalysisOptions(
 /// least one assignment become review rows, and unattributed keyed utterances become unknown
 /// spans. A reply that fails parsing or the coverage gate is retried once with the same prompt;
 /// a block that still fails becomes unknown spans and is recorded on the result, while entry or
-/// wire failures surface naming the entry and the block.
+/// wire failures surface naming the entry and the block. Deterministic exact-name folding then
+/// feeds grounded Stage 2 linking, and the final Review projection elects names and aliases.
 /// </summary>
 public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> createClient)
 {
@@ -209,7 +210,17 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 []);
         }
 
-        AnalysisResult result = StageOneProjection.Project(blocks, responses, failedBlocks).Result;
+        StageOneLocalResult local = StageOneProjection.Build(blocks, responses);
+        IReadOnlyList<SpeakerCluster> clusters = SpeakerClusters.Fold(local.Occurrences);
+        clusters = await GroundedLinker.LinkAsync(
+            clusters,
+            wire,
+            options.Streaming,
+            (done, total) => progress?.Report(new WorkerProtocol.AnalysisProgress(
+                100,
+                "stage 2 " + done + "/" + total + " batches")),
+            cancellationToken).ConfigureAwait(false);
+        AnalysisResult result = SpeakerClusters.Project(clusters, local.UnknownSpans, failedBlocks);
         Log.Information(
             "Online pipeline {OnlineEvent}: {ElapsedMs} ms, stage 1 produced {Characters} characters and {UnknownSpans} unknown spans across {Blocks} blocks.",
             "pipeline-complete",

@@ -1,0 +1,594 @@
+using StoneText.App.Analysis;
+using StoneText.App.Analysis.Online;
+using StoneText.App.BookProcessing;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Analysis.Online;
+
+/// <summary>
+/// Grounded Stage 2 linking between exact-name folding and the final Review projection.
+/// </summary>
+public sealed partial class OnlineAnalysisRunnerTests
+{
+    [Fact]
+    public async Task Shared_cleaned_alias_links_kora_to_sykora_on_high_confidence()
+    {
+        const string koraLine = "\"Watch your step, Grant,\" Kora said.";
+        const string sykoraLine = "\"Stay behind me,\" Sykora ordered.";
+        const string sykoraMore = "\"We move at dawn,\" Sykora added.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == koraLine)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Kora", "female")],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Sykora", "female", ["Princess Sykora", "Kora"])],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, sykoraLine)] = "S1",
+                    [KeyFor(lines, sykoraMore)] = "S1",
+                }));
+        wire.RespondStageTwo = MatchHigh;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [
+                    new Chapter(0, koraLine),
+                    new Chapter(5, sykoraLine + " " + sykoraMore),
+                ],
+                Options(wire.AppDirectory));
+
+        CharacterReview sykora = Assert.Single(result.Characters);
+        Assert.Equal("Sykora", sykora.DisplayName);
+        Assert.Equal(3, sykora.PassageCount);
+        Assert.Equal(
+            [koraLine, sykoraLine, sykoraMore],
+            SpanTexts(
+                new Dictionary<int, string> { [0] = koraLine, [5] = sykoraLine + " " + sykoraMore },
+                sykora.Spans));
+        ScriptedPair pair = Assert.Single(StageOneWire.ParsePairs(wire.StageTwoPrompts[0]));
+        Assert.Equal("alias", pair.Trigger);
+    }
+
+    [Theory]
+    [InlineData("match", "low")]
+    [InlineData("no_match", "high")]
+    public async Task Distant_exact_name_below_high_confidence_stays_separate(
+        string decision,
+        string confidence)
+    {
+        (AnalysisResult Result, StageOneWire Wire) outcome =
+            await AnalyzeMaraAsync("female", "female", pairs => Results(pairs, decision, confidence));
+
+        Assert.Equal(2, outcome.Result.Characters.Count);
+        Assert.Single(outcome.Wire.StageTwoPrompts);
+    }
+
+    [Fact]
+    public async Task Distant_exact_name_links_only_on_a_high_confidence_match()
+    {
+        (AnalysisResult Result, StageOneWire Wire) linked =
+            await AnalyzeMaraAsync("female", "female", MatchHigh);
+
+        CharacterReview mara = Assert.Single(linked.Result.Characters);
+        Assert.Equal("Mara", mara.DisplayName);
+        Assert.Equal(2, mara.PassageCount);
+        Assert.Equal("female", mara.GenderTagByOriginalId[mara.CharacterId]);
+        Assert.Single(linked.Wire.StageTwoPrompts);
+    }
+
+    [Fact]
+    public async Task Male_and_female_distant_names_never_merge_on_a_high_match()
+    {
+        (AnalysisResult Result, StageOneWire Wire) outcome =
+            await AnalyzeMaraAsync("female", "male", MatchHigh);
+
+        Assert.Equal(2, outcome.Result.Characters.Count);
+        Assert.Single(outcome.Result.Characters, character => character.DisplayName == "Mara (ch. 1)");
+        Assert.Single(outcome.Result.Characters, character => character.DisplayName == "Mara (ch. 6)");
+        Assert.NotEmpty(outcome.Wire.StageTwoPrompts);
+    }
+
+    private static async Task<(AnalysisResult Result, StageOneWire Wire)> AnalyzeMaraAsync(
+        string firstGender,
+        string secondGender,
+        Func<IReadOnlyList<ScriptedPair>, string> respond)
+    {
+        const string firstLine = "\"One,\" said Mara.";
+        const string secondLine = "\"Two,\" said Mara.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == firstLine)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Mara", firstGender)],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Mara", secondGender)],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+        wire.RespondStageTwo = respond;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, firstLine), new Chapter(5, secondLine)],
+                Options(wire.AppDirectory));
+        return (result, wire);
+    }
+    [Fact]
+    public async Task Same_block_speakers_with_a_shared_alias_never_merge_on_a_high_match()
+    {
+        const string aliceLine = "\"One,\" said Alice.";
+        const string bethLine = "\"Two,\" said Beth.";
+        var wire = new StageOneWire(lines => Reply(
+            [
+                new ScriptedSpeaker("S1", "Alice", "female", ["Aunt May"]),
+                new ScriptedSpeaker("S2", "Beth", "female", ["Aunt May"]),
+            ],
+            new Dictionary<string, string>
+            {
+                [KeyFor(lines, aliceLine)] = "S1",
+                [KeyFor(lines, bethLine)] = "S2",
+            }));
+        wire.RespondStageTwo = MatchHigh;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, aliceLine + " " + bethLine)],
+                Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        ScriptedPair pair = Assert.Single(StageOneWire.ParsePairs(wire.StageTwoPrompts[0]));
+        Assert.Equal("alias", pair.Trigger);
+    }
+
+    [Fact]
+    public async Task Possessive_alias_session_keeps_grant_ajax_fion_and_majordomos_separate()
+    {
+        const string sykoraLine = "\"Hold the line,\" Sykora said.";
+        const string grantLine = "\"Steady,\" Grant said.";
+        const string ajaxLine = "\"Ready,\" Ajax said.";
+        const string fionLine = "\"Set,\" Fion said.";
+        const string majordomoFirst = "\"Dinner is served,\" the majordomo said.";
+        const string majordomoSecond = "\"Seconds,\" the majordomo added.";
+        const string laterFirst = "\"Dessert,\" the majordomo said.";
+        const string laterSecond = "\"Coffee,\" the majordomo added.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == sykoraLine)
+            ? Reply(
+                [
+                    new ScriptedSpeaker(
+                        "S1",
+                        "Sykora",
+                        "female",
+                        ["Grant's wife", "Ajax", "Sergeant Ajax", "Fion"]),
+                    new ScriptedSpeaker("S2", "Grant", "male"),
+                    new ScriptedSpeaker("S3", "Ajax", "male"),
+                    new ScriptedSpeaker("S4", "Fion", "female"),
+                    new ScriptedSpeaker("S5", "the majordomo", "female"),
+                ],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, sykoraLine)] = "S1",
+                    [KeyFor(lines, grantLine)] = "S2",
+                    [KeyFor(lines, ajaxLine)] = "S3",
+                    [KeyFor(lines, fionLine)] = "S4",
+                    [KeyFor(lines, majordomoFirst)] = "S5",
+                    [KeyFor(lines, majordomoSecond)] = "S5",
+                })
+            : Reply(
+                [new ScriptedSpeaker("S1", "the majordomo", "female")],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, laterFirst)] = "S1",
+                    [KeyFor(lines, laterSecond)] = "S1",
+                }));
+        wire.RespondStageTwo = MatchAll;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [
+                    new Chapter(
+                        0,
+                        sykoraLine + " " + grantLine + " " + ajaxLine + " " + fionLine
+                            + " " + majordomoFirst + " " + majordomoSecond),
+                    new Chapter(2, laterFirst + " " + laterSecond),
+                ],
+                Options(wire.AppDirectory));
+
+        Assert.Single(result.Characters, character => character.DisplayName == "Sykora");
+        Assert.Single(result.Characters, character => character.DisplayName == "Grant");
+        Assert.Single(result.Characters, character => character.DisplayName == "Ajax");
+        Assert.Single(result.Characters, character => character.DisplayName == "Fion");
+        Assert.Equal(
+            2,
+            result.Characters.Count(character => character.DisplayName.StartsWith(
+                "the majordomo",
+                StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Protagonist_links_to_named_viewpoint_only_on_a_high_confidence_match()
+    {
+        (AnalysisResult Result, StageOneWire Wire) linked =
+            await AnalyzeProtagonistAsync(viewpoint: true, MatchHigh);
+
+        CharacterReview elara = Assert.Single(linked.Result.Characters);
+        Assert.Equal("Elara", elara.DisplayName);
+        ScriptedPair pair = Assert.Single(StageOneWire.ParsePairs(linked.Wire.StageTwoPrompts[0]));
+        Assert.Equal("protagonist", pair.Trigger);
+    }
+
+    [Theory]
+    [InlineData("match", "low")]
+    [InlineData("no_match", "high")]
+    public async Task Protagonist_below_high_confidence_stays_separate(
+        string decision,
+        string confidence)
+    {
+        (AnalysisResult Result, StageOneWire Wire) outcome = await AnalyzeProtagonistAsync(
+            viewpoint: true,
+            pairs => Results(pairs, decision, confidence));
+
+        Assert.Equal(2, outcome.Result.Characters.Count);
+        Assert.Single(outcome.Wire.StageTwoPrompts);
+    }
+
+    [Fact]
+    public async Task Protagonist_sends_no_pair_without_a_named_viewpoint_target()
+    {
+        (AnalysisResult Result, StageOneWire Wire) outcome =
+            await AnalyzeProtagonistAsync(viewpoint: false, MatchHigh);
+
+        Assert.Equal(2, outcome.Result.Characters.Count);
+        Assert.Empty(outcome.Wire.StageTwoPrompts);
+    }
+
+    private static async Task<(AnalysisResult Result, StageOneWire Wire)> AnalyzeProtagonistAsync(
+        bool viewpoint,
+        Func<IReadOnlyList<ScriptedPair>, string> respond)
+    {
+        const string protagonistLine = "\"I saw it,\" I said.";
+        const string elaraLine = "\"Follow me,\" Elara said.";
+        const string elaraMore = "\"Stay close,\" Elara added.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == protagonistLine)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Protagonist", "unknown", null, true)],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Elara", "female", null, viewpoint)],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, elaraLine)] = "S1",
+                    [KeyFor(lines, elaraMore)] = "S1",
+                }));
+        wire.RespondStageTwo = respond;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [
+                    new Chapter(0, protagonistLine),
+                    new Chapter(5, elaraLine + " " + elaraMore),
+                ],
+                Options(wire.AppDirectory));
+        return (result, wire);
+    }
+
+    [Fact]
+    public async Task Bare_majordomo_near_a_named_majordomo_alias_sends_a_role_proximity_pair()
+    {
+        const string bareFirst = "\"Dinner is served,\" the majordomo said.";
+        const string bareSecond = "\"Seconds,\" the majordomo added.";
+        const string ottoLine = "\"Fetch it,\" Otto said.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == bareFirst)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "the majordomo", "female")],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, bareFirst)] = "S1",
+                    [KeyFor(lines, bareSecond)] = "S1",
+                })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Otto", "male", ["Majordomo"])],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+        wire.RespondStageTwo = NoMatchAll;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [
+                    new Chapter(0, bareFirst + " " + bareSecond),
+                    new Chapter(1, ottoLine),
+                ],
+                Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        ScriptedPair pair = Assert.Single(StageOneWire.ParsePairs(wire.StageTwoPrompts[0]));
+        Assert.Equal("role_proximity", pair.Trigger);
+        Assert.Equal("the majordomo", pair.Left.Name);
+        Assert.Equal("Otto", pair.Right.Name);
+    }
+
+    [Fact]
+    public async Task Bare_guard_near_guard_at_comms_sends_no_pair()
+    {
+        const string bareFirst = "\"Halt,\" the guard said.";
+        const string bareSecond = "\"Stop,\" the guard added.";
+        const string ottoLine = "\"Hold it,\" Otto said.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == bareFirst)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "the guard", "female")],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, bareFirst)] = "S1",
+                    [KeyFor(lines, bareSecond)] = "S1",
+                })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Otto", "male", ["Guard at Comms"])],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+        wire.RespondStageTwo = MatchHigh;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [
+                    new Chapter(0, bareFirst + " " + bareSecond),
+                    new Chapter(1, ottoLine),
+                ],
+                Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        Assert.Empty(wire.StageTwoPrompts);
+    }
+
+    [Fact]
+    public async Task Dedupe_keeps_the_highest_ranked_trigger_once()
+    {
+        const string maraLine = "\"One,\" said Mara.";
+        const string variantFirst = "\"Two,\" Mara said.";
+        const string variantSecond = "\"Three,\" Mara added.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == maraLine)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Mara", "female")],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Mara_2", "female", ["Mara"])],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, variantFirst)] = "S1",
+                    [KeyFor(lines, variantSecond)] = "S1",
+                }));
+        wire.RespondStageTwo = NoMatchAll;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [
+                    new Chapter(0, maraLine),
+                    new Chapter(5, variantFirst + " " + variantSecond),
+                ],
+                Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        ScriptedPair pair = Assert.Single(StageOneWire.ParsePairs(wire.StageTwoPrompts[0]));
+        Assert.Equal("exact", pair.Trigger);
+    }
+
+    [Fact]
+    public void Candidate_cap_keeps_four_hundred_pairs()
+    {
+        List<SpeakerCluster> clusters = [];
+        for (int index = 0; index < 30; index++)
+        {
+            var cluster = new SpeakerCluster(index, "name" + index, false, true);
+            cluster.Add(
+                new StageOneOccurrence(
+                    index,
+                    index,
+                    "S1",
+                    "Name" + index,
+                    ["Aunt May"],
+                    ["Aunt May"],
+                    "female",
+                    false,
+                    [0],
+                    ["sample"],
+                    [new SourceSpan(index, 0, 1)]),
+                index);
+            clusters.Add(cluster);
+        }
+
+        Assert.Equal(400, GroundedLinker.BuildCandidates(clusters).Count);
+    }
+
+    [Fact]
+    public async Task Twenty_one_pairs_split_into_two_batches_with_bounded_samples_and_progress()
+    {
+        var wire = new StageOneWire(lines =>
+        {
+            string text = lines.Single(line => line.Key is not null).Text;
+            const string suffix = " said.";
+            string name = text.EndsWith(suffix, StringComparison.Ordinal)
+                ? text[..^suffix.Length]
+                : text;
+            int cut = name.LastIndexOf("\" ", StringComparison.Ordinal);
+            name = cut >= 0 ? name[(cut + 2)..] : name.Trim('"', ' ', ',');
+            return Reply(
+                [new ScriptedSpeaker("S1", name, "female", ["Aunt May"])],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" });
+        });
+        wire.RespondStageTwo = NoMatchAll;
+        var progress = new RecordingProgress();
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [
+                    new Chapter(0, "\"" + new string('a', 240) + ",\" Mara said."),
+                    new Chapter(1, "\"One,\" Mara said."),
+                    new Chapter(2, "The wind moved."),
+                    new Chapter(3, "\"Two,\" Mara said."),
+                    new Chapter(4, "The rain kept falling."),
+                    new Chapter(5, "\"Three,\" Nora said."),
+                    new Chapter(6, "\"Four,\" Olga said."),
+                    new Chapter(7, "\"Five,\" Pia said."),
+                    new Chapter(8, "\"Six,\" Quinn said."),
+                    new Chapter(9, "\"Seven,\" Rhea said."),
+                    new Chapter(10, "\"Eight,\" Sara said."),
+                ],
+                Options(wire.AppDirectory),
+                progress);
+
+        Assert.Equal(
+            ["Mara", "Nora", "Olga", "Pia", "Quinn", "Rhea", "Sara"],
+            result.Characters.Select(character => character.DisplayName));
+        Assert.Equal(2, wire.StageTwoPrompts.Count);
+        ScriptedPair[] first = StageOneWire.ParsePairs(wire.StageTwoPrompts[0]);
+        ScriptedPair[] second = StageOneWire.ParsePairs(wire.StageTwoPrompts[1]);
+        Assert.Equal(20, first.Length);
+        Assert.Single(second);
+        foreach (ScriptedPair pair in first.Concat(second))
+        {
+            Assert.True(pair.Left.Samples.Count <= 2);
+            Assert.True(pair.Right.Samples.Count <= 2);
+            Assert.All(pair.Left.Samples, sample => Assert.True(sample.Length <= 200));
+            Assert.All(pair.Right.Samples, sample => Assert.True(sample.Length <= 200));
+            Assert.True(pair.Left.Aliases.Count <= 12);
+            Assert.True(pair.Right.Aliases.Count <= 12);
+        }
+
+        ScriptedSide[] maraSides = first
+            .SelectMany(pair => new[] { pair.Left, pair.Right })
+            .Where(side => side.Name == "Mara")
+            .ToArray();
+        Assert.NotEmpty(maraSides);
+        Assert.All(maraSides, side => Assert.Equal("1-2, 4", side.Chapters));
+        Assert.Equal([0.0, 0.0], wire.StageTwoTemperatures.Select(temperature => temperature ?? -1));
+        WorkerProtocol.AnalysisProgress[] reports = progress.Snapshot();
+        Assert.Contains(reports, report => report.Stage == "stage 2 1/2 batches");
+        Assert.Contains(reports, report => report.Stage == "stage 2 2/2 batches");
+    }
+
+    [Fact]
+    public async Task Malformed_batch_is_retried_once_then_links_on_a_valid_reply()
+    {
+        int calls = 0;
+        (AnalysisResult Result, StageOneWire Wire) outcome =
+            await AnalyzeMaraAsync(
+                "female",
+                "female",
+                pairs =>
+                {
+                    calls++;
+                    return calls == 1 ? "not json" : MatchHigh(pairs);
+                });
+
+        Assert.Equal(2, calls);
+        Assert.Single(outcome.Result.Characters);
+    }
+
+    [Fact]
+    public async Task Batch_failing_twice_resolves_every_pair_as_no_match()
+    {
+        int calls = 0;
+        (AnalysisResult Result, StageOneWire Wire) outcome =
+            await AnalyzeMaraAsync(
+                "female",
+                "female",
+                _ =>
+                {
+                    calls++;
+                    return "not json";
+                });
+
+        Assert.Equal(2, calls);
+        Assert.Equal(2, outcome.Result.Characters.Count);
+    }
+
+    [Fact]
+    public async Task Rejected_pair_cannot_chain_through_another_accepted_pair()
+    {
+        const string aliceLine = "\"One,\" said Alice.";
+        const string caraLine = "\"Two,\" said Cara.";
+        const string bethLine = "\"Three,\" said Beth.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == aliceLine)
+            ? Reply(
+                [
+                    new ScriptedSpeaker("S1", "Alice", "female", ["Aunt May"]),
+                    new ScriptedSpeaker("S2", "Cara", "female", ["Aunt May"]),
+                ],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, aliceLine)] = "S1",
+                    [KeyFor(lines, caraLine)] = "S2",
+                })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Beth", "female", ["Aunt May"])],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+        wire.RespondStageTwo = MatchHigh;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [
+                    new Chapter(0, aliceLine + " " + caraLine),
+                    new Chapter(5, bethLine),
+                ],
+                Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        CharacterReview merged = result.Characters.Single(character => character.DisplayName == "Alice");
+        CharacterReview separate = result.Characters.Single(character => character.DisplayName == "Cara");
+        Assert.Equal(2, merged.PassageCount);
+        Assert.Equal(
+            [aliceLine, bethLine],
+            SpanTexts(
+                new Dictionary<int, string>
+                {
+                    [0] = aliceLine + " " + caraLine,
+                    [5] = bethLine,
+                },
+                merged.Spans));
+        Assert.Equal([caraLine], SpanTexts(aliceLine + " " + caraLine, separate.Spans));
+    }
+
+    [Fact]
+    public async Task System_cluster_never_reaches_the_linking_wire()
+    {
+        const string alertFirst = "\"Alert,\" System said.";
+        const string maraLine = "\"One,\" said Mara.";
+        const string alertSecond = "\"Clear,\" System said.";
+        const string koraLine = "\"Two,\" Kora said.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == maraLine)
+            ? Reply(
+                [
+                    new ScriptedSpeaker("S1", "System", "female"),
+                    new ScriptedSpeaker("S2", "Mara", "female", ["Kora"]),
+                ],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, alertFirst)] = "S1",
+                    [KeyFor(lines, maraLine)] = "S2",
+                })
+            : Reply(
+                [
+                    new ScriptedSpeaker("S1", "System", "female"),
+                    new ScriptedSpeaker("S2", "Kora", "female"),
+                ],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, alertSecond)] = "S1",
+                    [KeyFor(lines, koraLine)] = "S2",
+                }));
+        wire.RespondStageTwo = MatchHigh;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [
+                    new Chapter(0, alertFirst + " " + maraLine),
+                    new Chapter(5, alertSecond + " " + koraLine),
+                ],
+                Options(wire.AppDirectory));
+
+        Assert.Single(result.Characters, character => character.DisplayName == "System");
+        Assert.Single(result.Characters, character => character.DisplayName == "Mara");
+        Assert.All(
+            wire.StageTwoPrompts.SelectMany(StageOneWire.ParsePairs),
+            pair =>
+            {
+                Assert.NotEqual("System", pair.Left.Name);
+                Assert.NotEqual("System", pair.Right.Name);
+            });
+    }
+
+}

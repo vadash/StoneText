@@ -1519,12 +1519,49 @@ public sealed partial class OnlineAnalysisRunnerTests
             assignments,
         });
 
+    private static string MatchHigh(IReadOnlyList<ScriptedPair> pairs) =>
+        Results(pairs, "match", "high");
+
+    private static string MatchAll(IReadOnlyList<ScriptedPair> pairs) => MatchHigh(pairs);
+
+    private static string NoMatchAll(IReadOnlyList<ScriptedPair> pairs) =>
+        Results(pairs, "no_match", "low");
+
+    private static string Results(
+        IReadOnlyList<ScriptedPair> pairs,
+        string decision,
+        string confidence) =>
+        JsonSerializer.Serialize(new
+        {
+            results = pairs.Select(pair => new
+            {
+                pair_id = pair.PairId,
+                decision,
+                confidence,
+                evidence = (string?)null,
+            }),
+        });
+
     private sealed record ScriptedSpeaker(
         string Id,
         string Name,
         string Gender = "unknown",
         string[]? Aliases = null,
         bool Viewpoint = false);
+
+    private sealed record ScriptedSide(
+        string Name,
+        string Gender,
+        int Passages,
+        string Chapters,
+        IReadOnlyList<string> Aliases,
+        IReadOnlyList<string> Samples);
+
+    private sealed record ScriptedPair(
+        string PairId,
+        string Trigger,
+        ScriptedSide Left,
+        ScriptedSide Right);
 
     internal sealed record PromptLine(string? Key, string Text);
 
@@ -1540,9 +1577,17 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         internal List<string> UserPrompts { get; } = [];
 
+        internal List<string> StageTwoSystemPrompts { get; } = [];
+
+        internal List<string> StageTwoPrompts { get; } = [];
+
+        internal List<double?> StageTwoTemperatures { get; } = [];
+
         internal Func<IReadOnlyList<PromptLine>, Task>? BeforeRespond { get; set; }
 
         internal Action<IReadOnlyList<PromptLine>>? AfterRespond { get; set; }
+
+        internal Func<IReadOnlyList<ScriptedPair>, string>? RespondStageTwo { get; set; }
 
         internal OnlineWireClient ClientFactory(int cap, string directory)
         {
@@ -1568,6 +1613,31 @@ public sealed partial class OnlineAnalysisRunnerTests
                 .Select(message => message.GetProperty("content").GetString() ?? "")
                 .ToArray();
             string user = messages[^1];
+            if (user.Contains("<pairs>", StringComparison.Ordinal))
+            {
+                double? temperature = document.RootElement.TryGetProperty(
+                        "temperature",
+                        out JsonElement rawTemperature)
+                    && rawTemperature.ValueKind == JsonValueKind.Number
+                    ? rawTemperature.GetDouble()
+                    : null;
+                ScriptedPair[] pairs = ParsePairs(user);
+                lock (_captureGate)
+                {
+                    StageTwoSystemPrompts.Add(messages[0]);
+                    StageTwoPrompts.Add(user);
+                    StageTwoTemperatures.Add(temperature);
+                }
+
+                string stageTwoContent = RespondStageTwo?.Invoke(pairs) ?? "{\"results\":[]}";
+                string stageTwoPayload = JsonSerializer.Serialize(
+                    new { choices = new[] { new { message = new { content = stageTwoContent } } } });
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(stageTwoPayload, Encoding.UTF8, "application/json"),
+                };
+            }
+
             lock (_captureGate)
             {
                 SystemPrompts.Add(messages[0]);
@@ -1605,6 +1675,29 @@ public sealed partial class OnlineAnalysisRunnerTests
                 })
                 .ToArray();
         }
+
+        internal static ScriptedPair[] ParsePairs(string user)
+        {
+            string pairs = Section(user, "pairs")
+                ?? throw new InvalidOperationException("The Stage 2 request carried no <pairs> section.");
+            using JsonDocument document = JsonDocument.Parse(pairs);
+            return [.. document.RootElement
+                .GetProperty("pairs")
+                .EnumerateArray()
+                .Select(pair => new ScriptedPair(
+                    pair.GetProperty("pair_id").GetString() ?? "",
+                    pair.GetProperty("trigger").GetString() ?? "",
+                    ParseSide(pair.GetProperty("left")),
+                    ParseSide(pair.GetProperty("right"))))];
+        }
+
+        private static ScriptedSide ParseSide(JsonElement side) => new(
+            side.GetProperty("name").GetString() ?? "",
+            side.GetProperty("gender").GetString() ?? "unknown",
+            side.GetProperty("passages").GetInt32(),
+            side.GetProperty("chapters").GetString() ?? "",
+            [.. side.GetProperty("aliases").EnumerateArray().Select(alias => alias.GetString() ?? "")],
+            [.. side.GetProperty("samples").EnumerateArray().Select(sample => sample.GetString() ?? "")]);
     }
 
     private sealed class RecordingProgress(Action<WorkerProtocol.AnalysisProgress>? observe = null)
