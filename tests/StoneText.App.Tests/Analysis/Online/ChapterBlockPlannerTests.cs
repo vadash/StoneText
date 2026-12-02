@@ -259,6 +259,17 @@ public sealed class ChapterBlockPlannerTests
     }
 
     [Fact]
+    public void Plan_stops_an_unclosed_curly_single_quote_at_the_paragraph_end()
+    {
+        Chapter chapter = new(0, "‘Twas the night before Christmas.\nThe wind howled.\nHe smiled.");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(3, block.Sentences.Count);
+        Assert.Equal([true, false, false], block.Sentences.Select(sentence => sentence.Key is not null));
+    }
+
+    [Fact]
     public void Plan_keys_cyrillic_guillemet_dialogue()
     {
         Chapter chapter = new(0, "«Привет,» — сказал он.\nОн кивнул.");

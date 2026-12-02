@@ -214,6 +214,67 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal("protagonist", pair.Trigger);
     }
 
+    [Fact]
+    public async Task Proper_name_beats_a_protagonist_with_more_passages()
+    {
+        const string elaraLine = "\"Follow me,\" Elara said.";
+        string protagonistText = string.Join(
+            " ",
+            Enumerable.Range(0, 5).Select(index => "\"I spoke " + index + ",\" I said."));
+        var wire = new StageOneWire(lines => lines.Any(
+                line => line.Text.Contains("I spoke", StringComparison.Ordinal))
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Protagonist", "unknown", null, true)],
+                lines
+                    .Where(line => line.Key is not null)
+                    .ToDictionary(line => line.Key!, _ => "S1"))
+            : Reply(
+                [new ScriptedSpeaker("S1", "Elara", "female", null, true)],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+        wire.RespondStageTwo = MatchHigh;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, protagonistText), new Chapter(5, elaraLine)],
+                Options(wire.AppDirectory));
+
+        CharacterReview elara = Assert.Single(result.Characters);
+        Assert.Equal("Elara", elara.DisplayName);
+        Assert.Equal(6, elara.PassageCount);
+    }
+
+    [Fact]
+    public async Task Proper_name_beats_a_bare_role_with_more_passages()
+    {
+        const string bareFirst = "\"Dinner is served,\" the majordomo said.";
+        const string bareSecond = "\"Seconds,\" the majordomo added.";
+        const string ottoLine = "\"Fetch it,\" Otto said.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == bareFirst)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "the majordomo", "male")],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, bareFirst)] = "S1",
+                    [KeyFor(lines, bareSecond)] = "S1",
+                })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Otto", "male", ["Majordomo"])],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+        wire.RespondStageTwo = MatchHigh;
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [
+                    new Chapter(0, bareFirst + " " + bareSecond),
+                    new Chapter(1, ottoLine),
+                ],
+                Options(wire.AppDirectory));
+
+        CharacterReview otto = Assert.Single(result.Characters);
+        Assert.Equal("Otto", otto.DisplayName);
+        Assert.Equal(3, otto.PassageCount);
+    }
+
     [Theory]
     [InlineData("match", "low")]
     [InlineData("no_match", "high")]

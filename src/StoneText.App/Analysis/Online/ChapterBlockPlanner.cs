@@ -229,6 +229,7 @@ public static partial class ChapterBlockPlanner
                 }
             }
 
+            CloseUnnestedSingleQuotes(spans, quotes, lineStart + rawLine.Length);
             lineStart += rawLine.Length + 1;
         }
 
@@ -332,6 +333,47 @@ public static partial class ChapterBlockPlanner
         }
 
         quotes.Clear();
+    }
+
+    /// <summary>
+    /// Ends an unclosed single quote at the paragraph break unless it is nested inside an outer
+    /// double quote. This keys a single-quoted sentence that ends on its own line without letting
+    /// a leading elision such as ‘Twas bleed into the following narration paragraphs.
+    /// </summary>
+    private static void CloseUnnestedSingleQuotes(List<TextSpan> spans, List<OpenQuote> quotes, int end)
+    {
+        int firstDouble = -1;
+        for (int index = 0; index < quotes.Count; index++)
+        {
+            if (quotes[index].Kind != QuoteKind.Single)
+            {
+                firstDouble = index;
+                break;
+            }
+        }
+
+        int firstUnnested = -1;
+        for (int index = 0; index < quotes.Count; index++)
+        {
+            if (quotes[index].Kind == QuoteKind.Single
+                && (firstDouble < 0 || index < firstDouble))
+            {
+                firstUnnested = index;
+                break;
+            }
+        }
+
+        if (firstUnnested < 0)
+        {
+            return;
+        }
+
+        for (int index = firstUnnested; index < quotes.Count; index++)
+        {
+            spans.Add(new TextSpan(quotes[index].Start, end));
+        }
+
+        quotes.RemoveRange(firstUnnested, quotes.Count - firstUnnested);
     }
 
     private static bool IsIntraWordApostrophe(string text, int position) =>

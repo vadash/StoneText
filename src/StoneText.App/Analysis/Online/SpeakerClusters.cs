@@ -348,8 +348,8 @@ internal static class SpeakerClusters
         }
 
         return candidates.Values
-            .OrderByDescending(candidate => candidate.Passages)
-            .ThenByDescending(candidate => candidate.IsProper)
+            .OrderByDescending(candidate => candidate.IsProper)
+            .ThenByDescending(candidate => candidate.Passages)
             .ThenByDescending(candidate => candidate.ProperWords)
             .ThenByDescending(candidate => candidate.CoreLength)
             .ThenBy(candidate => candidate.FirstReading)
