@@ -123,6 +123,25 @@ public sealed partial class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Action_beat_after_an_american_close_quote_stays_narration()
+    {
+        const string spoken = "\"Yessir.\"";
+        const string beat = "Grant points at an entry on his resume.";
+        string text = spoken + " " + beat;
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Grant", "male")],
+            new Dictionary<string, string> { [KeyFor(lines, spoken)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview grant = Assert.Single(result.Characters);
+        Assert.Equal([spoken], SpanTexts(text, grant.Spans));
+        Assert.Empty(result.UnknownSpans);
+        Assert.DoesNotContain(beat, SpanTexts(text, grant.Spans));
+    }
+
+    [Fact]
     public async Task U_unknown_code_and_omitted_assignment_become_unknown_spans_in_reading_order()
     {
         const string first = "\"One,\" said Alice.";

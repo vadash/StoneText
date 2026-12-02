@@ -251,7 +251,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             failedBlocks,
             firstKeyedBlock);
         Log.Information(
-            "Online pipeline {OnlineEvent}: {ElapsedMs} ms, stage 1 produced {Characters} characters and {UnknownSpans} unknown spans across {Blocks} blocks.",
+            "Online pipeline {OnlineEvent}: {ElapsedMs} ms, pipeline produced {Characters} characters and {UnknownSpans} unknown spans across {Blocks} blocks.",
             "pipeline-complete",
             elapsed.ElapsedMilliseconds,
             result.Characters.Count,

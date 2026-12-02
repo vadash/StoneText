@@ -45,6 +45,76 @@ public sealed class SentenceSplitterTests
     }
 
     [Fact]
+    public void Split_separates_a_closed_quote_from_a_capitalized_action_beat()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "“Yessir.” Grant points at an entry on his resume.");
+
+        Assert.Equal(
+        [
+            "“Yessir.”",
+            "Grant points at an entry on his resume.",
+        ],
+        sentences.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
+    public void Split_splits_a_question_close_quote_before_a_capitalized_beat()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "“What?” He points at the screen.");
+
+        Assert.Equal(
+        [
+            "“What?”",
+            "He points at the screen.",
+        ],
+        sentences.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
+    public void Split_keeps_an_exclamation_mark_with_a_lowercase_speech_tag()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "“Hello!” she shouted.");
+
+        Assert.Equal(["“Hello!” she shouted."], sentences.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
+    public void Split_keeps_a_question_mark_with_a_proper_name_speech_tag()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "“Did you sleep well?” Mara asked.");
+
+        Assert.Equal(["“Did you sleep well?” Mara asked."], sentences.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
+    public void Split_keeps_straight_quote_speech_tags_together()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "\"Hello.\" Grant says. \"Hello.\" he says. \"Who spoke?\" a voice asked.");
+
+        Assert.Equal(
+        [
+            "\"Hello.\" Grant says.",
+            "\"Hello.\" he says.",
+            "\"Who spoke?\" a voice asked.",
+        ],
+        sentences.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
+    public void Split_keeps_an_em_dash_russian_tag_with_the_quote()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "«Привет!» — сказал он.");
+
+        Assert.Equal(["«Привет!» — сказал он."], sentences.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
     public void Split_skips_blank_lines_but_keeps_later_offsets()
     {
         IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences("First here.\n\nSecond here.");

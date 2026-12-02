@@ -197,17 +197,46 @@ public static partial class SentenceSplitter
                 bool atLineEnd = next >= line.Length;
                 bool nextIsOpener = next < line.Length && line[next] is '"' or '“' or '«' or '„' or '‘' or '‹';
                 bool nextIsUpper = next < line.Length && IsSentenceStarter(line[next]);
-                bool inlineSpeechTag = !atLineEnd && !nextIsOpener && !nextIsUpper && IsInlineSpeechTag(line, next);
+                // A period inside American-style ." sits at quoteDepth 1 even though the
+                // closing quote follows immediately, so judge the depth after consuming
+                // the closers in [runEnd, closeEnd), not the pre-close depth.
+                int effectiveDepth = ClosingDepth(line, quoteDepth, runEnd, closeEnd);
+                bool closedQuote = quoteDepth != 0 && effectiveDepth == 0;
+                // An attached dialogue tag is never a boundary, even on ? or !: the old
+                // single-word check split "Hello!" she shouted while keeping "Hello."
+                // Grant says only by accident of the stale depth.
+                bool speechTag = !atLineEnd && IsSpeechTagFollowing(line, next);
                 bool abbreviationDot = singleDot && !atLineEnd && !nextIsOpener && !nextIsUpper && IsAbbreviationDot(line, i);
-                if (quoteDepth == 0 || atLineEnd || inlineSpeechTag)
+                if (atLineEnd)
                 {
-                    if (strongBreak || atLineEnd || nextIsOpener || nextIsUpper)
+                    if (!abbreviationDot)
                     {
-                        if (!abbreviationDot)
+                        return closeEnd;
+                    }
+                }
+                else if (speechTag)
+                {
+                    // Attached dialogue tag: keep scanning, never split here.
+                }
+                else if (!abbreviationDot)
+                {
+                    if (closedQuote)
+                    {
+                        // A closed quote followed by a new clause ends the sentence;
+                        // a lowercase continuation ("and he left") does not.
+                        if (strongBreak || nextIsOpener || nextIsUpper)
                         {
                             return closeEnd;
                         }
                     }
+                    else if (effectiveDepth == 0)
+                    {
+                        if (strongBreak || nextIsOpener || nextIsUpper)
+                        {
+                            return closeEnd;
+                        }
+                    }
+                    // Inside a multi-sentence quote with no closing quote yet: no split.
                 }
 
                 i = runEnd;
@@ -249,17 +278,116 @@ public static partial class SentenceSplitter
 
     private static bool IsSentenceStarter(char c) =>
         char.IsUpper(c) || (c >= 'А' && c <= 'я') || c is 'Ё' or 'ё';
-    private static bool IsInlineSpeechTag(string line, int next)
+    /// <summary>
+    /// The quote depth after consuming any closing quotes in [runEnd, closeEnd).
+    /// Multi-sentence quotes ("First sentence. Second sentence.") consume no closing
+    /// quote there, so the depth is unchanged and no boundary is reported.
+    /// </summary>
+    private static int ClosingDepth(string line, int quoteDepth, int runEnd, int closeEnd)
     {
-        int wordEnd = next;
-        while (wordEnd < line.Length && (char.IsLetter(line[wordEnd]) || line[wordEnd] is 'ё' or 'Ё'))
+        int depth = quoteDepth;
+        for (int k = runEnd; k < closeEnd; k++)
         {
-            wordEnd++;
+            if (line[k] is '"' or '“' or '”' or '«' or '»' or '„' or '‘' or '‹' or '›')
+            {
+                depth = depth == 0 ? 1 : 0;
+            }
         }
-
-        string word = line.Substring(next, wordEnd - next).ToLowerInvariant();
-        return word is "he" or "she" or "they" or "said" or "asked" or "shouted" or "whispered" or "replied" or "он" or "она" or "они" or "сказал" or "сказала";
+        return depth;
     }
+
+    /// <summary>
+    /// Whether the text at <paramref name="next"/> continues the dialogue sentence as an
+    /// attached speech tag: pronoun, proper name, or determiner phrase plus a finite speech
+    /// verb (Mara asked, he says, Grant says, said Alice, the man says, a voice asked),
+    /// optionally led by an em-dash (— сказал он). Action beats (Grant points, He leaves,
+    /// The man scratches) carry no speech verb and return false.
+    /// </summary>
+    private static bool IsSpeechTagFollowing(string line, int next)
+    {
+        int i = next;
+        if (i < line.Length && line[i] is '—' or '-' or '–')
+        {
+            i++;
+        }
+        string first = ReadWord(line, ref i);
+        if (first.Length == 0)
+        {
+            return false;
+        }
+        int afterFirst = i;
+        string second = ReadWord(line, ref i);
+        string lowerFirst = first.ToLowerInvariant();
+        string lowerSecond = second.ToLowerInvariant();
+        if (IsSpeechVerb(lowerFirst) && (IsPronoun(lowerSecond) || IsProperName(second)))
+        {
+            return true;
+        }
+        if (IsPronoun(lowerFirst) && IsSpeechVerb(lowerSecond))
+        {
+            return true;
+        }
+        if (IsProperName(first) && IsSpeechVerb(lowerSecond))
+        {
+            return true;
+        }
+        if (!IsDeterminer(lowerFirst))
+        {
+            return false;
+        }
+        int clause = afterFirst;
+        return ClauseContainsSpeechVerb(line, ref clause);
+    }
+
+    /// <summary>
+    /// Whether the current clause (up to 8 words, stopping at punctuation) contains a
+    /// finite speech verb. Lets determiner tags carry modifiers ("a guard near the hatch
+    /// barked", "the man with the gun shouted") while action beats ("the man scratches
+    /// his thick paunch") still return false.
+    /// </summary>
+    private static bool ClauseContainsSpeechVerb(string line, ref int i)
+    {
+        for (int words = 0; words < 8; words++)
+        {
+            string word = ReadWord(line, ref i);
+            if (word.Length == 0)
+            {
+                return false;
+            }
+            if (IsSpeechVerb(word.ToLowerInvariant()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static string ReadWord(string line, ref int i)
+    {
+        while (i < line.Length && char.IsWhiteSpace(line[i]))
+        {
+            i++;
+        }
+        int start = i;
+        while (i < line.Length && char.IsLetter(line[i]))
+        {
+            i++;
+        }
+        return line.Substring(start, i - start);
+    }
+
+    private static bool IsPronoun(string word) => word is "he" or "she" or "they" or "i" or "он" or "она" or "они" or "я";
+
+    private static bool IsDeterminer(string word) => word is "the" or "a" or "an";
+
+    private static bool IsProperName(string word) => word.Length > 0 && char.IsUpper(word[0]);
+
+    private static bool IsSpeechVerb(string word) => word is
+        "said" or "says" or "asked" or "asks" or "replied" or "replies" or
+        "answered" or "answers" or "whispered" or "whispers" or "shouted" or "shouts" or
+        "muttered" or "mutters" or "called" or "calls" or "barked" or "barks" or
+        "snapped" or "snaps" or "added" or "adds" or
+        "сказал" or "сказала" or "спросил" or "спросила" or "ответил" or "ответила";
 
     private static bool IsAbbreviationDot(string line, int dot)
     {
