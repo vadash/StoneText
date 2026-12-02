@@ -154,5 +154,8 @@ function Invoke-OmniVoiceSynthesisParentFlow {
         driverVersion = $gpuDriverVersion
         capability    = $gpuCapability
     }
-    return @{ Steps = $run.Steps; Report = $reportData }
+    $reportData['analysis'] = [ordered]@{
+        mechanism          = [string]$fixture.AnalysisSubstitution
+        liveModelExercised = $false
+    }
 }

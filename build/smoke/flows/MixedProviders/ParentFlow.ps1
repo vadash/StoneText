@@ -56,6 +56,10 @@ function Invoke-MixedProvidersParentFlow {
         exercised = $false
         mechanism = $networkMechanism
     }
+    $reportData['analysis'] = [ordered]@{
+        mechanism          = [string]$fixture.AnalysisSubstitution
+        liveModelExercised = $false
+    }
 
     return @{ Steps = $run.Steps; Report = $reportData }
 }

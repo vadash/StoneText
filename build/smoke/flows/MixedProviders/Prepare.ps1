@@ -6,8 +6,8 @@
 .DESCRIPTION
     The conversion has to finish inside the scenario's worker timeout, so the book is the
     committed 123-word fixture rather than a public-domain tome: synthesis produces a handful of
-    chunks, the export produces one part per chapter, and the analysis still runs the real
-    bundled BookNLP worker offline.
+    chunks, the export produces one part per chapter, and the analysis is the canned
+    two-character fixture worker, not the bundled BookNLP model.
 
 .PARAMETER smoke
     The scenario parent context.
@@ -32,11 +32,17 @@ function Invoke-MixedProvidersPrepare {
     foreach ($component in @($phononPin.components)) { $bundle.Add([string]$component.staged_path) }
     $bundle.Add('runtime/booknlp/python.exe')
     $bundle.Add('runtime/ffmpeg/ffprobe.exe')
-    return (New-SmokeStage -Smoke $smoke -Tag 'mixed-providers' -Book 'casting-automatic.epub' `
-            -WorkerMode 'mixed' `
-            -Bundle @($bundle) `
-            -ExtraFiles @{
-            SynthModeFile  = @{ Path = 'workers/edge/smoke-synth-mode.txt'; Value = 'synthesize-mp3' }
-            SynthDelayFile = @{ Path = 'workers/edge/smoke-synth-delay-ms.txt'; Value = '0' }
-        })
+    $stage = New-SmokeStage -Smoke $smoke -Tag 'mixed-providers' -Book 'casting-automatic.epub' `
+        -WorkerMode 'mixed' `
+        -Bundle @($bundle) `
+        -ExtraFiles @{
+        SynthModeFile  = @{ Path = 'workers/edge/smoke-synth-mode.txt'; Value = 'synthesize-mp3' }
+        SynthDelayFile = @{ Path = 'workers/edge/smoke-synth-delay-ms.txt'; Value = '0' }
+    }
+    # The conversion is under test, not the analysis: the canned two-character fixture
+    # answers the handshake in under a second, so no BookNLP model runs here. BookAnalysis
+    # stays the one live offline-analysis proof.
+    Install-FixtureAnalysisWorker -AppDir $stage.AppDir -FixtureWorker 'casting_automatic_analysis_worker.py'
+    $stage['AnalysisSubstitution'] = 'fixture analysis worker tests/fixtures/workers/casting_automatic_analysis_worker.py (canned Marcus/Ella result for casting-automatic.epub); the real BookNLP model was NOT exercised'
+    return $stage
 }

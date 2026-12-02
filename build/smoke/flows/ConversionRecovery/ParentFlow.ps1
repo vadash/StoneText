@@ -178,6 +178,10 @@ function Invoke-ConversionRecoveryParentFlow {
         liveServiceExercised = $false
         sourceRevision       = 'fixture-edge-tts 1.0'
     }
+    $reportData['analysis'] = [ordered]@{
+        mechanism          = [string]$fixture.AnalysisSubstitution
+        liveModelExercised = $false
+    }
     $reportData['conversion'] = [ordered]@{
         conversionId            = [string]$snapshot.conversion_id
         workTree                = [string]$trees[0].Name

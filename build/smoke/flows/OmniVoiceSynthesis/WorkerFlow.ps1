@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    OmniVoiceSynthesis worker phase: the real offline analysis, a cast on the pinned designed
+    OmniVoiceSynthesis worker phase: the fixture analysis over the tiny book, a cast on the pinned designed
     voices, and one conversion served by a single resident CUDA worker whose device, runtime
     revision, committed native audio and child count only a live run can show.
 #>
@@ -21,78 +21,21 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
     $dataRoot = [string]$job.DataRoot
     $workParent = Join-Path $dataRoot 'work'
 
-    function Read-ConversionRecord {
-        # Merges one read of the tree's two records into the run's state. A file caught mid-write
-        # is skipped: the next poll reads it again, and a chunk, part, or provider section is only
-        # ever added.
-        param([string]$TreePath, [hashtable]$State)
-        $snapshotPath = Join-Path $TreePath 'snapshot.json'
-        $recoveryPath = Join-Path $TreePath 'recovery.json'
-        if (Test-Path -LiteralPath $snapshotPath) {
-            try {
-                $snapshot = Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json
-                $State.conversionId = [string]$snapshot.conversion_id
-                $State.bookStem = [string]$snapshot.book.book_stem
-                $State.snapshotChunkCount = @($snapshot.chunks).Count
-                # The frozen synthesis plan carries each participating provider's device and
-                # runtime revision, which is what a resume compares.
-                $synthesisProviders = @(foreach ($provider in @($snapshot.synthesis.providers)) {
-                        [ordered]@{
-                            providerId      = [string]$provider.provider_id
-                            device          = [string]$provider.device
-                            runtimeRevision = [string]$provider.runtime_revision
-                        }
-                    })
-                if ($synthesisProviders.Count -gt 0) { $State.providers = $synthesisProviders }
-            } catch {
-                return
-            }
-        }
-        if (-not (Test-Path -LiteralPath $recoveryPath)) { return }
-        try {
-            $recovery = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
-        } catch {
-            return
-        }
-        foreach ($chunk in @($recovery.chunks)) {
-            $chunkId = [string]$chunk.chunk_id
-            if ([string]::IsNullOrEmpty($chunkId)) { continue }
-            $State.chunks[$chunkId] = [ordered]@{
-                chunkId         = $chunkId
-                index           = [int]$chunk.chunk_index
-                provider        = [string]$chunk.provider
-                container       = [string]$chunk.format.container
-                sampleRate      = [int]$chunk.format.sample_rate_hz
-                channels        = [int]$chunk.format.channels
-                durationSeconds = [double]$chunk.duration_seconds
-            }
-        }
-        foreach ($part in @($recovery.parts)) {
-            $fileName = [string]$part.file_name
-            if ([string]::IsNullOrEmpty($fileName)) { continue }
-            $State.parts[$fileName] = [ordered]@{
-                fileName        = $fileName
-                relativePath    = [string]$part.relative_path
-                chapterOrdinal  = [int]$part.chapter_ordinal
-                partIndex       = [int]$part.part_index
-                trackNumber     = [int]$part.track_number
-                durationSeconds = [double]$part.duration_seconds
-                memberChunkIds  = @($part.inputs | ForEach-Object { [string]$_.chunk_id })
-            }
-        }
-    }
-
+    # Conversion-record reads use the shared Read-ConversionRecord helper
+    # (build/smoke/desktop/ConversionRecord.ps1): one merge rule for every scenario.
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
     # No full-window shots: the ghost desktop's frames are blank by design, so the UIA reads
     # below are this scenario's evidence of record.
 
-    # ---- Import and the real offline analysis. ----
+    # ---- Import and the fixture analysis (no BookNLP run to observe). ----
+    # The canned two-character worker answers the handshake in under a second, so there is no
+    # minutes-long worker to catch alive: the stabilized Review rows are the proof the run
+    # finished, and the gone-wait below still guards against a leaked worker.
     Import-EpubThroughPicker $window ([string]$job.BookStem)
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'import'; bookStem = [string]$job.BookStem })
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
-    $workers = Wait-WorkerPythonAlive
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked'; analysisWorker = 'fixture' })
 
     $reviewRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -ge 1 }
     $reviewNames = @($reviewRows | ForEach-Object { if ($_.parsed) { [string]$_.parsed.name } else { '' } })

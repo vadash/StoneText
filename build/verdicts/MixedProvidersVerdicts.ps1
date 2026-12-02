@@ -28,7 +28,6 @@ function Invoke-MixedProvidersVerdict {
 
     $version = Get-VerdictStep -Steps $innerSteps -Name 'phonon-version'
     $import = Get-VerdictStep -Steps $innerSteps -Name 'import'
-    $workerRunning = Get-VerdictStep -Steps $innerSteps -Name 'worker-python-running'
     $review = Get-VerdictStep -Steps $innerSteps -Name 'review-rows'
     $workerGone = Get-VerdictStep -Steps $innerSteps -Name 'analysis-worker-gone'
     $rail = Get-VerdictStep -Steps $innerSteps -Name 'rail'
@@ -122,11 +121,9 @@ function Invoke-MixedProvidersVerdict {
         -Condition ($null -ne $fileDialogAccepted)
     Add-VerdictFailure -Failed $Failed -Name 'analyze-clicked.present' `
         -Condition ($null -ne $analyzeClicked)
-    Add-VerdictFailure -Failed $Failed -Name 'worker-python-running.marker' `
-        -Condition ($null -ne $workerRunning -and [string]$workerRunning.marker -eq $booknlpMarker)
-    Add-VerdictFailure -Failed $Failed -Name 'worker-python-running.workers' `
-        -Condition ($null -ne $workerRunning -and @($workerRunning.workers).Count -ge 1 -and
-        @(@($workerRunning.workers) | Where-Object { ([string]$_).ToLowerInvariant().Contains($booknlpMarker) }).Count -eq @($workerRunning.workers).Count)
+    # The analysis is the canned fixture worker, so there is no minutes-long run to catch
+    # alive: the stabilized Review rows below are the proof it finished, and the gone-wait
+    # still guards against a leak. BookAnalysis stays the live offline-analysis proof.
     Add-VerdictFailure -Failed $Failed -Name 'review-rows.count' `
         -Condition ($null -ne $review -and [int]$review.count -ge 2)
     Add-VerdictFailure -Failed $Failed -Name 'review-rows.names' `

@@ -8,7 +8,7 @@ $null = Assert-SmokeFlowParts -Name 'ConversionRecovery'
 New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
     -WorkerFields @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile', 'Phase',
     'IntactChunkIds', 'DamagedChunkIds', 'MissingChunkIds', 'ProtectedPaths') `
-    -Description 'Interrupted conversion: launch offer, resume of validated and missing chunks, finalization of both metadata copies, protected discard, then a new import (minutes-scale analysis).' `
+    -Description 'Interrupted conversion: launch offer, resume of validated and missing chunks, finalization of both metadata copies, protected discard, then a new import (fixture analysis, no BookNLP).' `
     -Prepare {
     param($smoke)
     return (Invoke-SmokeFlowPhase -Name 'ConversionRecovery' -Phase Prepare -Smoke $smoke)

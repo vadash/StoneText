@@ -238,8 +238,7 @@ function Invoke-CarryOverStepLabelsRead {
 # Invoke-CarryOverStaticsFillUnassigned
 #
 # Randomize fills only unassigned under manual statics: the four static rows are taken by hand,
-# the app's own preview timing is recorded beside its target, and one press re-plans characters
-# that still hold no assignment.
+# then one press re-plans characters that still hold no assignment.
 function Invoke-CarryOverStaticsFillUnassigned {
     param($State)
     $job = $State.Job
@@ -297,21 +296,10 @@ function Invoke-CarryOverStaticsFillUnassigned {
         fallbackMale   = $fallbackMaleAssignment
     }
 
-    # The measurement: the app timed its own synchronous PreviewRandomize read when the fourth
-    # static voice completed the cast. The 50 ms target is judged on the proving machine, so this
-    # step records the number and the target beside it, never a bound.
-    $previewMilliseconds = Read-PreviewDurationMilliseconds $mainHwnd
-    Add-EvidenceStep -Steps $steps -Step @{
-        step               = 'preview-duration'
-        milliseconds       = $previewMilliseconds
-        characters         = [int]$job.CharacterCount
-        targetMilliseconds = 50
-        countText          = (Read-ElementName $mainHwnd 'CastingAutoCastCount')
-        measuredBy         = 'wall time of the workflow''s PreviewRandomize read on the UI thread, measured inside the app when the fourth static voice completed the cast'
-    }
-
     # One press re-plans only characters that hold no assignment after the explicit carry-over
-    # application and Drop above.
+    # application and Drop above (the app's own preview-timing readout stays off the record:
+    # wall-clock checks belong in unit/benchmark tests, not ghost-desktop smoke).
+
     $countBefore = Invoke-CastingRandomize $mainHwnd
     Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'randomize round settle'
     $randomizeState = Read-RandomizeState $mainHwnd

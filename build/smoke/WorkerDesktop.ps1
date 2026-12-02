@@ -53,9 +53,8 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
 #                    name filter, and keyboard-focus reads
 # CastingFlow.ps1    the CarryOver and Mixed phase drivers the flows call in order
 # CarryOver.ps1      Get-CarryOverRowIds, Get-CarryOverRowState, Wait-CarryOverRows,
-#                    Wait-CarryOverRowState, Invoke-CarryOverRowAction, Read-StepLabel,
-#                    Read-PreviewDurationMilliseconds
-# ConversionRecord.ps1  Read-SmokeConversionRecord
+#                    Wait-CarryOverRowState, Invoke-CarryOverRowAction, Read-StepLabel
+# ConversionRecord.ps1  Read-ConversionRecord
 # DragDrop.ps1       Send-FileDrop, Send-WindowKey
 # WorkerFixture.ps1  Set-FixtureMode, Get-FixtureCatalogLogPath, Reset-FixtureCatalogLog,
 #                    Read-FixtureCatalogLog, Wait-CastingRefreshObserved, Invoke-EdgeCatalogProbe

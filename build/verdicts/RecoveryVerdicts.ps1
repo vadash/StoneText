@@ -42,7 +42,6 @@ function Invoke-ConversionRecoveryVerdict {
     $fileDialog = Get-VerdictStep -Steps $startSteps -Name 'file-dialog-accepted'
     $readinessBefore = Get-VerdictStep -Steps $startSteps -Name 'readiness-before-analysis'
     $analyzeClicked = Get-VerdictStep -Steps $startSteps -Name 'analyze-clicked'
-    $workerRunning = Get-VerdictStep -Steps $startSteps -Name 'worker-python-running'
     $review = Get-VerdictStep -Steps $startSteps -Name 'review-rows'
     $merged = Get-VerdictStep -Steps $startSteps -Name 'review-merged'
     $workerGone = Get-VerdictStep -Steps $startSteps -Name 'analysis-worker-gone'
@@ -135,11 +134,9 @@ function Invoke-ConversionRecoveryVerdict {
         @($readinessBefore.rail.otherScreenMarkers).Count -eq 0)
     Add-VerdictFailure -Failed $Failed -Name 'analyze-clicked.present' `
         -Condition ($null -ne $analyzeClicked)
-    Add-VerdictFailure -Failed $Failed -Name 'worker-python-running.marker' `
-        -Condition ($null -ne $workerRunning -and [string]$workerRunning.marker -eq $booknlpMarker)
-    Add-VerdictFailure -Failed $Failed -Name 'worker-python-running.workers' `
-        -Condition ($null -ne $workerRunning -and @($workerRunning.workers).Count -ge 1 -and
-        @(@($workerRunning.workers) | Where-Object { ([string]$_).ToLowerInvariant().Contains('workers\booknlp\worker.py') }).Count -eq @($workerRunning.workers).Count)
+    # The analysis is the canned fixture worker, so there is no minutes-long run to catch
+    # alive: the stabilized Review rows below are the proof it finished, and the gone-wait
+    # still guards against a leak. BookAnalysis stays the live offline-analysis proof.
     Add-VerdictFailure -Failed $Failed -Name 'review-rows.count' `
         -Condition ($null -ne $review -and [int]$review.count -ge 2)
     Add-VerdictFailure -Failed $Failed -Name 'review-rows.names' `

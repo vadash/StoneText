@@ -12,9 +12,8 @@
     that stays shut until a source is attached, the real OS picker over <DATA>/books, the pending
     review after analysis with zero default selection and conditional groups, the unavailable LLM's
     inline failure with unchanged local selection, Select certain and Apply selected writing an
-    applied state, Drop returning a role to unassigned, Refresh and Reconfirm after rename, the
-    app's randomize preview wall time at 500 characters, and the analyzed book's Replace behavior.
-    Matching rules and the preview target belong to unit tests; no criterion here restates either.
+    applied state, Drop returning a role to unassigned, Refresh and Reconfirm after rename, and
+    the analyzed book's Replace behavior.
 #>
 
 function Invoke-CarryOverSurfaceVerdict {
@@ -30,7 +29,6 @@ function Invoke-CarryOverSurfaceVerdict {
     $attached = Get-VerdictStep -Steps $workerSteps -Name 'source-attached'
     $switch = Get-VerdictStep -Steps $workerSteps -Name 'analysis-switch'
     $labels = Get-VerdictStep -Steps $workerSteps -Name 'step-labels'
-    $preview = Get-VerdictStep -Steps $workerSteps -Name 'preview-duration'
     $initial = Get-VerdictStep -Steps $workerSteps -Name 'review-initial'
     $semantic = Get-VerdictStep -Steps $workerSteps -Name 'semantic-unavailable'
     $exact = Get-VerdictStep -Steps $workerSteps -Name 'review-exact-conflict'
@@ -80,10 +78,6 @@ function Invoke-CarryOverSurfaceVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'step-labels.allFive' `
         -Condition ($stepLabels.Count -eq 5 -and ($stepLabels -join '|') -eq ($expectedLabels -join '|'))
 
-    Add-VerdictFailure -Failed $Failed -Name 'preview-duration.milliseconds' `
-        -Condition ($null -ne $preview -and [double]$preview.milliseconds -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'preview-duration.characters' `
-        -Condition ($null -ne $preview -and [int]$preview.characters -eq 500)
 
     Add-VerdictFailure -Failed $Failed -Name 'review-initial.summary' `
         -Condition $summaryOk

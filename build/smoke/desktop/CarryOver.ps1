@@ -218,15 +218,3 @@ function Read-StepLabel {
     return [string]$labels[0]
 }
 
-# The app writes the last randomize preview's wall time as invariant text, so the reader parses it
-# with the same culture and records the number the app measured.
-function Read-PreviewDurationMilliseconds {
-    param([IntPtr]$MainHwnd)
-    $text = Read-ElementName $MainHwnd 'CastingPreviewDuration'
-    $milliseconds = 0.0
-    if ([double]::TryParse($text, [System.Globalization.NumberStyles]::Float,
-            [System.Globalization.CultureInfo]::InvariantCulture, [ref]$milliseconds)) {
-        return $milliseconds
-    }
-    return 0.0
-}

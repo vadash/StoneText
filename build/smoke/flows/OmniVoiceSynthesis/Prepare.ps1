@@ -30,5 +30,11 @@ function Invoke-OmniVoiceSynthesisPrepare {
         'runtime/booknlp/python.exe'
         'runtime/ffmpeg/ffprobe.exe'
     )
-    return (New-SmokeStage -Smoke $smoke -Tag 'omnivoice-synthesis' -Book 'casting-automatic.epub' -Bundle $bundle)
+    $stage = New-SmokeStage -Smoke $smoke -Tag 'omnivoice-synthesis' -Book 'casting-automatic.epub' -Bundle $bundle
+    # The GPU synthesis is under test, not the analysis: the canned two-character fixture
+    # answers the handshake in under a second, so no BookNLP model runs here. BookAnalysis
+    # stays the one live offline-analysis proof.
+    Install-FixtureAnalysisWorker -AppDir $stage.AppDir -FixtureWorker 'casting_automatic_analysis_worker.py'
+    $stage['AnalysisSubstitution'] = 'fixture analysis worker tests/fixtures/workers/casting_automatic_analysis_worker.py (canned Marcus/Ella result for casting-automatic.epub); the real BookNLP model was NOT exercised'
+    return $stage
 }

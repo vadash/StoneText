@@ -85,7 +85,10 @@ function Invoke-MixedWarmupSettles {
             components         = @($version.components)
         })
 
-    # ---- Import through the Import button, then the real offline analysis. ----
+    # ---- Import and the fixture analysis (no BookNLP run to observe). ----
+    # The canned two-character worker answers the handshake in under a second, so there is no
+    # minutes-long worker to catch alive: the stabilized Review rows are the proof the run
+    # finished, and the gone-wait below still guards against a leaked worker.
     Import-EpubThroughPicker $window $job.BookStem
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step      = 'import'
@@ -93,13 +96,7 @@ function Invoke-MixedWarmupSettles {
             mechanism = 'the Import button and the native Open dialog, accepted as the staged fixture book'
         })
     Invoke-AppButton $window 'AnalyzeButton' | Out-Null
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
-    $workers = @(Wait-WorkerPythonAlive -Marker $booknlpMarker)
-    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-            step    = 'worker-python-running'
-            marker  = $booknlpMarker
-            workers = @($workers)
-        })
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked'; analysisWorker = 'fixture' })
 
     # The ranked review rows live on the Review screen, so the rail moves there while the
     # analysis runs; the rows settle on two identical reads once the result lands.

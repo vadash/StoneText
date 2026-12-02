@@ -92,14 +92,13 @@ function Invoke-ConversionRecoveryWorkerFlow {
                 step = 'readiness-before-analysis'; text = $readyBefore; bookStatus = $bookStatus; rail = $readinessEntry 
             })
 
-        # The analysis command lives on the Book screen.
+        # The analysis command lives on the Book screen. The canned two-character worker answers
+        # the handshake in under a second, so there is no minutes-long worker to catch alive:
+        # the stabilized Review rows are the proof the run finished, and the gone-wait below
+        # still guards against a leaked worker.
         $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
         Invoke-AppButton $window 'AnalyzeButton' | Out-Null
-        Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
-        $workers = @(Wait-WorkerPythonAlive -Marker $booknlpMarker)
-        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-                step = 'worker-python-running'; marker = $booknlpMarker; workers = @($workers) 
-            })
+        Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked'; analysisWorker = 'fixture' })
 
         # The ranked rows live on the Review screen; the rail moves there while the analysis runs.
         $reviewEntry = Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'
@@ -192,17 +191,11 @@ function Invoke-ConversionRecoveryWorkerFlow {
 
         # The three speaking roles take the fixture catalog's default US+UK voices; the reserved
         # fallback rows are what Randomize fills below.
-        function Set-RoleVoice {
-            param([string]$RoleId, [string]$RoleTitle, [string]$VoiceId, [string]$Gender)
-            Select-RoleRow $mainHwnd $RoleId
-            [void](Wait-PickerTitle $mainHwnd $RoleTitle)
-            Invoke-CastingRowSelect $mainHwnd $VoiceId
-            return [string](Wait-RoleAssignment $mainHwnd $RoleId (Get-EdgeAssignmentLabel -VoiceId $VoiceId -Gender $Gender))
-        }
-
-        $narratorAssignment = Set-RoleVoice -RoleId $narratorId -RoleTitle 'Narrator' -VoiceId 'en-US-AriaNeural' -Gender 'F'
+        $narratorLabel = Get-EdgeAssignmentLabel -VoiceId 'en-US-AriaNeural' -Gender 'F'
+        $narratorAssignment = Set-SmokeRoleVoice $mainHwnd $narratorId 'Narrator' 'en-US-AriaNeural' $narratorLabel
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'narrator-assigned'; roleId = $narratorId; voiceId = 'en-US-AriaNeural'; assignment = $narratorAssignment })
-        $unknownAssignment = Set-RoleVoice -RoleId $unknownId -RoleTitle 'Unknown speaker' -VoiceId 'en-GB-RyanNeural' -Gender 'M'
+        $unknownLabel = Get-EdgeAssignmentLabel -VoiceId 'en-GB-RyanNeural' -Gender 'M'
+        $unknownAssignment = Set-SmokeRoleVoice $mainHwnd $unknownId 'Unknown speaker' 'en-GB-RyanNeural' $unknownLabel
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'unknown-assigned'; roleId = $unknownId; voiceId = 'en-GB-RyanNeural'; assignment = $unknownAssignment })
         # The default US+UK set's third fixture voice is the Deprecated Sonia row, which the
         # picker offers but refuses to assign; the character takes the available Australia voice,

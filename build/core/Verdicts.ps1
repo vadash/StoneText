@@ -488,11 +488,11 @@ function Invoke-VerdictsSelfTest {
 
     # A step renamed in the recorded evidence fails the scenario by the criterion that reads
     # it; the parent report carries the steps as recorded, so nothing hides the rename.
-    $renameSample = Join-Path (Get-VerdictSampleDirectory) 'CastingAutomatic.json'
+    $renameSample = Join-Path (Get-VerdictSampleDirectory) 'MixedProviders.json'
     $evidence = Get-Content -LiteralPath $renameSample -Raw -Encoding UTF8 | ConvertFrom-Json
     $staging = Get-VerdictStep -Steps $evidence.steps -Name 'catalog-staging'
     $staging.step = 'catalog-staging-renamed'
-    $renamed = Invoke-ScenarioVerdict -Scenario 'CastingAutomatic' -Evidence $evidence
+    $renamed = Invoke-ScenarioVerdict -Scenario 'MixedProviders' -Evidence $evidence
     if ($renamed.Passed -or @($renamed.FailedCriteria) -notcontains 'catalog-staging.fixtureWorkerPresent') {
         throw 'Verdict self-test: a renamed step did not fail as catalog-staging.fixtureWorkerPresent.'
     }

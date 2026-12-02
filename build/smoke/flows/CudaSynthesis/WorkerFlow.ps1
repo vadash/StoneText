@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    CudaSynthesis worker phase: the real offline analysis, a cast on staged Phonon voices, and one
+    CudaSynthesis worker phase: the fixture analysis over the tiny book, a cast on staged Phonon voices, and one
     conversion whose synthesis device and started children only a live run can show.
 #>
 
@@ -62,12 +62,14 @@ function Invoke-CudaSynthesisWorkerFlow {
     # No full-window shots: the ghost desktop's frames are blank by design, so the UIA reads
     # below are this scenario's evidence of record.
 
-    # ---- Import and the real offline analysis. ----
+    # ---- Import and the fixture analysis (no BookNLP run to observe). ----
+    # The canned two-character worker answers the handshake in under a second, so there is no
+    # minutes-long worker to catch alive: the stabilized Review rows are the proof the run
+    # finished, and the gone-wait below still guards against a leaked worker.
     Import-EpubThroughPicker $window ([string]$job.BookStem)
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'import'; bookStem = [string]$job.BookStem })
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
-    $workers = Wait-WorkerPythonAlive
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked'; analysisWorker = 'fixture' })
 
     $reviewRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -ge 1 }
     $reviewNames = @($reviewRows | ForEach-Object { if ($_.parsed) { [string]$_.parsed.name } else { '' } })
