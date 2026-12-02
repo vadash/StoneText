@@ -66,14 +66,14 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             chapterBlocks.Add(block);
         }
 
-        IReadOnlyList<ChapterBlock>[] chapterOrder = chapters
+        ChapterPlan[] chapterOrder = chapters
             .OrderBy(chapter => chapter.SpineIndex)
             .DistinctBy(chapter => chapter.SpineIndex)
-            .Select(chapter => blocksBySpine.TryGetValue(
+            .Select(chapter => new ChapterPlan(
                 chapter.SpineIndex,
-                out List<ChapterBlock>? chapterBlocks)
-                    ? (IReadOnlyList<ChapterBlock>)chapterBlocks
-                    : [])
+                blocksBySpine.TryGetValue(chapter.SpineIndex, out List<ChapterBlock>? chapterBlocks)
+                    ? chapterBlocks
+                    : []))
             .ToArray();
 
         int completedBlocks = 0;
@@ -94,19 +94,28 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         }
 
         async Task<ChapterOutcome> ProcessChapterAsync(
-            IReadOnlyList<ChapterBlock> chapterBlocks,
+            ChapterPlan chapter,
+            StageOneCastContext? castContext,
             CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             Dictionary<int, StageOneResult> replies = [];
             HashSet<int> failed = [];
-            foreach (ChapterBlock block in chapterBlocks)
+            for (int index = 0; index < chapter.Blocks.Count; index++)
             {
+                ChapterBlock block = chapter.Blocks[index];
                 token.ThrowIfCancellationRequested();
                 if (block.Sentences.Any(sentence => sentence.Key is not null))
                 {
+                    StageOneCastContext? blockCast = index == 0
+                        ? castContext
+                        : castContext is null
+                            ? null
+                            : new StageOneCastContext(castContext.KnownCast, []);
                     string blockName = "stage1/block-" + block.BlockIndex;
-                    IReadOnlyList<OnlinePromptMessage> messages = StageOnePrompt.BuildMessages(block);
+                    IReadOnlyList<OnlinePromptMessage> messages = StageOnePrompt.BuildMessages(
+                        block,
+                        blockCast);
                     StageOneResult? accepted = null;
                     for (int attempt = 0; attempt < 2 && accepted is null; attempt++)
                     {
@@ -144,6 +153,8 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
 
         Dictionary<int, StageOneResult> responses = [];
         List<FailedAnalysisBlock> failedBlocks = [];
+        List<StageOneCastActor> castActors = [];
+        StageOneCastContext? castContext = null;
         for (int waveStart = 0; waveStart < chapterOrder.Length; waveStart += ChaptersPerWave)
         {
             int waveLength = Math.Min(ChaptersPerWave, chapterOrder.Length - waveStart);
@@ -159,25 +170,41 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 {
                     outcomes[offset] = await ProcessChapterAsync(
                         chapterOrder[waveStart + offset],
+                        castContext,
                         token).ConfigureAwait(false);
                 }).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
+            StageOneChapterCast[] waveChapters = new StageOneChapterCast[waveLength];
+            List<StageOneCastActor> waveActors = [];
             for (int offset = 0; offset < waveLength; offset++)
             {
+                ChapterPlan chapter = chapterOrder[waveStart + offset];
                 ChapterOutcome outcome = outcomes[offset];
-                foreach (ChapterBlock block in chapterOrder[waveStart + offset])
+                foreach (ChapterBlock block in chapter.Blocks)
                 {
                     if (outcome.Replies.TryGetValue(block.BlockIndex, out StageOneResult? reply))
                     {
                         responses[block.BlockIndex] = reply;
+                        waveActors.AddRange(StageOneCast.ActiveSpeakers(block, reply));
                     }
                     else if (outcome.Failed.Contains(block.BlockIndex))
                     {
                         failedBlocks.Add(new FailedAnalysisBlock(block.SpineIndex, block.BlockIndex));
                     }
                 }
+
+                waveChapters[offset] = new StageOneChapterCast(
+                    chapter.SpineIndex,
+                    chapter.Blocks,
+                    outcome.Replies,
+                    outcome.Failed);
             }
+
+            castActors.AddRange(waveActors);
+            castContext = new StageOneCastContext(
+                StageOneCast.BuildKnownCast(castActors),
+                StageOneCast.BuildRecentCast(waveChapters));
         }
 
         AnalysisResult result = StageOneProjection.Project(blocks, responses, failedBlocks).Result;
@@ -237,6 +264,11 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             && covered * 2 >= keyed
             && (keyed == 0 || returned > 0);
     }
+
+    /// <summary>One chapter's spine position and its planned blocks in block-index order.</summary>
+    private sealed record ChapterPlan(
+        int SpineIndex,
+        IReadOnlyList<ChapterBlock> Blocks);
 
     /// <summary>One chapter's wave-local replies and failed block indices.</summary>
     private sealed record ChapterOutcome(

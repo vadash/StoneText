@@ -34,6 +34,10 @@ method:
 * a keyed line with no identifiable speaker -> omit its assignment; the caller treats an omitted assignment as unknown.
 * narration may identify a speaker through a speech tag or action beat; use it to assign the adjacent keyed line.
 
+## Cast hints
+* known-cast and recent-cast lines list nearby speaker names and genders -> naming hints only, never force-fits; use a listed name only when <lines> or <prev> confirms it.
+* first-person "I" -> resolve to a listed cast name only when pronouns, gender, or context confirm it; otherwise emit "Protagonist".
+
 ## Speaker fields
 * "name": best proper name, keeping the source script and spelling.
 * "aliases": other proper names or titles for the same speaker, excluding "name".
@@ -109,20 +113,56 @@ He folded his hands in his lap.
 
     public static IReadOnlyList<OnlinePromptMessage> BuildMessages(
         ChapterBlock block,
+        StageOneCastContext? castContext = null,
         bool repeatPrompt = false)
     {
         ArgumentNullException.ThrowIfNull(block);
         string systemBody = PromptTopology.AssembleSystemPrompt(
             Role,
             PromptTopology.FormatExamples(GetExamples()));
-        string user = "<lines>\n" + FormatLines(block.Sentences) + "\n</lines>";
+        List<string> sections = [];
+        string knownCast = FormatCast("known_cast", castContext?.KnownCast);
+        if (knownCast.Length > 0)
+        {
+            sections.Add(knownCast);
+        }
+
+        string recentCast = FormatCast("recent_cast", castContext?.RecentCast);
+        if (recentCast.Length > 0)
+        {
+            sections.Add(recentCast);
+        }
+
         string previousContext = PromptTopology.FormatOverlapContext(block.OverlapSentences);
         if (previousContext.Length > 0)
         {
-            user += "\n\n" + previousContext;
+            sections.Add(previousContext);
         }
 
-        user += "\n\n" + PromptTopology.AssembleUserConstraints(Rules, SchemaText);
+        sections.Add("<lines>\n" + FormatLines(block.Sentences) + "\n</lines>");
+        string user = string.Join("\n\n", sections)
+            + "\n\n"
+            + PromptTopology.AssembleUserConstraints(Rules, SchemaText);
         return PromptTopology.BuildMessages(systemBody, user, repeatPrompt);
+    }
+
+    private static string FormatCast(string tag, IReadOnlyList<StageOneCastSpeaker>? speakers)
+    {
+        if (speakers is null || speakers.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        return "<" + tag + ">\n"
+            + string.Join(
+                "\n",
+                speakers.Select(speaker =>
+                {
+                    string line = "* " + speaker.Name + ", " + speaker.Gender;
+                    return speaker.Aliases.Count > 0
+                        ? line + " (aliases: " + string.Join(", ", speaker.Aliases) + ")"
+                        : line;
+                }))
+            + "\n</" + tag + ">";
     }
 }

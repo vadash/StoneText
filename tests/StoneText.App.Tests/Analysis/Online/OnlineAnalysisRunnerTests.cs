@@ -942,6 +942,323 @@ public sealed class OnlineAnalysisRunnerTests
             result.UnknownSpans.Select(span => SpanText(texts[span.SpineIndex], span)));
     }
 
+    [Fact]
+    public async Task Wave_one_prompts_have_no_cast_blocks_and_wave_two_has_both()
+    {
+        const int chapterCount = 32;
+        Chapter[] chapters = Enumerable
+            .Range(0, chapterCount)
+            .Select(index => new Chapter(index, ChapterLine(index)))
+            .ToArray();
+        var wire = new StageOneWire(lines => SingleSpeakerReply(lines, "Mara", "female"));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8));
+
+        Assert.Equal(chapterCount, result.Characters.Count);
+        string[] prompts = [.. wire.UserPrompts];
+        Assert.Equal(chapterCount, prompts.Length);
+        foreach (string prompt in prompts)
+        {
+            if (PromptChapterIndex(prompt) < 16)
+            {
+                Assert.Null(Section(prompt, "known_cast"));
+                Assert.Null(Section(prompt, "recent_cast"));
+            }
+            else
+            {
+                Assert.NotNull(Section(prompt, "known_cast"));
+                Assert.NotNull(Section(prompt, "recent_cast"));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Known_cast_ranks_distinct_blocks_before_passages_and_renders_proper_aliases()
+    {
+        Chapter[] chapters = Enumerable.Range(0, 17)
+            .Select(index => new Chapter(index, index switch
+            {
+                5 or 6 or 7 or 8 => ChapterText(index, "Beta", 5),
+                9 => ChapterText(index, "System"),
+                11 => ChapterText(index, "the guard", 2),
+                _ => ChapterText(index, index switch
+                {
+                    0 or 1 or 2 or 3 or 4 => "Alpha",
+                    10 => "Protagonist",
+                    12 => "Gamma",
+                    13 => "Delta",
+                    14 => "Epsilon",
+                    15 => "Zeta",
+                    _ => "WaveTwo",
+                }),
+            }))
+            .ToArray();
+        var wire = new StageOneWire(lines => ChapterIndexOf(lines) switch
+        {
+            0 => Reply(
+                [
+                    new ScriptedSpeaker(
+                        "S1",
+                        "Alpha",
+                        "female",
+                        Aliases:
+                        [
+                            "Rival",
+                            "Grant's wife",
+                            "Kora",
+                            "Void Princess",
+                            "K",
+                            "K2",
+                        ]),
+                    new ScriptedSpeaker("S2", "Rival", "male"),
+                ],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }),
+            1 or 2 or 3 or 4 => SingleSpeakerReply(lines, "Alpha", "female"),
+            5 or 6 or 7 or 8 => SingleSpeakerReply(lines, "Beta", "male"),
+            9 => SingleSpeakerReply(lines, "System", "female"),
+            10 => SingleSpeakerReply(lines, "Protagonist", "unknown"),
+            11 => SingleSpeakerReply(lines, "the guard", "unknown"),
+            12 => SingleSpeakerReply(lines, "Gamma", "female"),
+            13 => SingleSpeakerReply(lines, "Delta", "male"),
+            14 => SingleSpeakerReply(lines, "Epsilon", "female"),
+            15 => SingleSpeakerReply(lines, "Zeta", "male"),
+            _ => SingleSpeakerReply(lines, "WaveTwo", "male"),
+        });
+
+        await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8));
+
+        string prompt = Assert.Single(PromptsForChapter(wire.UserPrompts, 16));
+        string[] known = CastLines(prompt, "known_cast");
+        Assert.NotEmpty(known);
+        Assert.Equal("* Alpha, female (aliases: Kora, Void Princess, K)", known[0]);
+        Assert.Equal("* Beta, male", known[1]);
+        Assert.DoesNotContain(known, line => line.StartsWith("* System,", StringComparison.Ordinal));
+        Assert.DoesNotContain(known, line => line.StartsWith("* Protagonist,", StringComparison.Ordinal));
+        Assert.DoesNotContain(known, line => line.StartsWith("* the guard,", StringComparison.Ordinal));
+        Assert.All(known, line => Assert.True(
+            line.IndexOf("(aliases:", StringComparison.Ordinal) < 0
+                || line[(line.IndexOf("(aliases:", StringComparison.Ordinal) + 10)..]
+                    .TrimEnd(')')
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries).Length <= 3,
+            line));
+    }
+
+    [Fact]
+    public async Task Known_cast_caps_at_forty_lines()
+    {
+        const int waveOneChapters = 16;
+        Chapter[] chapters = Enumerable.Range(0, waveOneChapters + 1)
+            .Select(index => new Chapter(index, index < waveOneChapters
+                ? string.Join(
+                    " ",
+                    Enumerable.Range(0, 3).Select(slot =>
+                        "\"Chapter " + index + " line " + slot + ",\" said Name"
+                        + index.ToString("00", CultureInfo.InvariantCulture)
+                        + (char)('A' + slot)
+                        + "."))
+                : ChapterText(index, "WaveTwo")))
+            .ToArray();
+        var wire = new StageOneWire(lines => ChapterIndexOf(lines) < waveOneChapters
+            ? SequentialReply(
+                lines,
+                new ScriptedSpeaker("S1", "Name" + ChapterIndexOf(lines).ToString("00", CultureInfo.InvariantCulture) + "A", "male"),
+                new ScriptedSpeaker("S2", "Name" + ChapterIndexOf(lines).ToString("00", CultureInfo.InvariantCulture) + "B", "female"),
+                new ScriptedSpeaker("S3", "Name" + ChapterIndexOf(lines).ToString("00", CultureInfo.InvariantCulture) + "C", "male"))
+            : SingleSpeakerReply(lines, "WaveTwo", "male"));
+
+        await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8));
+
+        string prompt = Assert.Single(PromptsForChapter(wire.UserPrompts, waveOneChapters));
+        string[] known = CastLines(prompt, "known_cast");
+        Assert.Equal(40, known.Length);
+        Assert.All(known, line => Assert.StartsWith("* Name", line, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Known_cast_is_cumulative_across_waves()
+    {
+        const int chapterCount = 48;
+        Chapter[] chapters = Enumerable.Range(0, chapterCount)
+            .Select(index => new Chapter(index, ChapterText(index, "Wave" + index)))
+            .ToArray();
+        var wire = new StageOneWire(lines => SingleSpeakerReply(
+            lines,
+            "Wave" + ChapterIndexOf(lines),
+            ChapterIndexOf(lines) % 2 == 0 ? "female" : "male"));
+
+        await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8));
+
+        string waveTwo = Assert.Single(PromptsForChapter(wire.UserPrompts, 16));
+        string waveThree = Assert.Single(PromptsForChapter(wire.UserPrompts, 32));
+        Assert.Contains(CastLines(waveTwo, "known_cast"), line => line.StartsWith("* Wave0,", StringComparison.Ordinal));
+        Assert.Contains(CastLines(waveThree, "known_cast"), line => line.StartsWith("* Wave0,", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Recent_cast_comes_from_the_previous_wave_highest_chapter()
+    {
+        const int waveOneChapters = 16;
+        string[] lastChapterLines =
+        [
+            "\"Chapter 15 one,\" said First.",
+            "\"Two,\" said Second.",
+            "\"Three,\" said Third.",
+            "\"Four,\" said Fourth.",
+            "\"Five,\" said Fifth.",
+            "\"Six,\" said Sixth.",
+            "\"Halt,\" the guard said.",
+            "\"Chapter 15 system,\" said System.",
+            "\"Onward,\" the protagonist said.",
+            "\"Who goes?\" a voice asked.",
+        ];
+        string lastChapterText = string.Join(" ", lastChapterLines);
+        Chapter[] chapters = Enumerable.Range(0, waveOneChapters + 1)
+            .Select(index => new Chapter(index, index == waveOneChapters - 1
+                ? lastChapterText
+                : ChapterText(index, index < waveOneChapters ? "Early" + index : "WaveTwo")))
+            .ToArray();
+        var wire = new StageOneWire(lines =>
+        {
+            int index = ChapterIndexOf(lines);
+            if (index != waveOneChapters - 1)
+            {
+                return SingleSpeakerReply(
+                    lines,
+                    index < waveOneChapters ? "Early" + index : "WaveTwo",
+                    "male");
+            }
+
+            ScriptedSpeaker[] speakers =
+            [
+                new("S1", "First", "male"),
+                new("S2", "Second", "female"),
+                new("S3", "Third", "male"),
+                new("S4", "Fourth", "female"),
+                new("S5", "Fifth", "male"),
+                new("S6", "Sixth", "female"),
+                new("S7", "the guard", "unknown"),
+                new("S8", "System", "female"),
+                new("S9", "Protagonist", "unknown"),
+            ];
+            Dictionary<string, string> assignments = [];
+            for (int position = 0; position < speakers.Length; position++)
+            {
+                assignments[KeyFor(lines, lastChapterLines[position])] = speakers[position].Id;
+            }
+
+            assignments[KeyFor(lines, lastChapterLines[^1])] = "U";
+            return Reply(speakers, assignments);
+        });
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8));
+
+        string prompt = Assert.Single(PromptsForChapter(wire.UserPrompts, waveOneChapters));
+        string[] recent = CastLines(prompt, "recent_cast");
+        Assert.Equal(
+            ["* Sixth, female", "* Fifth, male", "* Fourth, female", "* Third, male", "* Second, female"],
+            recent);
+        Assert.DoesNotContain(recent, line => line.Contains("aliases:", StringComparison.Ordinal));
+        CharacterReview waveTwo = result.Characters.Single(character => character.DisplayName == "WaveTwo");
+        Assert.Equal(1, waveTwo.PassageCount);
+    }
+
+    [Fact]
+    public async Task Recent_cast_walks_back_past_empty_failed_and_system_only_chapters()
+    {
+        const int waveOneChapters = 16;
+        Chapter[] chapters = Enumerable.Range(0, waveOneChapters + 1)
+            .Select(index => new Chapter(index, index switch
+            {
+                12 => "\"Chapter 12 line 0,\" said TwelveA. \"Chapter 12 line 1,\" said TwelveB.",
+                13 => ChapterText(index, "System"),
+                14 => ChapterText(index, "Failed"),
+                15 => "The wind moved through chapter fifteen.",
+                _ => ChapterText(index, index < waveOneChapters ? "Early" + index : "WaveTwo"),
+            }))
+            .ToArray();
+        var wire = new StageOneWire(lines => ChapterIndexOf(lines) switch
+        {
+            12 => SequentialReply(
+                lines,
+                new ScriptedSpeaker("S1", "TwelveA", "male"),
+                new ScriptedSpeaker("S2", "TwelveB", "female")),
+            13 => SingleSpeakerReply(lines, "System", "female"),
+            14 => "{ not json",
+            16 => SingleSpeakerReply(lines, "WaveTwo", "male"),
+            _ => SingleSpeakerReply(lines, "Early" + ChapterIndexOf(lines), "unknown"),
+        });
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8));
+
+        string prompt = Assert.Single(PromptsForChapter(wire.UserPrompts, waveOneChapters));
+        Assert.Equal(
+            ["* TwelveB, female", "* TwelveA, male"],
+            CastLines(prompt, "recent_cast"));
+        Assert.Contains(result.Characters, character => character.DisplayName == "WaveTwo");
+    }
+
+    [Fact]
+    public async Task Recent_cast_is_omitted_without_a_previous_non_system_speaker()
+    {
+        const int waveOneChapters = 16;
+        Chapter[] chapters = Enumerable.Range(0, waveOneChapters + 1)
+            .Select(index => new Chapter(index, index < waveOneChapters
+                ? "The wind moved through chapter " + index + "."
+                : ChapterText(index, "WaveTwo")))
+            .ToArray();
+        var wire = new StageOneWire(lines => SingleSpeakerReply(lines, "WaveTwo", "male"));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8));
+
+        string prompt = Assert.Single(PromptsForChapter(wire.UserPrompts, waveOneChapters));
+        Assert.Null(Section(prompt, "known_cast"));
+        Assert.Null(Section(prompt, "recent_cast"));
+        Assert.Contains(result.Characters, character => character.DisplayName == "WaveTwo");
+    }
+
+    [Fact]
+    public async Task Later_sub_blocks_of_a_chapter_have_no_recent_cast()
+    {
+        const int waveOneChapters = 16;
+        string hugeChapter = string.Join(
+            " ",
+            Enumerable.Range(0, 1500).Select(index =>
+                "\"Chapter 16 line " + index + ",\" said Sixteen."));
+        Chapter[] chapters = Enumerable.Range(0, waveOneChapters + 1)
+            .Select(index => new Chapter(index, index switch
+            {
+                15 => ChapterText(index, "Fifteen"),
+                16 => hugeChapter,
+                _ => ChapterText(index, "Early" + index),
+            }))
+            .ToArray();
+        var wire = new StageOneWire(lines => ChapterIndexOf(lines) switch
+        {
+            15 => SingleSpeakerReply(lines, "Fifteen", "female"),
+            16 => SingleSpeakerReply(lines, "Sixteen", "unknown"),
+            _ => SingleSpeakerReply(lines, "Early" + ChapterIndexOf(lines), "male"),
+        });
+
+        await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8));
+
+        string[] prompts = PromptsForChapter(wire.UserPrompts, waveOneChapters);
+        Assert.True(prompts.Length >= 2, "The chapter did not split into sub-blocks.");
+        Assert.Contains(CastLines(prompts[0], "recent_cast"), line => line.StartsWith("* Fifteen,", StringComparison.Ordinal));
+        foreach (string laterPrompt in prompts[1..])
+        {
+            Assert.Null(Section(laterPrompt, "recent_cast"));
+            Assert.NotEmpty(CastLines(laterPrompt, "known_cast"));
+        }
+    }
+
     private static string[] SpanTexts(string text, IEnumerable<SourceSpan> spans) =>
         spans.Select(span => SpanText(text, span)).ToArray();
 
@@ -951,11 +1268,75 @@ public sealed class OnlineAnalysisRunnerTests
     private static string ChapterLine(int index) =>
         "\"Chapter " + index + ",\" said Mara.";
 
+    private static string ChapterText(int index, string speaker, int passages = 1) =>
+        string.Join(
+            " ",
+            Enumerable.Range(0, passages).Select(passage =>
+                "\"Chapter " + index + " line " + passage + ",\" said " + speaker + "."));
+
+    private static string SingleSpeakerReply(
+        IReadOnlyList<PromptLine> lines,
+        string name,
+        string gender,
+        string[]? aliases = null) =>
+        Reply(
+            [new ScriptedSpeaker("S1", name, gender, Aliases: aliases)],
+            lines
+                .Where(line => line.Key is not null)
+                .ToDictionary(line => line.Key!, _ => "S1"));
+
+    private static string SequentialReply(
+        IReadOnlyList<PromptLine> lines,
+        params ScriptedSpeaker[] speakers)
+    {
+        string[] keys = [.. lines.Where(line => line.Key is not null).Select(line => line.Key!)];
+        Assert.Equal(speakers.Length, keys.Length);
+        Dictionary<string, string> assignments = [];
+        for (int index = 0; index < keys.Length; index++)
+        {
+            assignments[keys[index]] = speakers[index].Id;
+        }
+
+        return Reply(speakers, assignments);
+    }
+
+    private static string[] CastLines(string prompt, string tag)
+    {
+        string? section = Section(prompt, tag);
+        return section is null ? [] : section.Split('\n');
+    }
+
+    private static string? Section(string prompt, string tag)
+    {
+        string open = "<" + tag + ">\n";
+        int start = prompt.IndexOf(open, StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return null;
+        }
+
+        start += open.Length;
+        int end = prompt.IndexOf("\n</" + tag + ">", start, StringComparison.Ordinal);
+        return end < 0 ? null : prompt[start..end];
+    }
+
+    private static string[] PromptsForChapter(IEnumerable<string> prompts, int chapterIndex) =>
+        [.. prompts.Where(prompt => PromptChapterIndex(prompt) == chapterIndex)];
+
+    private static int PromptChapterIndex(string prompt) =>
+        ChapterIndexOf(StageOneWire.PromptLines(prompt));
+
     private static int ChapterIndexOf(IReadOnlyList<PromptLine> lines)
     {
-        string text = Assert.Single(lines, line => line.Key is not null).Text;
+        string text = lines.First(
+            line => line.Key is not null && line.Text.Contains("Chapter ", StringComparison.Ordinal)).Text;
         int start = text.IndexOf("Chapter ", StringComparison.Ordinal) + "Chapter ".Length;
-        int end = text.IndexOf(',', start);
+        int end = start;
+        while (end < text.Length && char.IsDigit(text[end]))
+        {
+            end++;
+        }
+
         return int.Parse(text[start..end], CultureInfo.InvariantCulture);
     }
 
@@ -1057,7 +1438,7 @@ public sealed class OnlineAnalysisRunnerTests
             };
         }
 
-        private static PromptLine[] PromptLines(string user)
+        internal static PromptLine[] PromptLines(string user)
         {
             const string startTag = "<lines>\n";
             int start = user.IndexOf(startTag, StringComparison.Ordinal) + startTag.Length;

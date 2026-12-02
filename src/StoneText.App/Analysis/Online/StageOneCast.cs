@@ -1,0 +1,306 @@
+namespace StoneText.App.Analysis.Online;
+
+/// <summary>One prompt-facing cast line: the speaker name, gender, and optional proper aliases.</summary>
+public sealed record StageOneCastSpeaker(
+    string Name,
+    string Gender,
+    IReadOnlyList<string> Aliases);
+
+/// <summary>The known and recent cast blocks sent with one Stage 1 request.</summary>
+public sealed record StageOneCastContext(
+    IReadOnlyList<StageOneCastSpeaker> KnownCast,
+    IReadOnlyList<StageOneCastSpeaker> RecentCast);
+
+/// <summary>One declared speaker with at least one assignment in one successful block reply.</summary>
+internal sealed record StageOneCastActor(
+    int BlockIndex,
+    int SpineIndex,
+    string Name,
+    string Gender,
+    IReadOnlyList<string> Aliases,
+    int PassageCount,
+    int FirstSentenceIndex,
+    int LastSentenceIndex);
+
+/// <summary>One chapter's planned blocks and wave outcome, used to build the next recent cast.</summary>
+internal sealed record StageOneChapterCast(
+    int SpineIndex,
+    IReadOnlyList<ChapterBlock> Blocks,
+    IReadOnlyDictionary<int, StageOneResult> Replies,
+    IReadOnlySet<int> Failed);
+
+/// <summary>
+/// The wave-level cast facts for Stage 1: active speakers from one block reply, the cumulative
+/// known cast, and the previous wave's recent cast. Cast construction runs after a wave barrier,
+/// so it never depends on request completion order.
+/// </summary>
+internal static class StageOneCast
+{
+    internal const int MaxKnownCast = 40;
+    internal const int MaxKnownAliases = 3;
+    internal const int MaxRecentCast = 5;
+
+    /// <summary>
+    /// Returns the declared speakers that own at least one keyed assignment in the block, ordered
+    /// by their last assigned sentence descending, then their first assigned sentence ascending.
+    /// U, omitted, and undeclared codes are not active. Aliases are cleaned against the block.
+    /// </summary>
+    internal static IReadOnlyList<StageOneCastActor> ActiveSpeakers(
+        ChapterBlock block,
+        StageOneResult reply)
+    {
+        ArgumentNullException.ThrowIfNull(block);
+        ArgumentNullException.ThrowIfNull(reply);
+
+        List<StageOneSpeaker> declared = [];
+        Dictionary<string, StageOneSpeaker> byId = new(StringComparer.Ordinal);
+        foreach (StageOneSpeaker speaker in reply.Speakers)
+        {
+            if (byId.TryAdd(speaker.Id, speaker))
+            {
+                declared.Add(speaker);
+            }
+        }
+
+        Dictionary<string, (int First, int Last, int Count)> spans = new(StringComparer.Ordinal);
+        for (int offset = 0; offset < block.Sentences.Count; offset++)
+        {
+            KeyedSentence sentence = block.Sentences[offset];
+            if (sentence.Key is null
+                || !reply.Assignments.TryGetValue(sentence.Key, out string? code)
+                || !byId.ContainsKey(code))
+            {
+                continue;
+            }
+
+            int absolute = block.SentenceStartIndex + offset;
+            if (spans.TryGetValue(code, out (int First, int Last, int Count) current))
+            {
+                spans[code] = (current.First, absolute, current.Count + 1);
+            }
+            else
+            {
+                spans[code] = (absolute, absolute, 1);
+            }
+        }
+
+        List<StageOneCastActor> actors = [];
+        foreach (StageOneSpeaker speaker in declared)
+        {
+            if (!spans.TryGetValue(speaker.Id, out (int First, int Last, int Count) span))
+            {
+                continue;
+            }
+
+            actors.Add(new StageOneCastActor(
+                block.BlockIndex,
+                block.SpineIndex,
+                speaker.Name,
+                speaker.Gender,
+                StageOneProjection.CleanAliases(speaker, declared),
+                span.Count,
+                span.First,
+                span.Last));
+        }
+
+        actors.Sort((left, right) =>
+        {
+            int byLast = right.LastSentenceIndex.CompareTo(left.LastSentenceIndex);
+            if (byLast != 0)
+            {
+                return byLast;
+            }
+
+            int byFirst = left.FirstSentenceIndex.CompareTo(right.FirstSentenceIndex);
+            return byFirst != 0 ? byFirst : string.CompareOrdinal(left.Name, right.Name);
+        });
+        return actors;
+    }
+
+    /// <summary>
+    /// Builds the cumulative known cast from every completed wave. Proper names are grouped
+    /// ordinally, ranked by distinct block count then passage count then name, and capped at 40.
+    /// Each line carries the most common proper aliases, up to 3, and the gender with the most
+    /// passages, breaking ties by the earliest reading-order occurrence.
+    /// </summary>
+    internal static IReadOnlyList<StageOneCastSpeaker> BuildKnownCast(
+        IEnumerable<StageOneCastActor> actors)
+    {
+        ArgumentNullException.ThrowIfNull(actors);
+
+        Dictionary<string, KnownCastGroup> groups = new(StringComparer.Ordinal);
+        int aliasOrder = 0;
+        foreach (StageOneCastActor actor in actors)
+        {
+            string name = actor.Name.Trim();
+            if (!StageOneProjection.IsProperName(name)
+                || StageOneProjection.IsSystemLabel(name)
+                || StageOneProjection.IsProtagonist(name))
+            {
+                continue;
+            }
+
+            if (!groups.TryGetValue(name, out KnownCastGroup? group))
+            {
+                group = new KnownCastGroup(name);
+                groups[name] = group;
+            }
+
+            group.Blocks.Add(actor.BlockIndex);
+            group.PassageCount += actor.PassageCount;
+            GenderStat gender = group.GenderFor(actor.Gender);
+            gender.Passages += actor.PassageCount;
+            if (actor.SpineIndex < gender.FirstSpine
+                || (actor.SpineIndex == gender.FirstSpine
+                    && (actor.BlockIndex < gender.FirstBlock
+                        || (actor.BlockIndex == gender.FirstBlock
+                            && actor.FirstSentenceIndex < gender.FirstSentence))))
+            {
+                gender.FirstSpine = actor.SpineIndex;
+                gender.FirstBlock = actor.BlockIndex;
+                gender.FirstSentence = actor.FirstSentenceIndex;
+            }
+
+            foreach (string rawAlias in actor.Aliases)
+            {
+                string alias = rawAlias.Trim();
+                if (alias.Length == 0
+                    || string.Equals(alias, name, StringComparison.OrdinalIgnoreCase)
+                    || !StageOneProjection.IsProperName(alias))
+                {
+                    continue;
+                }
+
+                if (!group.Aliases.TryGetValue(alias, out AliasStat? stat))
+                {
+                    stat = new AliasStat(alias, aliasOrder++);
+                    group.Aliases[alias] = stat;
+                }
+
+                stat.Count++;
+            }
+        }
+
+        return [.. groups.Values
+            .OrderByDescending(group => group.Blocks.Count)
+            .ThenByDescending(group => group.PassageCount)
+            .ThenBy(group => group.Name, StringComparer.Ordinal)
+            .Take(MaxKnownCast)
+            .Select(group => new StageOneCastSpeaker(
+                group.Name,
+                group.ElectedGender(),
+                [.. group.Aliases.Values
+                    .OrderByDescending(alias => alias.Count)
+                    .ThenBy(alias => alias.FirstSeen)
+                    .ThenBy(alias => alias.Text, StringComparer.Ordinal)
+                    .Take(MaxKnownAliases)
+                    .Select(alias => alias.Text)]))];
+    }
+
+    /// <summary>
+    /// Builds the previous wave's recent cast. Chapters scan from the highest spine index down,
+    /// skipping chapters with no keyed lines, a failed block, or no active non-System speaker.
+    /// The first qualifying chapter contributes the active speakers of its last successful keyed
+    /// block, filtered to proper names and capped at 5. An empty filtered list omits the cast.
+    /// </summary>
+    internal static IReadOnlyList<StageOneCastSpeaker> BuildRecentCast(
+        IReadOnlyList<StageOneChapterCast> chapters)
+    {
+        ArgumentNullException.ThrowIfNull(chapters);
+
+        foreach (StageOneChapterCast chapter in chapters.OrderByDescending(chapter => chapter.SpineIndex))
+        {
+            if (chapter.Failed.Count > 0
+                || !chapter.Blocks.Any(block => block.Sentences.Any(sentence => sentence.Key is not null)))
+            {
+                continue;
+            }
+
+            List<StageOneCastActor> chapterActors = [];
+            foreach (ChapterBlock block in chapter.Blocks)
+            {
+                if (chapter.Replies.TryGetValue(block.BlockIndex, out StageOneResult? reply))
+                {
+                    chapterActors.AddRange(ActiveSpeakers(block, reply));
+                }
+            }
+
+            if (!chapterActors.Any(actor => !StageOneProjection.IsSystemLabel(actor.Name)))
+            {
+                continue;
+            }
+
+            ChapterBlock? lastBlock = chapter.Blocks
+                .Where(block => block.Sentences.Any(sentence => sentence.Key is not null)
+                    && chapter.Replies.ContainsKey(block.BlockIndex))
+                .OrderByDescending(block => block.BlockIndex)
+                .FirstOrDefault();
+            if (lastBlock is null)
+            {
+                continue;
+            }
+
+            return [.. ActiveSpeakers(lastBlock, chapter.Replies[lastBlock.BlockIndex])
+                .Where(actor => !StageOneProjection.IsSystemLabel(actor.Name)
+                    && !StageOneProjection.IsProtagonist(actor.Name)
+                    && StageOneProjection.IsProperName(actor.Name))
+                .Take(MaxRecentCast)
+                .Select(actor => new StageOneCastSpeaker(actor.Name.Trim(), actor.Gender, []))];
+        }
+
+        return [];
+    }
+
+    private sealed class KnownCastGroup(string name)
+    {
+        public string Name { get; } = name;
+
+        public HashSet<int> Blocks { get; } = [];
+
+        public int PassageCount { get; set; }
+
+        public Dictionary<string, GenderStat> Genders { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, AliasStat> Aliases { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public GenderStat GenderFor(string gender)
+        {
+            if (!Genders.TryGetValue(gender, out GenderStat? stat))
+            {
+                stat = new GenderStat();
+                Genders[gender] = stat;
+            }
+
+            return stat;
+        }
+
+        public string ElectedGender() => Genders
+            .OrderByDescending(entry => entry.Value.Passages)
+            .ThenBy(entry => entry.Value.FirstSpine)
+            .ThenBy(entry => entry.Value.FirstBlock)
+            .ThenBy(entry => entry.Value.FirstSentence)
+            .ThenBy(entry => entry.Key, StringComparer.Ordinal)
+            .First()
+            .Key;
+    }
+
+    private sealed class GenderStat
+    {
+        public int Passages { get; set; }
+
+        public int FirstSpine { get; set; } = int.MaxValue;
+
+        public int FirstBlock { get; set; } = int.MaxValue;
+
+        public int FirstSentence { get; set; } = int.MaxValue;
+    }
+
+    private sealed class AliasStat(string text, int firstSeen)
+    {
+        public string Text { get; } = text;
+
+        public int FirstSeen { get; } = firstSeen;
+
+        public int Count { get; set; }
+    }
+}

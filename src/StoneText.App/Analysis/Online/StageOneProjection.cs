@@ -258,7 +258,7 @@ internal static class StageOneProjection
     /// an uppercase letter or is written in a caseless script. The first-person "U" code is never
     /// a name.
     /// </summary>
-    private static bool IsProperName(string name)
+    internal static bool IsProperName(string name)
     {
         string trimmed = name.Trim();
         if (trimmed.Length == 0 || string.Equals(trimmed, "U", StringComparison.Ordinal))
@@ -290,10 +290,10 @@ internal static class StageOneProjection
     private static bool IsProperOrProtagonist(string name) =>
         IsProtagonist(name) || IsProperName(name);
 
-    private static bool IsProtagonist(string name) =>
+    internal static bool IsProtagonist(string name) =>
         string.Equals(name.Trim(), "Protagonist", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsSystemLabel(string name) => SystemLabels.Contains(NormalizeSystemLabel(name));
+    internal static bool IsSystemLabel(string name) => SystemLabels.Contains(NormalizeSystemLabel(name));
 
     private static string NormalizeSystemLabel(string name)
     {
@@ -331,7 +331,7 @@ internal static class StageOneProjection
     /// titles, roles, pronouns, or generics cannot identify the speaker on its own. The first four
     /// distinct aliases survive.
     /// </summary>
-    private static List<string> CleanAliases(
+    internal static List<string> CleanAliases(
         StageOneSpeaker speaker,
         IReadOnlyList<StageOneSpeaker> declared)
     {
