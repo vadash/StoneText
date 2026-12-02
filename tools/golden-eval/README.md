@@ -8,10 +8,10 @@ separate LLM worker from the fixture source, using the candidate capture only as
 
 ```powershell
 python tools/golden-eval/score.py `
-  --capture tools/golden-eval/captures/attempt-3 `
+  --capture tools/golden-eval/captures/my-run `
   --golden tools/golden-eval/golden `
-  --report tools/golden-eval/reports/attempt-3.json `
-  --markdown tools/golden-eval/reports/attempt-3.md
+  --report tools/golden-eval/reports/my-run.json `
+  --markdown tools/golden-eval/reports/my-run.md
 ```
 
 The scorer resolves each golden label to the captured character span, unknown span, or N.
@@ -19,19 +19,26 @@ It reports exact keyed-line accuracy, speaker accuracy, N accuracy, U accuracy, 
 coverage, every label, and every confusion pair. A run below `--min-coverage` (default 50%)
 fails the coverage gate.
 
-Current result for `attempt-3`:
+## Baseline
+
+`golden/` is the fixed truth. Do not replace it with model output: that would score
+self-agreement instead of accuracy. A baseline is the committed prompt plus a fresh
+three-capture run scored against `golden/`.
+
+Current baseline: `9557115` (universal Stage 1 prompt, Pass 7), three fresh captures,
+100% coverage, zero failed blocks.
 
 | Metric | Correct | Total | Score |
 | --- | ---: | ---: | ---: |
-| exact keyed line | 759 | 902 | 84.15% |
-| speaker | 731 | 786 | 93.00% |
-| N | 28 | 115 | 24.35% |
-| U | 0 | 1 | 0.00% |
-| coverage | 902 | 902 | 100.00% |
+| exact keyed line | 2271 | 2706 | 83.92% |
+| speaker | 2079 | 2358 | 88.17% |
+| N | 192 | 345 | 55.65% |
+| U | 0 | 3 | 0.00% |
+| coverage | 2706 | 2706 | 100.00% |
 
-The dominant error is N: 44 N lines in `wave-1-12` resolve to John Rue, 24 in
-`metaworld-17-19` resolve to Eppie, and six more resolve to U. The old 26 markers had 22/22
-agreement and hid this.
+Run spread: exact 83.59-84.37%, speaker 88.04-88.30%, N 53.91-59.13%. To compare a
+change, capture three fresh runs and compare the aggregate and spread. Keep `golden/`
+fixed; update this section only when a new prompt becomes the reference.
 
 ## Golden format
 
