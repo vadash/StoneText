@@ -55,13 +55,27 @@ internal static class QuoteTypography
     }
 
     /// <summary>
-    /// Whether a straight quote inside open quotes is an inch mark: preceded by a digit
-    /// and followed by whitespace plus a lowercase letter (5'2" tall), or preceded by a
-    /// digit-plus-apostrophe (5'2"). Either way it never closes the dialogue.
+    /// Whether a straight quote inside open quotes is an inch mark: a foot mark (6'"),
+    /// feet-and-inches (5'2", 5’11"), or a digit followed by whitespace plus a lowercase
+    /// letter (6" tall). Either way it never closes the dialogue.
     /// </summary>
     internal static bool IsInchMark(string text, int position)
     {
         if (position >= 2 && text[position - 1] == '\'' && char.IsDigit(text[position - 2]))
+        {
+            return true;
+        }
+
+        int cursor = position - 1;
+        while (cursor >= 0 && char.IsDigit(text[cursor]))
+        {
+            cursor--;
+        }
+
+        if (cursor >= 1
+            && cursor < position - 1
+            && text[cursor] is '\'' or '’'
+            && char.IsDigit(text[cursor - 1]))
         {
             return true;
         }

@@ -257,4 +257,44 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal([mara.CharacterId], mara.OriginalIds);
         Assert.Equal("female", mara.GenderTagByOriginalId[mara.CharacterId]);
     }
+    [Fact]
+    public void One_stray_bare_flag_does_not_suffix_a_proper_majority()
+    {
+        var proper = new StageOneOccurrence(
+            0, 0, "S1", "Grant", [], [], "male", false, [0, 1], ["a", "b"],
+            [new SourceSpan(0, 0, 1), new SourceSpan(0, 2, 3)], Proper: true);
+        var stray = new StageOneOccurrence(
+            1, 1, "S1", "Grant", [], [], "male", false, [0], ["c"],
+            [new SourceSpan(1, 0, 1)], Proper: false);
+        var cluster = new SpeakerCluster(0, "grant", isSystem: false, isFoldable: true);
+        cluster.Add(proper, 0);
+        cluster.Add(stray, 1);
+
+        AnalysisResult result = SpeakerClusters.Project([cluster], []);
+
+        CharacterReview grant = Assert.Single(result.Characters);
+        Assert.Equal("Grant", grant.DisplayName);
+        Assert.Equal("Grant", grant.CharacterId);
+        Assert.Equal(3, grant.PassageCount);
+    }
+
+    [Fact]
+    public void An_even_bare_split_keeps_the_chapter_suffix()
+    {
+        var proper = new StageOneOccurrence(
+            0, 0, "S1", "Grant", [], [], "male", false, [0], ["a"],
+            [new SourceSpan(0, 0, 1)], Proper: true);
+        var bare = new StageOneOccurrence(
+            1, 1, "S1", "Grant", [], [], "male", false, [0], ["b"],
+            [new SourceSpan(1, 0, 1)], Proper: false);
+        var cluster = new SpeakerCluster(0, "grant", isSystem: false, isFoldable: true);
+        cluster.Add(proper, 0);
+        cluster.Add(bare, 1);
+
+        AnalysisResult result = SpeakerClusters.Project([cluster], []);
+
+        CharacterReview grant = Assert.Single(result.Characters);
+        Assert.Equal("Grant (ch. 1-2)", grant.DisplayName);
+        Assert.Equal(2, grant.PassageCount);
+    }
 }

@@ -418,9 +418,15 @@ internal static class SpeakerClusters
             bool collides = group.Count > 1;
             foreach (RowDraft draft in group)
             {
-                // A row is bare when the name check says so or any occurrence carries
-                // Stage 1 proper:false; bare rows always take the chapter suffix.
-                bool modelBare = draft.Cluster.Occurrences.Any(occurrence => !occurrence.Proper);
+                // A row is bare when the name check says so or at least half its passages
+                // carry Stage 1 proper:false; one stray flag no longer taints a merged
+                // proper majority with a chapter suffix.
+                int barePassages = draft.Cluster.Occurrences
+                    .Where(occurrence => !occurrence.Proper)
+                    .Sum(occurrence => occurrence.SentenceIndices.Count);
+                int totalPassages = draft.Cluster.Occurrences
+                    .Sum(occurrence => occurrence.SentenceIndices.Count);
+                bool modelBare = totalPassages > 0 && barePassages * 2 >= totalPassages;
                 if (!collides && !IsBareRoleName(draft.ElectedName) && !modelBare)
                 {
                     continue;

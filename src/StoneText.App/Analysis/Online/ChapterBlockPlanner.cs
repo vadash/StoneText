@@ -295,7 +295,20 @@ public static partial class ChapterBlockPlanner
                 CloseQuote(QuoteKind.Guillemet, position, spans, quotes);
                 return true;
             case '‘':
-                quotes.Add(new OpenQuote(QuoteKind.Single, position));
+                // A left single inside open single quotes closes them unless it sits at a
+                // typographic opener (‘...‘ scare quotes share one shape for both marks),
+                // so ‘Elsa Nightingale‘ ends where it started instead of keying the rest
+                // of the paragraph. ‘Twas-style elisions still open at a boundary.
+                if (HasOpenQuote(quotes, QuoteKind.Single)
+                    && !QuoteTypography.CanOpenStraightQuote(text, position))
+                {
+                    CloseQuote(QuoteKind.Single, position, spans, quotes);
+                }
+                else
+                {
+                    quotes.Add(new OpenQuote(QuoteKind.Single, position));
+                }
+
                 return true;
             case '’':
                 if (!IsIntraWordApostrophe(text, position))

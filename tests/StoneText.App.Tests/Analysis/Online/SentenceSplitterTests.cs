@@ -44,6 +44,18 @@ public sealed class SentenceSplitterTests
         Assert.Equal(sentences[0].Span.CharEnd, sentences[1].Span.CharStart - 1);
     }
 
+    [Theory]
+    [InlineData("\"She is 5'2\", right?\" \"No,\" he said.", "\"She is 5'2\", right?\"", "\"No,\" he said.")]
+    [InlineData("\"He is 5’11\", right?\" \"No,\" he said.", "\"He is 5’11\", right?\"", "\"No,\" he said.")]
+    [InlineData("\"He is 5'2.\" He nodded.", "\"He is 5'2.\"", "He nodded.")]
+    [InlineData("\"He is 5'2.\" he nodded.", "\"He is 5'2.\" he nodded.")]
+    public void Split_keeps_a_measurement_inside_dialogue_from_splitting_it(string text, params string[] expected)
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(text);
+
+        Assert.Equal(expected, sentences.Select(sentence => sentence.Text));
+    }
+
     [Fact]
     public void Split_separates_a_closed_quote_from_a_capitalized_action_beat()
     {

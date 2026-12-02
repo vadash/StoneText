@@ -160,6 +160,31 @@ public sealed class ChapterBlockPlannerTests
     }
 
     [Fact]
+    public void Plan_closes_a_repeated_left_single_quote_instead_of_keying_the_paragraph()
+    {
+        Chapter chapter = new(
+            0,
+            "Simon would rather have brought Shabram and Aegio, but appearing with ‘Elsa Nightingale‘ wouldn’t raise any suspicions. He had things to discuss with her too.");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.NotNull(block.Sentences[0].Key);
+        Assert.Null(block.Sentences[1].Key);
+    }
+
+    [Fact]
+    public void Plan_keys_both_utterances_around_an_inch_mark()
+    {
+        Chapter chapter = new(0, "\"She is 5'2\", right?\" \"No,\" he said.");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.All(block.Sentences, sentence => Assert.NotNull(sentence.Key));
+    }
+
+    [Fact]
     public void Plan_leaves_number_brackets_and_dividers_bare()
     {
         Chapter chapter = new(0, "[1]\nThe divider <---> glows.");
