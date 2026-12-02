@@ -202,7 +202,10 @@ Grant folded his hands in his lap.
         sections.Add("<lines>\n" + FormatLines(block.Sentences) + "\n</lines>");
         string user = string.Join("\n\n", sections)
             + "\n\n"
-            + PromptTopology.AssembleUserConstraints(Rules, SchemaText);
+            + PromptTopology.AssembleUserConstraints(
+                Rules,
+                SchemaText,
+                executionTrigger: PromptTopology.ExecutionTriggerNoReasoning);
         return PromptTopology.BuildMessages(systemBody, user, repeatPrompt);
     }
 

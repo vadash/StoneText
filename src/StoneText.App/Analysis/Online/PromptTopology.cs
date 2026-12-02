@@ -19,10 +19,10 @@ format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSO
 
     public const string MirrorLanguageRules = """
 <lang>
-* **keys**: strictly english, matching the exact schema keys.
-* **values**: match the source input language, so russian input yields russian values and english input yields english values.
-* **names**: translated or transliterated names -> keep exact original script and spelling.
-* **fields**: mixed scripts inside one value -> keep a single script per field matching the source.
+* **keys**: english schema keys only.
+* **names**: keep the exact original script and spelling in "name" and "aliases".
+* **gender**: english literals "male", "female", "unknown".
+* **ids**: "S1", "S2", ... and "U", "N" stay latin.
 </lang>
 """;
 
