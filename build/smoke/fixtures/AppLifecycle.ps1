@@ -41,6 +41,9 @@ function Get-DataRootKey {
 function Write-AppConfig {
     param([string]$AppDir, [string]$DataRoot, [string]$PhononDevice = 'cpu', [string]$LogLevel = 'error')
     $dataRootPath = Get-DataRootKey $DataRoot
+    # The deterministic fixture provider returns silent MP3 frames. The production
+    # silence-removal filter erases an all-silent part ("nothing was encoded"), so smoke
+    # conversions disable that one export filter; every other filter still runs on the fixture.
     @"
 {
   "schema_version": 8,
@@ -48,7 +51,7 @@ function Write-AppConfig {
   "edge": { "concurrency": 2 },
   "phonon": { "device": "$PhononDevice", "cpu_threads": 4, "gpu_requests": 2 },
   "omnivoice": { "gpu_requests": 2 },
-  "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000 },
+  "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000, "silence_removal_enabled": false },
   "log": { "level": "$LogLevel" }
 }
 "@ | Set-Content -Path (Join-Path $AppDir 'config.json') -Encoding UTF8

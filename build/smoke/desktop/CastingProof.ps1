@@ -320,6 +320,10 @@ function Invoke-CastingReplaceProof {
     # Replace: with a cast in place, the Import button stages the Replace bar instead of clearing
     # the work. It names the live book and the staged file, and nothing is cleared until Replace.
     $castBeforeReplace = Get-CastingRoleVector $MainHwnd
+    # The static roles keep their remembered voices across an import; capture that subset so the
+    # accepted replace proves the book-owned characters were dropped and the remembered voices
+    # survived, instead of demanding an empty cast the app no longer builds.
+    $staticKeyBeforeReplace = Get-CastingRoleVectorKey @($castBeforeReplace | Where-Object { $_.roleId -in $NonCharacterRoleIds })
     Invoke-RailEntry $MainHwnd 'RailBook' 'ImportButton' | Out-Null
     Import-BookThroughPicker $Window 'casting-automatic' 'replace'
     $stagedText = Wait-ReplaceBarText $MainHwnd { param($text) $text -match 'Replace ".*" with "casting-automatic\.epub"' }
@@ -378,6 +382,10 @@ function Invoke-CastingReplaceProof {
     Invoke-RailEntry $MainHwnd 'RailCasting' 'CastingHeader' | Out-Null
     $rolesAfterReplace = Get-RoleRowIds $MainHwnd
     $readinessAfterReplace = Read-ReadinessText $MainHwnd
+    $staticKeyAfterReplace = Get-CastingRoleVectorKey @($rolesAfterReplace | Where-Object { $_ -in $NonCharacterRoleIds } | ForEach-Object {
+            $state = Get-RoleRowState $MainHwnd $_
+            [ordered]@{ roleId = $_; assignment = [string]$state.assignment; provenance = [string]$state.provenance }
+        })
     Add-EvidenceStep -Steps $Steps -Step (@{
             step              = 'replace-accepted'
             entry             = 'Replace button'
@@ -388,6 +396,6 @@ function Invoke-CastingReplaceProof {
             readiness         = $readinessAfterReplace
             roleRowIds        = $rolesAfterReplace
             characterRowsGone = (@($rolesAfterReplace | Where-Object { $_ -notin $NonCharacterRoleIds }).Count -eq 0)
-            castReset         = (@($rolesAfterReplace | ForEach-Object { (Get-RoleRowState $MainHwnd $_).assignment } | Where-Object { $_ -ne 'not chosen' }).Count -eq 0)
+            castReset         = ($staticKeyAfterReplace -eq $staticKeyBeforeReplace)
         })
 }

@@ -145,6 +145,8 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
         $window = Get-MainWindow
         $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
         Import-EpubThroughPicker $window ([string]$job.BookStem)
+        # The cast controls live on the Casting screen; the import leaves the shell on Book.
+        $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
         # Import is asynchronous: the refresh command turns enabled only once the imported book
         # is in the snapshot, so invoking earlier would throw instead of refreshing.
         $wait = @{ enabled = $false }
@@ -190,6 +192,8 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'analysis-worker-gone'; workerGone = (Wait-WorkerPythonGone 180) })
 
     # ---- The cast: every role takes a staged Phonon voice, and no fallback row is filled. ----
+    # The cast controls live on the Casting screen; the analysis leaves the shell on Book.
+    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
     $narratorId = 'CastingRoleRow:narrator'
     $unknownId = 'CastingRoleRow:unknown-speaker'
@@ -275,13 +279,19 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
 
     # ---- The conversion. ----
     $poll = @{ status = '' }
+    # Start lives on the Conversion screen; the rail moves there first.
+    $null = Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'
+    # The dock opens on the Problems filter; the conversion notes are hidden until it is off.
+    Set-FilterToggle $mainHwnd 'ActivityProblemsOnly' $false
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'StartConvertingButton'
     $statusText = [string](Wait-UiaCondition -Driver $driver -PollMilliseconds 150 -TimeoutSeconds 420 `
             -Description 'the CPU-device conversion to finish' `
             -Probe {
-            $poll.status = Read-ConversionStatus $mainHwnd
-            if ($poll.status -like 'Book complete:*') { return $poll.status }
-            if ($poll.status -like '*failed:*') { return $poll.status }
+            $poll.status = @(Read-ActivityDockLines $mainHwnd | Where-Object {
+                    $_ -like 'Book complete:*' -or $_ -like 'The conversion ended after*' -or
+                    $_ -like 'Conversion cancelled after*' -or $_ -like '*could not be removed*'
+                }) | Select-Object -Last 1
+            if ($null -ne $poll.status) { return $poll.status }
             return $null
         } -StateOf {
             param($value)

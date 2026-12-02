@@ -430,7 +430,10 @@ print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("
 
     # The Replace bar: with a cast in place, both the Import button and a drop stage the bar
     # instead of clearing the work; it names both books and nothing clears until Replace runs.
-    $castKeyBefore = Get-CastingRoleVectorKey (Get-CastingRoleVector $mainHwnd)
+    $castVectorBefore = Get-CastingRoleVector $mainHwnd
+    $castKeyBefore = Get-CastingRoleVectorKey $castVectorBefore
+    # Static roles keep their remembered voices across the import; compare that subset after.
+    $staticKeyBeforeReplace = Get-CastingRoleVectorKey @($castVectorBefore | Where-Object { $_.roleId -in $nonCharacterRoleIds })
     $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
     Import-BookThroughPicker $window 'alice-tome1' 'replace'
     $stagedText = Wait-ReplaceBarText $mainHwnd { param($text) $text -match 'Replace ".*" with "alice-tome1\.epub"' }
@@ -488,14 +491,18 @@ print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("
     $analyzeAfterReplace = Find-ElementById $mainHwnd 'AnalyzeButton'
     $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
     $rolesAfterReplace = Get-RoleRowIds $mainHwnd
-    Add-EvidenceStep -Steps $steps -Step (@{
+    $staticKeyAfterReplace = Get-CastingRoleVectorKey @($rolesAfterReplace | Where-Object { $_ -in $nonCharacterRoleIds } | ForEach-Object {
+            $state = Get-RoleRowState $mainHwnd $_
+            [ordered]@{ roleId = $_; assignment = [string]$state.assignment; provenance = [string]$state.provenance }
+        })
+    Add-EvidenceStep -Steps $steps -Step @{
             step = 'replace-accepted'; entry = 'Replace button'; barCleared = [string]::IsNullOrEmpty((Read-ReplaceBarText $mainHwnd))
             bookStatus = [string]$replacedStatus.bookStatus; reviewStatus = [string]$replacedStatus.reviewStatus
             analyzeEnabled    = ($null -ne $analyzeAfterReplace -and $analyzeAfterReplace.Current.IsEnabled)
             readiness = (Read-ReadinessText $mainHwnd); roleRowIds = $rolesAfterReplace
             characterRowsGone = (@($rolesAfterReplace | Where-Object { $_ -notin $nonCharacterRoleIds }).Count -eq 0)
-            castReset         = (@($rolesAfterReplace | ForEach-Object { (Get-RoleRowState $mainHwnd $_).assignment } | Where-Object { $_ -ne 'not chosen' }).Count -eq 0)
-        })
+            castReset         = ($staticKeyAfterReplace -eq $staticKeyBeforeReplace)
+        }
 
     # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/agents/smoke.md,
     # Isolation), so the helper posts WM_CLOSE; the parent's exit code is the process proof.

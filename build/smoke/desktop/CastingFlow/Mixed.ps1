@@ -481,6 +481,9 @@ function Invoke-MixedConvertSamplesChunks {
     # The conversion is its own screen: the rail moves there, and the press is the one the v4
     # shell renders on that screen.
     $conversionEntry = Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'
+    # The dock opens on the Problems filter; the conversion's phase and completion sentences are
+    # notes, so switch to all rows before watching them.
+    Set-FilterToggle $mainHwnd 'ActivityProblemsOnly' $false
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'conversion-rail'; entry = $conversionEntry })
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'StartConvertingButton'
     $statusText = [string](Wait-UiaCondition -Driver $driver -PollMilliseconds 150 -TimeoutSeconds 420 `
@@ -620,10 +623,10 @@ function Invoke-MixedExportProvesAudio {
     try { $appPriorityClass = [string](Get-Process -Id ([int]$job.ProcessId)).PriorityClass } catch { $appPriorityClass = '' }
     $launcherPriorityClass = ''
     try {
-        $self = Get-CimInstance Win32_Process -Filter "ProcessId = $PID"
-        if ($null -ne $self -and [int]$self.ParentProcessId -gt 0) {
-            $launcherPriorityClass = [string](Get-Process -Id ([int]$self.ParentProcessId)).PriorityClass
-        }
+        # Get-Process exposes the parent cheaply; a CIM Win32_Process query can hang the worker
+        # past its deadline on this machine.
+        $self = Get-Process -Id $PID
+        if ($null -ne $self.Parent) { $launcherPriorityClass = [string]$self.Parent.PriorityClass }
     } catch { $launcherPriorityClass = '' }
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step                  = 'children'

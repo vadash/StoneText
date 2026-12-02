@@ -100,6 +100,8 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'analysis-worker-gone'; workerGone = (Wait-WorkerPythonGone 180) })
 
     # ---- The cast: every role takes a pinned designed OmniVoice voice. ----
+    # The cast controls live on the Casting screen; the analysis leaves the shell on Book.
+    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
     $narratorId = 'CastingRoleRow:narrator'
     $unknownId = 'CastingRoleRow:unknown-speaker'
@@ -197,18 +199,26 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
     $childSeen = @{}
     $poll = @{ status = ''; samples = 0 }
 
+    # The dock opens on the Problems filter; the conversion notes are hidden until it is off.
+    # Start lives on the Conversion screen; the rail moves there first.
+    $null = Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'
+    Set-FilterToggle $mainHwnd 'ActivityProblemsOnly' $false
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'StartConvertingButton'
     $statusText = [string](Wait-UiaCondition -Driver $driver -PollMilliseconds 150 -TimeoutSeconds 600 `
             -Description 'the OmniVoice conversion to finish' `
             -Probe {
-            $poll.status = Read-ConversionStatus $mainHwnd
+            $lines = @(Read-ActivityDockLines $mainHwnd)
+            $poll.status = @($lines | Where-Object {
+                    $_ -like 'Book complete:*' -or $_ -like 'The conversion ended after*' -or
+                    $_ -like 'Conversion cancelled after*' -or $_ -like '*could not be removed*'
+                }) | Select-Object -Last 1
             $poll.samples++
             foreach ($tree in @(Get-ConversionTree $workParent)) {
                 Read-ConversionRecord -TreePath $tree.FullName -State $state
             }
             $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen -PhononToolNames @()
-            if ($poll.status -like 'Exporting chapter parts:*' -or $poll.status -like 'Finalizing the book:*' -or
-                $poll.status -like 'Book finalized:*') {
+            if (@($lines | Where-Object { $_ -like 'Exporting chapter parts:*' -or $_ -like 'Finalizing the book:*' -or
+                        $_ -like 'Book finalized:*' }).Count -gt 0) {
                 # One FFmpeg encode of a tiny part is short-lived; a short burst is how the export
                 # children are seen rather than missed between two polls. The same burst reads the
                 # record again, because a part exists only between its commit and the cleanup that
@@ -222,7 +232,7 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
                 }
             }
             if ($poll.status -like 'Book complete:*') { return $poll.status }
-            if ($poll.status -like '*failed:*') { return $poll.status }
+            if ($null -ne $poll.status) { return $poll.status }
             return $null
         } -StateOf {
             param($value)

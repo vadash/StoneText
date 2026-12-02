@@ -52,7 +52,7 @@ function Invoke-ConversionRecoveryVerdict {
     $narrator = Get-VerdictStep -Steps $startSteps -Name 'narrator-assigned'
     $unknown = Get-VerdictStep -Steps $startSteps -Name 'unknown-assigned'
     $character = Get-VerdictStep -Steps $startSteps -Name 'character-assigned'
-    $randomize = Get-VerdictStep -Steps $startSteps -Name 'randomize'
+    $staticVoices = Get-VerdictStep -Steps $startSteps -Name 'static-voices'
     $castReady = Get-VerdictStep -Steps $startSteps -Name 'cast-ready'
     $synthControls = Get-VerdictStep -Steps $startSteps -Name 'synth-controls'
     $conversionRail = Get-VerdictStep -Steps $startSteps -Name 'conversion-rail'
@@ -226,25 +226,13 @@ function Invoke-ConversionRecoveryVerdict {
             [string]$character.assignment -eq 'en-AU-NatashaNeural (edge)' -or
             [string]$character.assignment -eq '[F] Edge-Natasha'))
 
-    # Randomize filled exactly the reserved fallback rows the Edge cast requires, automatically,
-    # and left every manual choice in place.
-    $randomizeRoles = @()
-    if ($null -ne $randomize) { $randomizeRoles = @($randomize.roles) }
-    $randomizeFallbacks = @($randomizeRoles | Where-Object { [string]$_.roleId -like '*fallback*' })
-    Add-VerdictFailure -Failed $Failed -Name 'randomize.promisedCount' `
-        -Condition ($null -ne $randomize -and [int]$randomize.promisedCount -ge 1)
-    Add-VerdictFailure -Failed $Failed -Name 'randomize.filledCount' `
-        -Condition ($null -ne $randomize -and [int]$randomize.filledCount -ge 1 -and
-        [int]$randomize.filledCount -le [int]$randomize.promisedCount)
-    Add-VerdictFailure -Failed $Failed -Name 'randomize.fallbacks' `
-        -Condition ($randomizeFallbacks.Count -eq 2 -and
-        @($randomizeFallbacks | Where-Object { [string]$_.provenance -ne 'auto' }).Count -eq 0 -and
-        @($randomizeFallbacks | Where-Object { [string]$_.assignment -eq 'not chosen' }).Count -eq 0)
-    Add-VerdictFailure -Failed $Failed -Name 'randomize.preservedManualChoices' `
-        -Condition ($null -ne $randomize -and [int]$randomize.preservedManualChoices -eq 3 -and
-        @($randomizeRoles | Where-Object { [string]$_.roleId -notlike '*fallback*' -and [string]$_.provenance -ne 'yours' }).Count -eq 0)
-    Add-VerdictFailure -Failed $Failed -Name 'randomize.blockedText' `
-        -Condition ($null -ne $randomize -and [string]::IsNullOrEmpty([string]$randomize.blockedText))
+    # The two reserved fallback rows took a manual voice before the conversion, so the cast was
+    # ready without a Randomize press; the casting flows own Randomize's own rule.
+    $staticFallbacks = @()
+    if ($null -ne $staticVoices) { $staticFallbacks = @($staticVoices.fallbackAssignments) }
+    Add-VerdictFailure -Failed $Failed -Name 'static-voices.fallbacksAssigned' `
+        -Condition ($staticFallbacks.Count -eq 2 -and
+        @($staticFallbacks | Where-Object { [string]::IsNullOrWhiteSpace([string]$_) -or [string]$_ -eq 'not chosen' }).Count -eq 0)
     Add-VerdictFailure -Failed $Failed -Name 'cast-ready.readinessText' `
         -Condition ($null -ne $castReady -and [string]$castReady.readinessText -eq 'The cast is ready.')
 
@@ -261,7 +249,7 @@ function Invoke-ConversionRecoveryVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'mid-synthesis.committedCount' `
         -Condition ($null -ne $mid -and [int]$mid.committedCount -ge 3)
     Add-VerdictFailure -Failed $Failed -Name 'mid-synthesis.statusText' `
-        -Condition ($null -ne $mid -and ([string]$mid.statusText) -like 'Synthesizing speech:*')
+        -Condition ($null -ne $mid -and ([string]$mid.statusText) -like 'Synthesizing speech*')
     Add-VerdictFailure -Failed $Failed -Name 'mid-synthesis.committedIds' `
         -Condition ($null -ne $mid -and @($mid.committedIds).Count -eq [int]$mid.committedCount -and
         @($mid.committedIds | Sort-Object -Unique).Count -eq [int]$mid.committedCount)
@@ -350,7 +338,7 @@ function Invoke-ConversionRecoveryVerdict {
     # ---- Resume completed the whole snapshot, exported the book, and settled cleanup-pending
     # ---- with one failure the screen itself names. ----
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.statusText' `
-        -Condition ($null -ne $complete -and ([string]$complete.statusText) -like 'Cleanup pending:*')
+        -Condition ($null -ne $complete -and ([string]$complete.statusText) -eq 'Cleanup pending')
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.allCommitted' `
         -Condition ($null -ne $complete -and [int]$complete.recoveryChunkCount -gt 0 -and
         [int]$complete.recoveryChunkCount -eq [int]$complete.snapshotChunkCount -and
@@ -390,7 +378,7 @@ function Invoke-ConversionRecoveryVerdict {
     # ---- Export produced the planned parts through the bundled FFmpeg. ----
     $partList = if ($null -ne $export) { @($export.parts) } else { @() }
     Add-VerdictFailure -Failed $Failed -Name 'export.statusText' `
-        -Condition ($null -ne $export -and ([string]$export.statusText) -like 'Cleanup pending:*')
+        -Condition ($null -ne $export -and ([string]$export.statusText) -eq 'Cleanup pending')
     Add-VerdictFailure -Failed $Failed -Name 'export.ffprobePresent' `
         -Condition ($null -ne $export -and [bool]$export.ffprobePresent)
     Add-VerdictFailure -Failed $Failed -Name 'export.bookFolderPresent' `

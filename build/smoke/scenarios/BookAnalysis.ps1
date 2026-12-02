@@ -53,6 +53,9 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
                 ToggleRows = @(1); ExpectedRows = 2; BookStem = 'alice-tome1'; AppDir = $appDir
                 DataRoot = $dataRoot; AnalysisSnapshot = $analysisSnapshot
             })
+        if (-not $job.ok) {
+            throw "BookAnalysis worker failed: $($job.error)"
+        }
         $exitCode = $smoke.WaitExit($app, 60)
 
         $inputJson = Get-Content (Join-Path $analysisSnapshot 'input.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -622,6 +625,9 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
 
     # The dock body is its own keyboard surface: focusable, with PageUp, PageDown, Home, and End
     # scrolling it while the dock stays expanded. The rows are this run's own activity lines.
+    # The dock opens on the Problems filter and a clean analysis has no warning or error row,
+    # so switch to all rows before reading the list.
+    Set-FilterToggle $mainHwnd 'ActivityProblemsOnly' $false
     $activityList = Wait-ElementById $mainHwnd 'ActivityList'
     $activityRows = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 300 -TimeoutSeconds 60 -Optional `
         -Description 'the Activity dock to list at least one row' -Probe {

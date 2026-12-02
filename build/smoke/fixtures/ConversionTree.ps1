@@ -13,9 +13,40 @@ function Get-ConversionTree {
 }
 
 function Read-ConversionStatus {
-    # The conversion status line's text, or empty while the element is absent.
+    # The Activity dock owns the live stage since the Conversion page's own status line was
+    # removed: "Synthesizing speech · 3 of 23 chunks · 0 of 2 chapter parts".
     param([IntPtr]$MainHwnd)
-    $element = Find-ElementById $MainHwnd 'ConversionStatus'
+    $element = Find-ElementById $MainHwnd 'ActivityState'
     if ($null -eq $element) { return '' }
     return [string]$element.Current.Name
+}
+
+# The rail's settled word: In progress, Finalized, Cleanup pending, Complete, Failed, Cancelled.
+function Read-ConversionRailStatus {
+    param([IntPtr]$MainHwnd)
+    $element = Find-ElementById $MainHwnd 'RailConversionStatus'
+    if ($null -eq $element) { return '' }
+    return [string]$element.Current.Name
+}
+
+# The dock's row messages in order. The conversion's phase and completion sentences live here
+# since the progress moved off the Conversion page; empty while the dock lists nothing.
+function Read-ActivityDockLines {
+    param([IntPtr]$MainHwnd)
+    $list = Find-ElementById $MainHwnd 'ActivityList'
+    if ($null -eq $list) { return @() }
+    $messageCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ActivityRowMessage')
+    $found = @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $messageCondition))
+    if ($found.Count -eq 0) { return @() }
+    $lines = @()
+    foreach ($message in $found) {
+        try {
+            $textPattern = $message.GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern)
+            $lines += [string]$textPattern.DocumentRange.GetText(-1).Trim()
+        } catch {
+            $lines += [string]$message.Current.Name
+        }
+    }
+    return @($lines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
 }

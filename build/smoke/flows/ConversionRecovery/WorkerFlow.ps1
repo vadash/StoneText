@@ -68,9 +68,11 @@ function Invoke-ConversionRecoveryWorkerFlow {
 
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-    # Closed world from the first read: the relied-on ids resolve and the removed bottom line
-    # stays absent. Failure lines route through the ConversionFailure element below.
-    Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'ImportButton', 'AnalyzeButton')
+    # Closed world from the first read: the rail is present on every launch screen, while the
+    # start run opens on Book and the recovery run opens on Conversion, so page buttons are
+    # asserted by the phase that stands on their page. Failure lines route through
+    # ConversionFailure below.
+    Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'RailReview', 'RailCasting', 'RailConversion')
 
     if ([string]$job.Phase -eq 'start') {
         # ---- Phase 1: an ordinary book becomes an interrupted conversion through the rail. ----
@@ -214,28 +216,35 @@ function Invoke-ConversionRecoveryWorkerFlow {
         $characterAssignment = [string](Wait-RoleAssignment $mainHwnd $characterId (Get-EdgeAssignmentLabel -VoiceId 'en-AU-NatashaNeural' -Gender 'F'))
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'character-assigned'; roleId = $characterId; voiceId = 'en-AU-NatashaNeural'; assignment = $characterAssignment })
 
-        # Randomize fills only the roles still holding no manual choice: both reserved fallback
-        # rows, which the Edge assignment makes readiness require. Manual choices stay put.
-        $countBefore = Wait-RandomizeOffer $mainHwnd {
-            param($state) $state.countText -match '^Randomize will fill [1-9]\d* roles?\.$' -and [string]::IsNullOrEmpty([string]$state.blockedText)
+        # Randomize requires a manual voice on every static role, so both fallback rows take one
+        # through the picker like the narrator and the unknown speaker above. The casting flows
+        # prove Randomize itself; this run only needs a ready cast before it starts converting.
+        foreach ($fallback in @(
+                @('CastingRoleRow:fallback-female', 'Fallback female'),
+                @('CastingRoleRow:fallback-male', 'Fallback male'))) {
+            $fallbackId = $fallback[0]
+            Select-RoleRow $mainHwnd $fallbackId
+            [void](Wait-PickerTitle $mainHwnd $fallback[1])
+            $voiceIds = @(Wait-CastingRows $mainHwnd { param($ids) $ids.Count -ge 1 })
+            $chosen = ''
+            foreach ($voiceId in $voiceIds) {
+                $rowState = Get-CastingRowState $mainHwnd $voiceId
+                if ($null -eq $rowState -or -not $rowState.selectEnabled -or $rowState.heldByOther -or $rowState.currentChoice) { continue }
+                Invoke-CastingRowSelect $mainHwnd $voiceId
+                Wait-UiaSettle -Driver $driver -Milliseconds 300 -Reason "manual voice settle for $fallbackId"
+                $chosen = [string]$voiceId
+                break
+            }
+            if ($chosen.Length -eq 0) { throw "no free voice row was selectable for $fallbackId." }
         }
-        $countBeforePress = [string](Invoke-CastingRandomize $mainHwnd)
-        $autoCast = @(Wait-CastingRoleVector $mainHwnd {
+        $fallbackCast = @(Wait-CastingRoleVector $mainHwnd {
                 param($roles)
                 $fallbacks = @($roles | Where-Object { $_.roleId -like '*fallback*' })
-                ($fallbacks.Count -eq 2) -and
-                (@($fallbacks | Where-Object { $_.assignment -eq 'not chosen' -or $_.provenance -ne 'auto' }).Count -eq 0) -and
-                (@($roles | Where-Object { $_.assignment -eq 'not chosen' }).Count -eq 0)
+                ($fallbacks.Count -eq 2) -and (@($fallbacks | Where-Object { $_.assignment -eq 'not chosen' }).Count -eq 0)
             })
-        $autoOffer = Read-RandomizeState $mainHwnd
-        $fallbackRows = @($autoCast | Where-Object { $_.roleId -like '*fallback*' -and $_.provenance -eq 'auto' })
-        $manualRoles = @($autoCast | Where-Object { $_.provenance -eq 'yours' })
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-                step = 'randomize'; countBeforePress = $countBeforePress
-                countBeforeReadback = [string]$countBefore.countText; countAfterPress = [string]$autoOffer.countText
-                blockedText = [string]$autoOffer.blockedText; promisedCount = (Get-PromisedCount $countBeforePress)
-                filledCount = $fallbackRows.Count; roleCount = $autoCast.Count; preservedManualChoices = $manualRoles.Count
-                fallbackAssignments = @($fallbackRows | ForEach-Object { [string]$_.assignment }); roles = $autoCast 
+                step = 'static-voices'
+                fallbackAssignments = @($fallbackCast | Where-Object { $_.roleId -like '*fallback*' } | ForEach-Object { [string]$_.assignment })
             })
 
         $ready = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
@@ -271,7 +280,7 @@ function Invoke-ConversionRecoveryWorkerFlow {
             $observed.committed = @($ids | Where-Object { $_ }).Count
             # Three committed chunks keep at least one intact chunk to reuse after the two
             # damaged ones are chosen, and the book has far more chunks than that.
-            if ($observed.committed -ge 3 -and $observed.status -like 'Synthesizing speech:*') {
+            if ($observed.committed -ge 3 -and $observed.status -like 'Synthesizing speech*') {
                 return [ordered]@{ statusText = $observed.status; committedCount = $ids.Count; committedIds = $ids }
             }
             return $null
@@ -357,10 +366,10 @@ function Invoke-ConversionRecoveryWorkerFlow {
     $complete = Wait-UiaCondition -Driver $driver -PollMilliseconds 400 -TimeoutSeconds 300 `
         -Description 'the resumed conversion to report cleanup pending' `
         -Probe {
-        $status = Read-ConversionStatus $mainHwnd
-        if ($status -like 'Cleanup pending:*') { return $status }
+        $status = Read-ConversionRailStatus $mainHwnd
+        if ($status -eq 'Cleanup pending') { return $status }
         return $null
-    } -StateOf { param($value) "status line: '$(Read-ConversionStatus $mainHwnd)'" } `
+    } -StateOf { param($value) "rail status: '$(Read-ConversionRailStatus $mainHwnd)'" } `
         -EachPoll { Assert-NoAppDialog }
     $failureText = Read-FailureText $mainHwnd
     $lockedNoticePending = Read-ElementName $mainHwnd 'ConversionLockedNotice'

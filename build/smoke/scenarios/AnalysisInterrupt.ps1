@@ -134,32 +134,21 @@ New-SmokeScenario -Name 'AnalysisInterrupt' -OptIn -TimeoutSeconds 900 `
         'cancel' {
             Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.Current.NativeWindowHandle)) 'CancelAnalysisButton'
             Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'cancel-clicked' })
-            $dialogState = @{ hwnd = [IntPtr]::Zero; lines = @() }
-            $cancelHwnd = Wait-UiaCondition -Driver $worker.Driver -TimeoutSeconds 240 `
-                -Description 'the cancellation dialog' `
+            # Cancellation is reported on the Book screen, never in a dialog: the failure line
+            # says the run was cancelled and no result was committed.
+            $failureText = Wait-UiaCondition -Driver $worker.Driver -TimeoutSeconds 120 -PollMilliseconds 250 `
+                -Description 'the cancelled-analysis failure line' `
                 -Probe {
-                $handle = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$worker.Job.ProcessId, 'StoneText')
-                if ($handle -eq [IntPtr]::Zero) { return $null }
-                $dialogState.lines = Read-MessageBoxText $handle
-                $text = $dialogState.lines -join ' '
-                if ($text -match 'cancel' -or $text -match 'terminated') { $dialogState.hwnd = $handle; return $handle }
+                $element = Find-ElementById ([IntPtr]$window.Current.NativeWindowHandle) 'ImportFailure'
+                if ($null -eq $element -or $element.Current.IsOffscreen) { return $null }
+                $text = [string]$element.Current.Name
+                if ($text -match 'cancelled') { return $text }
                 return $null
             } -StateOf {
                 param($value)
-                if ($null -eq $value) { 'no cancellation dialog' } else { "dialog text '$(($dialogState.lines -join ' | '))'" }
+                if ($null -eq $value) { 'no cancelled-analysis failure line' } else { "failure line '$value'" }
             }
-            $dialog = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$cancelHwnd)
-            Save-UiaScreenshot -Driver $worker.Driver -Element $dialog -Name 'cancel-dialog'
-            $lines = @($dialogState.lines)
-            if ((($lines -join ' ') -notmatch 'cancel') -and (($lines -join ' ') -notmatch 'terminated')) {
-                throw ('cancellation dialog text unexpected: ' + ($lines -join ' | '))
-            }
-            Invoke-OkButton $dialog
-            $dismissed = Wait-UiaWindowClosed -Driver $worker.Driver -WindowHandle ([IntPtr]$cancelHwnd) -TimeoutSeconds 10 -Optional `
-                -Description 'the cancellation dialog to dismiss after OK' `
-                -EachPoll { Invoke-OkButton $dialog | Out-Null }
-            if ($null -eq $dismissed) { throw 'Cancel dialog did not dismiss.' }
-            Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'cancel-dialog'; text = ($lines -join ' | ') })
+            Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'cancel-failure'; text = [string]$failureText })
 
             # No review rows may exist, and the spent conversion keeps Analyze
             # gated until a fresh import (the cancelled attempt was the one attempt).
