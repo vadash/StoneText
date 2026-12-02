@@ -450,6 +450,37 @@ public sealed partial class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Multi_word_system_labels_fold_into_the_system_row()
+    {
+        const string line = "[SYSTEM MESSAGE] Causality: 324";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "SYSTEM MESSAGE", "unknown")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, line)], Options(wire.AppDirectory));
+
+        CharacterReview system = Assert.Single(result.Characters);
+        Assert.Equal("System", system.CharacterId);
+        Assert.Equal("System", system.DisplayName);
+        Assert.Equal("female", system.GenderTagByOriginalId["System"]);
+        Assert.Equal(1, system.PassageCount);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Theory]
+    [InlineData("SYSTEM MESSAGE", true)]
+    [InlineData("[System Message]", true)]
+    [InlineData("System Alert Notification", true)]
+    [InlineData("Level Up Message", true)]
+    [InlineData("Message", true)]
+    [InlineData("Message Girl", false)]
+    [InlineData("Elder Status", false)]
+    [InlineData("Systematic", false)]
+    public void System_label_classifier_covers_multi_word_notices(string name, bool expected) =>
+        Assert.Equal(expected, StageOneProjection.IsSystemLabel(name));
+
+    [Fact]
     public async Task Protagonist_with_one_passage_is_a_row()
     {
         const string line = "\"Onward,\" the protagonist said.";

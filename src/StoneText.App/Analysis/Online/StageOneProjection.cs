@@ -43,6 +43,14 @@ internal static class StageOneProjection
         "Alert", "Warning", "Status", "Level Up", "Message",
     };
 
+    /// <summary>The closed vocabulary of a system notice; a multi-word label built only
+    /// from these words ("SYSTEM MESSAGE", "System Alert Notification") is a system label.</summary>
+    private static readonly HashSet<string> SystemWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "System", "Interface", "Notification", "Quest", "Alert", "Warning", "Status",
+        "Message", "Blue", "Box", "Level", "Up",
+    };
+
     internal static StageOneLocalResult Build(
         IReadOnlyList<ChapterBlock> blocks,
         IReadOnlyDictionary<int, StageOneResult> responses)
@@ -208,7 +216,33 @@ internal static class StageOneProjection
     internal static bool IsProtagonist(string name) =>
         string.Equals(name.Trim(), "Protagonist", StringComparison.OrdinalIgnoreCase);
 
-    internal static bool IsSystemLabel(string name) => SystemLabels.Contains(NormalizeSystemLabel(name));
+    internal static bool IsSystemLabel(string name)
+    {
+        string label = NormalizeSystemLabel(name);
+        if (SystemLabels.Contains(label))
+        {
+            return true;
+        }
+
+        // Providers also emit multi-word notices ("SYSTEM MESSAGE", "System Alert") that
+        // the exact set misses. Every word of such a label is a system word, while a
+        // personal name always carries at least one word outside that closed set.
+        string[] words = label.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2)
+        {
+            return false;
+        }
+
+        foreach (string word in words)
+        {
+            if (!SystemWords.Contains(word))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static string NormalizeSystemLabel(string name)
     {
