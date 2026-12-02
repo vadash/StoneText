@@ -1,0 +1,240 @@
+using StoneText.App.Analysis;
+using StoneText.App.Analysis.Online;
+using StoneText.App.BookProcessing;
+using Xunit;
+
+namespace StoneText.App.Tests.Analysis.Online;
+
+/// <summary>
+/// Deterministic exact-name folding and the final cluster projection: nearby exact names fold,
+/// gender and same-block guards keep speakers apart, and election, aliases, suffixes, samples,
+/// spans, ids, and gender tags stay aligned.
+/// </summary>
+public sealed partial class OnlineAnalysisRunnerTests
+{
+    [Fact]
+    public async Task Same_name_in_chapters_two_apart_folds_into_one_row()
+    {
+        const string firstLine = "\"One,\" said Mara.";
+        const string secondLine = "\"Two,\" said Mara.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Mara", "female")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, firstLine), new Chapter(2, secondLine)], Options(wire.AppDirectory));
+
+        CharacterReview mara = Assert.Single(result.Characters);
+        Assert.Equal("Mara", mara.DisplayName);
+        Assert.Equal(2, mara.PassageCount);
+        Assert.Equal(
+            [firstLine, secondLine],
+            SpanTexts(new Dictionary<int, string> { [0] = firstLine, [2] = secondLine }, mara.Spans));
+    }
+
+    [Fact]
+    public async Task Same_name_in_distant_chapters_stays_separate()
+    {
+        const string firstLine = "\"One,\" said Mara.";
+        const string secondLine = "\"Two,\" said Mara.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Mara", "female")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, firstLine), new Chapter(3, secondLine)], Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        CharacterReview first = result.Characters.Single(character => character.DisplayName == "Mara (ch. 1)");
+        CharacterReview second = result.Characters.Single(character => character.DisplayName == "Mara (ch. 4)");
+        Assert.NotEqual(first.CharacterId, second.CharacterId);
+        Assert.Equal([firstLine], SpanTexts(firstLine, first.Spans));
+        Assert.Equal([secondLine], SpanTexts(secondLine, second.Spans));
+    }
+
+    [Fact]
+    public async Task Unknown_gender_occurrence_is_absorbed_by_reading_order()
+    {
+        const string firstLine = "\"One,\" said Mara.";
+        const string secondLine = "\"Two,\" said Mara.";
+        const string thirdLine = "\"Three,\" said Mara.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == firstLine)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Mara", "male")],
+                new Dictionary<string, string> { [KeyFor(lines, firstLine)] = "S1" })
+            : lines.Any(line => line.Text == secondLine)
+                ? Reply(
+                    [new ScriptedSpeaker("S1", "Mara", "unknown")],
+                    new Dictionary<string, string> { [KeyFor(lines, secondLine)] = "S1" })
+                : Reply(
+                    [new ScriptedSpeaker("S1", "Mara", "female")],
+                    new Dictionary<string, string> { [KeyFor(lines, thirdLine)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, firstLine), new Chapter(1, secondLine), new Chapter(2, thirdLine)],
+                Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        CharacterReview absorbed = result.Characters.Single(
+            character => character.DisplayName == "Mara (ch. 1-2)");
+        CharacterReview separate = result.Characters.Single(
+            character => character.DisplayName == "Mara (ch. 3)");
+        Assert.Equal(2, absorbed.PassageCount);
+        Assert.Equal(1, separate.PassageCount);
+        Assert.Equal("male", absorbed.GenderTagByOriginalId[absorbed.CharacterId]);
+        Assert.Equal("female", separate.GenderTagByOriginalId[separate.CharacterId]);
+        Assert.Equal(
+            [firstLine, secondLine],
+            SpanTexts(
+                new Dictionary<int, string> { [0] = firstLine, [1] = secondLine, [2] = thirdLine },
+                absorbed.Spans));
+        Assert.Equal([thirdLine], SpanTexts(thirdLine, separate.Spans));
+    }
+
+    [Fact]
+    public async Task Protagonist_occurrences_never_fold()
+    {
+        const string firstLine = "\"Onward,\" the protagonist said.";
+        const string secondLine = "\"Again,\" the protagonist said.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Protagonist", "unknown")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, firstLine), new Chapter(1, secondLine)], Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        CharacterReview first = result.Characters.Single(
+            character => character.DisplayName == "Protagonist (ch. 1)");
+        CharacterReview second = result.Characters.Single(
+            character => character.DisplayName == "Protagonist (ch. 2)");
+        Assert.NotEqual(first.CharacterId, second.CharacterId);
+        Assert.Equal([firstLine], SpanTexts(firstLine, first.Spans));
+        Assert.Equal([secondLine], SpanTexts(secondLine, second.Spans));
+    }
+
+    [Fact]
+    public async Task Two_bare_guard_speakers_in_one_chapter_get_distinct_occurrence_suffixes()
+    {
+        const string first = "\"One,\" the guard said.";
+        const string second = "\"Two,\" the guard said.";
+        const string third = "\"Three,\" the guard said.";
+        const string fourth = "\"Four,\" the guard said.";
+        string text = string.Join(" ", first, second, third, fourth);
+        var wire = new StageOneWire(lines => Reply(
+            [
+                new ScriptedSpeaker("S1", "Guard", "unknown"),
+                new ScriptedSpeaker("S2", "Guard", "unknown"),
+            ],
+            new Dictionary<string, string>
+            {
+                [KeyFor(lines, first)] = "S1",
+                [KeyFor(lines, second)] = "S1",
+                [KeyFor(lines, third)] = "S2",
+                [KeyFor(lines, fourth)] = "S2",
+            }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        CharacterReview firstGuard = result.Characters.Single(
+            character => character.DisplayName == "Guard (ch. 1)");
+        CharacterReview secondGuard = result.Characters.Single(
+            character => character.DisplayName == "Guard (ch. 1) (#2)");
+        Assert.NotEqual(firstGuard.CharacterId, secondGuard.CharacterId);
+        Assert.Equal([firstGuard.CharacterId], firstGuard.OriginalIds);
+        Assert.Equal([secondGuard.CharacterId], secondGuard.OriginalIds);
+        Assert.Equal(2, firstGuard.PassageCount);
+        Assert.Equal(2, secondGuard.PassageCount);
+        Assert.Equal([first, second], SpanTexts(text, firstGuard.Spans));
+        Assert.Equal([third, fourth], SpanTexts(text, secondGuard.Spans));
+    }
+
+    [Fact]
+    public async Task Canonical_name_wins_by_passage_count_over_a_digits_variant()
+    {
+        string[] firstLines =
+        [
+            "\"One,\" said Mara.",
+            "\"Two,\" said Mara.",
+            "\"Three,\" said Mara.",
+        ];
+        const string rareLine = "\"Four,\" said MARA_7.";
+        string firstText = string.Join(" ", firstLines);
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == firstLines[0])
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Mara", "female")],
+                firstLines.ToDictionary(
+                    sentence => KeyFor(lines, sentence),
+                    _ => "S1"))
+            : Reply(
+                [new ScriptedSpeaker("S1", "MARA_7", "female")],
+                new Dictionary<string, string> { [KeyFor(lines, rareLine)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, firstText), new Chapter(1, rareLine)],
+                Options(wire.AppDirectory));
+
+        CharacterReview mara = Assert.Single(result.Characters);
+        Assert.Equal("Mara", mara.DisplayName);
+        Assert.Equal("Mara", mara.CharacterId);
+        Assert.Equal(4, mara.PassageCount);
+        Assert.Equal([mara.CharacterId], mara.OriginalIds);
+    }
+
+    [Fact]
+    public async Task Folded_row_keeps_twelve_aliases_in_frequency_then_first_seen_order()
+    {
+        Chapter[] chapters = Enumerable.Range(0, 4)
+            .Select(index => new Chapter(index, ChapterLine(index)))
+            .ToArray();
+        var wire = new StageOneWire(lines => ChapterIndexOf(lines) switch
+        {
+            0 => SingleSpeakerReply(lines, "Mara", "female", ["Kora", "Vora", "Rix", "Sela"]),
+            1 => SingleSpeakerReply(lines, "Mara", "female", ["Kora", "Tarn", "Nyx", "Juno"]),
+            2 => SingleSpeakerReply(lines, "Mara", "female", ["Kora", "Pike", "Rhea", "Orin"]),
+            _ => SingleSpeakerReply(lines, "Mara", "female", ["Kora", "Vale", "Wren", "Iris"]),
+        });
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory));
+
+        CharacterReview mara = Assert.Single(result.Characters);
+        Assert.Equal(4, mara.PassageCount);
+        Assert.Equal(
+            ["Kora", "Vora", "Rix", "Sela", "Tarn", "Nyx", "Juno", "Pike", "Rhea", "Orin", "Vale", "Wren"],
+            mara.Aliases);
+    }
+
+    [Fact]
+    public async Task Folded_row_keeps_samples_spans_counts_ids_and_gender_aligned()
+    {
+        string[] firstLines = ["\"One,\" said Mara.", "\"Two,\" said Mara."];
+        string[] secondLines = ["\"Three,\" said Mara.", "\"Four,\" said Mara."];
+        string firstText = string.Join(" ", firstLines);
+        string secondText = string.Join(" ", secondLines);
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Mara", "female")],
+            lines
+                .Where(line => line.Key is not null)
+                .ToDictionary(line => line.Key!, _ => "S1")));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, firstText), new Chapter(1, secondText)],
+                Options(wire.AppDirectory));
+
+        CharacterReview mara = Assert.Single(result.Characters);
+        Assert.Equal("Mara", mara.DisplayName);
+        Assert.Equal(4, mara.PassageCount);
+        Assert.Equal([firstLines[0], firstLines[1], secondLines[0]], mara.Samples);
+        Assert.Equal(
+            [firstLines[0], firstLines[1], secondLines[0], secondLines[1]],
+            SpanTexts(new Dictionary<int, string> { [0] = firstText, [1] = secondText }, mara.Spans));
+        Assert.Equal([mara.CharacterId], mara.OriginalIds);
+        Assert.Equal("female", mara.GenderTagByOriginalId[mara.CharacterId]);
+    }
+}

@@ -18,7 +18,7 @@ namespace StoneText.App.Tests.Analysis.Online;
 /// The live online pipeline at the chapter seam: one Stage 1 request per keyed block yields
 /// block-local speaker projections, exact source spans, samples, and unknown-span routing.
 /// </summary>
-public sealed class OnlineAnalysisRunnerTests
+public sealed partial class OnlineAnalysisRunnerTests
 {
     [Fact]
     public async Task Two_speakers_project_exact_spans_and_ignore_mentioned_and_unassigned_names()
@@ -51,7 +51,7 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
-    public async Task Same_name_in_two_blocks_gets_distinct_block_suffixed_identities()
+    public async Task Same_name_in_nearby_chapters_folds_into_one_row()
     {
         const string firstLine = "\"One,\" said Mara.";
         const string secondLine = "\"Two,\" said Mara.";
@@ -62,14 +62,15 @@ public sealed class OnlineAnalysisRunnerTests
         AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
             .AnalyzeAsync([new Chapter(0, firstLine), new Chapter(1, secondLine)], Options(wire.AppDirectory));
 
-        Assert.Equal(2, result.Characters.Count);
-        CharacterReview first = result.Characters.Single(character => character.DisplayName == "Mara (block 1)");
-        CharacterReview second = result.Characters.Single(character => character.DisplayName == "Mara (block 2)");
-        Assert.NotEqual(first.CharacterId, second.CharacterId);
-        Assert.Equal([first.CharacterId], first.OriginalIds);
-        Assert.Equal([second.CharacterId], second.OriginalIds);
-        Assert.Equal([firstLine], SpanTexts(firstLine, first.Spans));
-        Assert.Equal([secondLine], SpanTexts(secondLine, second.Spans));
+        CharacterReview mara = Assert.Single(result.Characters);
+        Assert.Equal("Mara", mara.DisplayName);
+        Assert.Equal("Mara", mara.CharacterId);
+        Assert.Equal(2, mara.PassageCount);
+        Assert.Equal([mara.CharacterId], mara.OriginalIds);
+        Assert.Equal(
+            [firstLine, secondLine],
+            SpanTexts(new Dictionary<int, string> { [0] = firstLine, [1] = secondLine }, mara.Spans));
+        Assert.Equal("female", mara.GenderTagByOriginalId[mara.CharacterId]);
     }
 
     [Fact]
@@ -93,8 +94,8 @@ public sealed class OnlineAnalysisRunnerTests
             .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
 
         Assert.Equal(2, result.Characters.Count);
-        CharacterReview first = result.Characters.Single(character => character.DisplayName == "Mara (block 1) #1");
-        CharacterReview second = result.Characters.Single(character => character.DisplayName == "Mara (block 1) #2");
+        CharacterReview first = result.Characters.Single(character => character.DisplayName == "Mara (ch. 1)");
+        CharacterReview second = result.Characters.Single(character => character.DisplayName == "Mara (ch. 1) (#2)");
         Assert.NotEqual(first.CharacterId, second.CharacterId);
         Assert.Equal([first.CharacterId], first.OriginalIds);
         Assert.Equal([second.CharacterId], second.OriginalIds);
@@ -514,8 +515,8 @@ public sealed class OnlineAnalysisRunnerTests
             .AnalyzeAsync([new Chapter(0, firstLine), new Chapter(1, secondLine)], Options(wire.AppDirectory));
 
         Assert.Equal(2, result.Characters.Count);
-        CharacterReview first = result.Characters.Single(character => character.DisplayName == "Mara (block 1)");
-        CharacterReview second = result.Characters.Single(character => character.DisplayName == "Mara (block 2)");
+        CharacterReview first = result.Characters.Single(character => character.DisplayName == "Mara (ch. 1)");
+        CharacterReview second = result.Characters.Single(character => character.DisplayName == "Mara (ch. 2)");
         Assert.NotEqual(first.CharacterId, second.CharacterId);
         Assert.Equal([first.CharacterId], first.OriginalIds);
         Assert.Equal([second.CharacterId], second.OriginalIds);
@@ -776,7 +777,8 @@ public sealed class OnlineAnalysisRunnerTests
 
         Assert.Equal(0, Volatile.Read(ref waveTwoStartedEarly));
         Assert.Equal(chapterCount, wire.UserPrompts.Count);
-        Assert.Equal(chapterCount, result.Characters.Count);
+        CharacterReview mara = Assert.Single(result.Characters);
+        Assert.Equal(chapterCount, mara.PassageCount);
     }
 
     [Fact]
@@ -827,7 +829,8 @@ public sealed class OnlineAnalysisRunnerTests
 
         Assert.True(started, "Two chapter requests never ran concurrently.");
         Assert.Equal(2, Volatile.Read(ref peak));
-        Assert.Equal(chapterCount, result.Characters.Count);
+        CharacterReview mara = Assert.Single(result.Characters);
+        Assert.Equal(chapterCount, mara.PassageCount);
     }
 
     [Fact]
@@ -933,10 +936,11 @@ public sealed class OnlineAnalysisRunnerTests
 
         Assert.Equal(1, Volatile.Read(ref secondOrder));
         Assert.Equal(2, Volatile.Read(ref firstOrder));
-        CharacterReview[] rows = [.. result.Characters];
-        Assert.Equal(["Mara (block 1)", "Mara (block 2)"], rows.Select(row => row.DisplayName));
-        Assert.Equal([firstLine], SpanTexts(firstText, rows[0].Spans));
-        Assert.Equal([secondLine], SpanTexts(secondText, rows[1].Spans));
+        CharacterReview row = Assert.Single(result.Characters);
+        Assert.Equal("Mara", row.DisplayName);
+        Assert.Equal(
+            [firstLine, secondLine],
+            SpanTexts(new Dictionary<int, string> { [0] = firstText, [1] = secondText }, row.Spans));
         Assert.Equal(
             [firstUnknown, secondUnknown],
             result.UnknownSpans.Select(span => SpanText(texts[span.SpineIndex], span)));
@@ -955,7 +959,8 @@ public sealed class OnlineAnalysisRunnerTests
         AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
             .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8));
 
-        Assert.Equal(chapterCount, result.Characters.Count);
+        CharacterReview mara = Assert.Single(result.Characters);
+        Assert.Equal(chapterCount, mara.PassageCount);
         string[] prompts = [.. wire.UserPrompts];
         Assert.Equal(chapterCount, prompts.Length);
         foreach (string prompt in prompts)
@@ -1370,6 +1375,9 @@ public sealed class OnlineAnalysisRunnerTests
 
     private static string[] SpanTexts(string text, IEnumerable<SourceSpan> spans) =>
         spans.Select(span => SpanText(text, span)).ToArray();
+
+    private static string[] SpanTexts(Dictionary<int, string> texts, IEnumerable<SourceSpan> spans) =>
+        spans.Select(span => SpanText(texts[span.SpineIndex], span)).ToArray();
 
     private static string SpanText(string text, SourceSpan span) =>
         text.Substring(span.CharStart, span.CharEnd - span.CharStart);

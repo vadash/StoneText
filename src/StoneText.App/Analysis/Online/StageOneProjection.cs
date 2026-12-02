@@ -26,13 +26,13 @@ internal sealed record StageOneProjectionResult(
     IReadOnlyList<StageOneOccurrence> Occurrences);
 
 /// <summary>
-/// Projects the parsed Stage 1 replies into review rows and unknown spans. A system label folds
-/// globally into one fixed-female row, the protagonist always becomes a row, and every other
-/// speaker becomes a row only when it is a proper name or has at least two assigned passages in
-/// its block; a bare role that survives gets a chapter suffix. Every keyed sentence that no
-/// retained speaker owns becomes an unknown span. Proper names and the protagonist are made
-/// temporarily unique per name group with a block suffix, and a same-block collision adds an
-/// ordinal, until #173 owns identity merging.
+/// Builds the local speaker occurrences from the parsed Stage 1 replies and routes every keyed
+/// sentence no retained speaker owns to unknown spans. A system label folds globally into one
+/// fixed-female row, the protagonist always becomes a row, and every other speaker becomes a row
+/// only when it is a proper name or has at least two assigned passages in its block. The local
+/// occurrences then pass through deterministic exact-name folding and the final review
+/// projection, where a recurring bare role gets a chapter suffix and a same-section collision
+/// adds an occurrence suffix.
 /// </summary>
 internal static class StageOneProjection
 {
@@ -41,12 +41,6 @@ internal static class StageOneProjection
         "System", "Interface", "Blue Box", "Notification", "Quest",
         "Alert", "Warning", "Status", "Level Up", "Message",
     };
-
-    private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> NoPronouns =
-        new Dictionary<string, IReadOnlyDictionary<string, int>>();
-
-    private static readonly IReadOnlyDictionary<string, CastingPreference> NoOverrides =
-        new Dictionary<string, CastingPreference>();
 
     public static StageOneProjectionResult Project(
         IReadOnlyList<ChapterBlock> blocks,
@@ -149,108 +143,9 @@ internal static class StageOneProjection
             return spine != 0 ? spine : left.CharStart.CompareTo(right.CharStart);
         });
 
-        List<StageOneOccurrence> systemOccurrences = [];
-        List<StageOneOccurrence> namedOccurrences = [];
-        foreach (StageOneOccurrence occurrence in occurrences)
-        {
-            (IsSystemLabel(occurrence.Name) ? systemOccurrences : namedOccurrences).Add(occurrence);
-        }
-
-        List<CharacterReview> rows = new(occurrences.Count);
-        if (systemOccurrences.Count > 0)
-        {
-            rows.Add(new CharacterReview(
-                "System",
-                "System",
-                systemOccurrences.Sum(occurrence => occurrence.SentenceIndices.Count),
-                MergeCleanedAliases(systemOccurrences),
-                systemOccurrences.SelectMany(occurrence => occurrence.Texts).Take(3).ToArray(),
-                systemOccurrences.SelectMany(occurrence => occurrence.Spans).ToArray(),
-                ["System"],
-                NoPronouns,
-                new Dictionary<string, string>(StringComparer.Ordinal) { ["System"] = "female" },
-                NoOverrides));
-        }
-
-        List<StageOneOccurrence> proper = [.. namedOccurrences.Where(occurrence => IsProperOrProtagonist(occurrence.Name))];
-        Dictionary<string, int> nameCounts = new(StringComparer.Ordinal);
-        Dictionary<(string Name, int BlockIndex), int> blockCounts = [];
-        foreach (StageOneOccurrence occurrence in proper)
-        {
-            nameCounts[occurrence.Name] = nameCounts.GetValueOrDefault(occurrence.Name) + 1;
-            (string, int) blockKey = (occurrence.Name, occurrence.BlockIndex);
-            blockCounts[blockKey] = blockCounts.GetValueOrDefault(blockKey) + 1;
-        }
-
-        Dictionary<(string Name, int SpineIndex), int> chapterCounts = [];
-        foreach (StageOneOccurrence occurrence in namedOccurrences)
-        {
-            if (IsProperOrProtagonist(occurrence.Name))
-            {
-                continue;
-            }
-
-            (string, int) chapterKey = (occurrence.Name, occurrence.SpineIndex);
-            chapterCounts[chapterKey] = chapterCounts.GetValueOrDefault(chapterKey) + 1;
-        }
-
-        Dictionary<(string Name, int BlockIndex), int> ordinals = [];
-        Dictionary<(string Name, int SpineIndex), int> chapterOrdinals = [];
-        foreach (StageOneOccurrence occurrence in namedOccurrences)
-        {
-            string characterId;
-            if (IsProperOrProtagonist(occurrence.Name))
-            {
-                characterId = occurrence.Name;
-                if (nameCounts[occurrence.Name] > 1)
-                {
-                    characterId += " (block " + (occurrence.BlockIndex + 1) + ")";
-                    (string, int) blockKey = (occurrence.Name, occurrence.BlockIndex);
-                    if (blockCounts[blockKey] > 1)
-                    {
-                        int ordinal = ordinals.GetValueOrDefault(blockKey) + 1;
-                        ordinals[blockKey] = ordinal;
-                        characterId += " #" + ordinal;
-                    }
-                }
-            }
-            else
-            {
-                characterId = occurrence.Name + " (ch. " + (occurrence.SpineIndex + 1) + ")";
-                (string, int) chapterKey = (occurrence.Name, occurrence.SpineIndex);
-                if (chapterCounts[chapterKey] > 1)
-                {
-                    int ordinal = chapterOrdinals.GetValueOrDefault(chapterKey) + 1;
-                    chapterOrdinals[chapterKey] = ordinal;
-                    characterId += " #" + ordinal;
-                }
-            }
-
-            rows.Add(new CharacterReview(
-                characterId,
-                characterId,
-                occurrence.SentenceIndices.Count,
-                occurrence.CleanedAliases,
-                occurrence.Texts.Take(3).ToArray(),
-                occurrence.Spans,
-                [characterId],
-                NoPronouns,
-                new Dictionary<string, string>(StringComparer.Ordinal) { [characterId] = occurrence.Gender },
-                NoOverrides));
-        }
-
-        if (rows.Count == 0)
-        {
-            int firstBlock = blocks.Count > 0 ? blocks[0].BlockIndex : 0;
-            throw new AnalysisFailedException(
-                "Online analysis attributed no keyed sentence to any declared speaker starting at 'stage1/block-"
-                    + firstBlock
-                    + "'.",
-                AnalysisFailureKind.WorkerReported);
-        }
-
+        IReadOnlyList<SpeakerCluster> clusters = SpeakerClusters.Fold(occurrences);
         return new StageOneProjectionResult(
-            AnalysisResult.FromRows(rows, unknownSpans, failedBlocks: failedBlocks), occurrences);
+            SpeakerClusters.Project(clusters, unknownSpans, failedBlocks), occurrences);
     }
 
     /// <summary>
@@ -320,7 +215,7 @@ internal static class StageOneProjection
     private static bool IsBracket(char character) =>
         character is '[' or ']' or '(' or ')' or '{' or '}' or '<' or '>';
 
-    private static bool IsArticle(string token) =>
+    internal static bool IsArticle(string token) =>
         token.Equals("the", StringComparison.OrdinalIgnoreCase)
         || token.Equals("a", StringComparison.OrdinalIgnoreCase)
         || token.Equals("an", StringComparison.OrdinalIgnoreCase);
@@ -460,7 +355,7 @@ internal static class StageOneProjection
     private static bool IsWordCharacter(char character) =>
         char.IsLetterOrDigit(character) || character == '_';
 
-    private static List<string> Tokenize(string value)
+    internal static List<string> Tokenize(string value)
     {
         List<string> tokens = [];
         int start = -1;
@@ -479,29 +374,6 @@ internal static class StageOneProjection
         }
 
         return tokens;
-    }
-
-    private static List<string> MergeCleanedAliases(IEnumerable<StageOneOccurrence> occurrences)
-    {
-        List<string> merged = [];
-        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-        foreach (StageOneOccurrence occurrence in occurrences)
-        {
-            foreach (string alias in occurrence.CleanedAliases)
-            {
-                if (merged.Count == 4)
-                {
-                    return merged;
-                }
-
-                if (seen.Add(alias))
-                {
-                    merged.Add(alias);
-                }
-            }
-        }
-
-        return merged;
     }
 
     private static string TrimPunctuation(string token)

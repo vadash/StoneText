@@ -1,0 +1,606 @@
+using System.Globalization;
+using System.Text;
+using StoneText.App.Analysis;
+
+namespace StoneText.App.Analysis.Online;
+
+/// <summary>
+/// One logical speaker cluster: deterministic exact-name folding collects the local occurrences
+/// that share a normalized proper name, while a bare role, the protagonist, and each distant
+/// exact name keep their own cluster. The occurrence list stays in reading order, and the
+/// block/chapter metadata is what grounded linking will need before the final election.
+/// </summary>
+internal sealed class SpeakerCluster
+{
+    private readonly List<StageOneOccurrence> _occurrences = [];
+    private readonly HashSet<int> _blockIndices = [];
+    private string? _knownGender;
+
+    internal SpeakerCluster(int ordinal, string key, bool isSystem, bool isFoldable)
+    {
+        Ordinal = ordinal;
+        Key = key;
+        IsSystem = isSystem;
+        IsFoldable = isFoldable;
+    }
+
+    /// <summary>The reading-order position of the cluster's first occurrence.</summary>
+    internal int Ordinal { get; }
+
+    /// <summary>The normalized identity shared by every occurrence in the cluster.</summary>
+    internal string Key { get; }
+
+    internal bool IsSystem { get; }
+
+    /// <summary>True only for proper-name clusters, the only clusters exact folding may extend.</summary>
+    internal bool IsFoldable { get; }
+
+    internal IReadOnlyList<StageOneOccurrence> Occurrences => _occurrences;
+
+    internal IReadOnlySet<int> BlockIndices => _blockIndices;
+
+    internal int FirstChapter { get; private set; } = int.MaxValue;
+
+    internal int LastChapter { get; private set; } = int.MinValue;
+
+    /// <summary>The reading-order position of the cluster's most recent occurrence.</summary>
+    internal int LastReadingOrdinal { get; private set; } = -1;
+
+    /// <summary>The first known male or female tag in reading order, else unknown.</summary>
+    internal string ConsensusGender => _knownGender ?? "unknown";
+
+    internal void Add(StageOneOccurrence occurrence, int readingOrdinal)
+    {
+        _occurrences.Add(occurrence);
+        _blockIndices.Add(occurrence.BlockIndex);
+        FirstChapter = Math.Min(FirstChapter, occurrence.SpineIndex);
+        LastChapter = Math.Max(LastChapter, occurrence.SpineIndex);
+        LastReadingOrdinal = readingOrdinal;
+        if (_knownGender is null && TryKnownGender(occurrence.Gender, out string known))
+        {
+            _knownGender = known;
+        }
+    }
+
+    private static bool TryKnownGender(string gender, out string known)
+    {
+        if (string.Equals(gender, "male", StringComparison.OrdinalIgnoreCase))
+        {
+            known = "male";
+            return true;
+        }
+
+        if (string.Equals(gender, "female", StringComparison.OrdinalIgnoreCase))
+        {
+            known = "female";
+            return true;
+        }
+
+        known = "unknown";
+        return false;
+    }
+}
+
+/// <summary>
+/// The deterministic exact-name half of grounded linking and the final Review projection.
+/// <see cref="Fold"/> groups local occurrences into clusters without the wire, and
+/// <see cref="Project"/> elects a canonical name, caps aliases, disambiguates collisions, and
+/// builds the review rows. Grounded LLM linking can sit between the two entry points.
+/// </summary>
+internal static class SpeakerClusters
+{
+    private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> NoPronouns =
+        new Dictionary<string, IReadOnlyDictionary<string, int>>();
+
+    private static readonly IReadOnlyDictionary<string, CastingPreference> NoOverrides =
+        new Dictionary<string, CastingPreference>();
+
+    /// <summary>
+    /// Folds local occurrences in reading order. Proper names join the nearest preceding
+    /// compatible cluster with the same normalized identity when no block is shared, the genders
+    /// are compatible, and the chapter gap is at most two. System labels fold into one cluster;
+    /// the protagonist and every bare role stay separate.
+    /// </summary>
+    internal static IReadOnlyList<SpeakerCluster> Fold(IReadOnlyList<StageOneOccurrence> occurrences)
+    {
+        ArgumentNullException.ThrowIfNull(occurrences);
+
+        List<StageOneOccurrence> ordered = [.. occurrences];
+        ordered.Sort(CompareReadingOrder);
+
+        List<SpeakerCluster> clusters = new(ordered.Count);
+        Dictionary<string, List<SpeakerCluster>> foldableByName = new(StringComparer.Ordinal);
+        SpeakerCluster? system = null;
+        for (int position = 0; position < ordered.Count; position++)
+        {
+            StageOneOccurrence occurrence = ordered[position];
+            if (StageOneProjection.IsSystemLabel(occurrence.Name))
+            {
+                system ??= new SpeakerCluster(position, "system", isSystem: true, isFoldable: false);
+                system.Add(occurrence, position);
+                continue;
+            }
+
+            string key = NormalizeName(occurrence.Name);
+            bool properName = StageOneProjection.IsProperName(occurrence.Name);
+            bool protagonist = StageOneProjection.IsProtagonist(occurrence.Name);
+            if (!properName || protagonist)
+            {
+                var fixedCluster = new SpeakerCluster(
+                    position, key, isSystem: false, isFoldable: false);
+                fixedCluster.Add(occurrence, position);
+                clusters.Add(fixedCluster);
+                continue;
+            }
+
+            foldableByName.TryGetValue(key, out List<SpeakerCluster>? candidates);
+            SpeakerCluster? target = null;
+            if (candidates is not null)
+            {
+                foreach (SpeakerCluster cluster in candidates)
+                {
+                    if (!CanFold(cluster, occurrence))
+                    {
+                        continue;
+                    }
+
+                    if (target is null
+                        || cluster.LastReadingOrdinal > target.LastReadingOrdinal
+                        || (cluster.LastReadingOrdinal == target.LastReadingOrdinal
+                            && cluster.Ordinal < target.Ordinal))
+                    {
+                        target = cluster;
+                    }
+                }
+            }
+
+            if (target is null)
+            {
+                target = new SpeakerCluster(position, key, isSystem: false, isFoldable: true);
+                if (candidates is null)
+                {
+                    candidates = [];
+                    foldableByName[key] = candidates;
+                }
+
+                candidates.Add(target);
+                clusters.Add(target);
+            }
+
+            target.Add(occurrence, position);
+        }
+
+        if (system is not null)
+        {
+            clusters.Add(system);
+        }
+
+        clusters.Sort((left, right) => left.Ordinal.CompareTo(right.Ordinal));
+        return clusters;
+    }
+
+    /// <summary>
+    /// Projects clusters into review rows: elects the canonical name, suffixes duplicate and
+    /// same-chapter names, caps the merged aliases at twelve, and keeps samples, spans, passage
+    /// counts, original ids, and gender tags aligned. Zero rows remains a visible run failure.
+    /// </summary>
+    internal static AnalysisResult Project(
+        IReadOnlyList<SpeakerCluster> clusters,
+        IReadOnlyList<SourceSpan> unknownSpans,
+        IReadOnlyList<FailedAnalysisBlock>? failedBlocks = null)
+    {
+        ArgumentNullException.ThrowIfNull(clusters);
+        ArgumentNullException.ThrowIfNull(unknownSpans);
+
+        List<SpeakerCluster> ordered = [.. clusters.OrderBy(cluster => cluster.Ordinal)];
+        List<RowDraft> drafts = new(ordered.Count);
+        foreach (SpeakerCluster cluster in ordered)
+        {
+            if (cluster.Occurrences.Count == 0)
+            {
+                continue;
+            }
+
+            string electedName = cluster.IsSystem ? "System" : ElectName(cluster);
+            drafts.Add(new RowDraft(cluster, electedName));
+        }
+
+        ApplyChapterSuffixes(drafts);
+        ApplyOccurrenceSuffixes(drafts);
+
+        List<CharacterReview> rows = new(drafts.Count);
+        foreach (RowDraft draft in drafts)
+        {
+            SpeakerCluster cluster = draft.Cluster;
+            string characterId = draft.CharacterId;
+            string gender = cluster.IsSystem ? "female" : cluster.ConsensusGender;
+            rows.Add(new CharacterReview(
+                characterId,
+                draft.DisplayName,
+                cluster.Occurrences.Sum(occurrence => occurrence.SentenceIndices.Count),
+                BuildAliases(cluster),
+                [.. cluster.Occurrences.SelectMany(occurrence => occurrence.Texts).Take(3)],
+                BuildSpans(cluster),
+                [characterId],
+                NoPronouns,
+                new Dictionary<string, string>(StringComparer.Ordinal) { [characterId] = gender },
+                NoOverrides));
+        }
+
+        if (rows.Count == 0)
+        {
+            int firstBlock = FirstBlock(clusters, failedBlocks);
+            throw new AnalysisFailedException(
+                "Online analysis attributed no keyed sentence to any declared speaker starting at 'stage1/block-"
+                    + firstBlock
+                    + "'.",
+                AnalysisFailureKind.WorkerReported);
+        }
+
+        return AnalysisResult.FromRows(rows, unknownSpans, failedBlocks: failedBlocks);
+    }
+
+    private static bool CanFold(
+        SpeakerCluster cluster,
+        StageOneOccurrence occurrence)
+    {
+        if (!cluster.IsFoldable || cluster.BlockIndices.Contains(occurrence.BlockIndex))
+        {
+            return false;
+        }
+
+        if (!GendersCompatible(cluster.ConsensusGender, occurrence.Gender))
+        {
+            return false;
+        }
+
+        return ChapterGap(cluster, occurrence.SpineIndex) <= 2;
+    }
+
+    private static bool GendersCompatible(string left, string right)
+    {
+        if (string.Equals(left, "unknown", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(right, "unknown", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static int ChapterGap(SpeakerCluster cluster, int chapter)
+    {
+        if (chapter < cluster.FirstChapter)
+        {
+            return cluster.FirstChapter - chapter;
+        }
+
+        return chapter > cluster.LastChapter ? chapter - cluster.LastChapter : 0;
+    }
+
+    private static int CompareReadingOrder(StageOneOccurrence left, StageOneOccurrence right)
+    {
+        int comparison = ReadingKey(left).CompareTo(ReadingKey(right));
+        return comparison != 0
+            ? comparison
+            : string.CompareOrdinal(left.LocalId, right.LocalId);
+    }
+
+    private static (int SpineIndex, int BlockIndex, int SentenceIndex) ReadingKey(
+        StageOneOccurrence occurrence)
+    {
+        int sentence = occurrence.SentenceIndices.Count > 0
+            ? occurrence.SentenceIndices[0]
+            : int.MaxValue;
+        return (occurrence.SpineIndex, occurrence.BlockIndex, sentence);
+    }
+
+    private static string NormalizeName(string name)
+    {
+        string normalized = name.Trim().Normalize(NormalizationForm.FormC);
+        int digitStart = normalized.Length;
+        while (digitStart > 0 && char.IsDigit(normalized[digitStart - 1]))
+        {
+            digitStart--;
+        }
+
+        if (digitStart < normalized.Length && digitStart > 0 && normalized[digitStart - 1] == '_')
+        {
+            normalized = normalized[..(digitStart - 1)];
+        }
+
+        return normalized.ToLowerInvariant();
+    }
+
+    private static string ElectName(SpeakerCluster cluster)
+    {
+        Dictionary<string, NameCandidate> candidates = new(StringComparer.Ordinal);
+        foreach (StageOneOccurrence occurrence in cluster.Occurrences)
+        {
+            string name = occurrence.Name.Trim();
+            if (name.Length == 0)
+            {
+                continue;
+            }
+
+            if (!candidates.TryGetValue(name, out NameCandidate? candidate))
+            {
+                candidate = new NameCandidate(name, ReadingKey(occurrence));
+                candidates[name] = candidate;
+            }
+
+            candidate.Passages += occurrence.SentenceIndices.Count;
+        }
+
+        if (candidates.Count == 0)
+        {
+            return cluster.Occurrences[0].Name.Trim();
+        }
+
+        return candidates.Values
+            .OrderByDescending(candidate => candidate.Passages)
+            .ThenByDescending(candidate => candidate.IsProper)
+            .ThenByDescending(candidate => candidate.ProperWords)
+            .ThenByDescending(candidate => candidate.CoreLength)
+            .ThenBy(candidate => candidate.FirstReading)
+            .ThenBy(candidate => candidate.Name, StringComparer.Ordinal)
+            .First()
+            .Name;
+    }
+
+    private static int ProperWordCount(string name)
+    {
+        int count = 0;
+        foreach (string token in StageOneProjection.Tokenize(name))
+        {
+            if (token.Length == 0
+                || StageOneProjection.IsArticle(token)
+                || NameBlocklist.IsBlocked(token)
+                || NameBlocklist.IsTitleStop(token)
+                || NameBlocklist.IsRoleLabel(token))
+            {
+                continue;
+            }
+
+            foreach (char character in token)
+            {
+                if (char.IsLetter(character) && (char.IsUpper(character) || !char.IsLower(character)))
+                {
+                    count++;
+                    break;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    private static int CoreLength(string name)
+    {
+        int length = 0;
+        int kept = 0;
+        foreach (string token in StageOneProjection.Tokenize(name))
+        {
+            if (StageOneProjection.IsArticle(token)
+                || NameBlocklist.IsTitleStop(token)
+                || NameBlocklist.IsRoleLabel(token))
+            {
+                continue;
+            }
+
+            if (kept > 0)
+            {
+                length++;
+            }
+
+            length += token.Length;
+            kept++;
+        }
+
+        return kept == 0 ? name.Trim().Length : length;
+    }
+
+    private static void ApplyChapterSuffixes(List<RowDraft> drafts)
+    {
+        Dictionary<string, List<RowDraft>> byElectedName = new(StringComparer.Ordinal);
+        foreach (RowDraft draft in drafts)
+        {
+            if (!byElectedName.TryGetValue(draft.ElectedName, out List<RowDraft>? group))
+            {
+                group = [];
+                byElectedName[draft.ElectedName] = group;
+            }
+
+            group.Add(draft);
+        }
+
+        foreach (List<RowDraft> group in byElectedName.Values)
+        {
+            bool collides = group.Count > 1;
+            foreach (RowDraft draft in group)
+            {
+                if (!collides && !IsBareRoleName(draft.ElectedName))
+                {
+                    continue;
+                }
+
+                string suffix = ChapterSuffix(draft.Cluster);
+                draft.DisplayName += suffix;
+                draft.CharacterId += suffix;
+            }
+        }
+    }
+
+    private static void ApplyOccurrenceSuffixes(List<RowDraft> drafts)
+    {
+        Dictionary<string, List<RowDraft>> byName = new(StringComparer.Ordinal);
+        foreach (RowDraft draft in drafts)
+        {
+            if (!byName.TryGetValue(draft.CharacterId, out List<RowDraft>? group))
+            {
+                group = [];
+                byName[draft.CharacterId] = group;
+            }
+
+            group.Add(draft);
+        }
+
+        foreach (List<RowDraft> group in byName.Values)
+        {
+            if (group.Count < 2)
+            {
+                continue;
+            }
+
+            group.Sort((left, right) => left.Cluster.Ordinal.CompareTo(right.Cluster.Ordinal));
+            for (int index = 1; index < group.Count; index++)
+            {
+                string suffix = " (#"
+                    + (index + 1).ToString(CultureInfo.InvariantCulture)
+                    + ")";
+                group[index].DisplayName += suffix;
+                group[index].CharacterId += suffix;
+            }
+        }
+    }
+
+    private static string ChapterSuffix(SpeakerCluster cluster)
+    {
+        int first = cluster.FirstChapter + 1;
+        int last = cluster.LastChapter + 1;
+        return first == last
+            ? " (ch. " + first.ToString(CultureInfo.InvariantCulture) + ")"
+            : " (ch. " + first.ToString(CultureInfo.InvariantCulture)
+                + "-" + last.ToString(CultureInfo.InvariantCulture) + ")";
+    }
+
+    private static bool IsBareRoleName(string name) =>
+        !StageOneProjection.IsProperName(name)
+        && !StageOneProjection.IsProtagonist(name)
+        && !StageOneProjection.IsSystemLabel(name);
+
+    private static string[] BuildAliases(SpeakerCluster cluster)
+    {
+        Dictionary<string, AliasStat> stats = new(StringComparer.OrdinalIgnoreCase);
+        int sequence = 0;
+        foreach (StageOneOccurrence occurrence in cluster.Occurrences)
+        {
+            foreach (string rawAlias in occurrence.CleanedAliases)
+            {
+                string alias = rawAlias.Trim();
+                if (alias.Length == 0)
+                {
+                    continue;
+                }
+
+                if (stats.TryGetValue(alias, out AliasStat? stat))
+                {
+                    stat.Count++;
+                }
+                else
+                {
+                    stats[alias] = new AliasStat(alias, sequence++);
+                }
+            }
+        }
+
+        return [.. stats.Values
+            .OrderByDescending(stat => stat.Count)
+            .ThenBy(stat => stat.Sequence)
+            .Take(12)
+            .Select(stat => stat.Alias)];
+    }
+
+    private static SourceSpan[] BuildSpans(SpeakerCluster cluster)
+    {
+        List<SourceSpan> spans = [.. cluster.Occurrences.SelectMany(occurrence => occurrence.Spans)];
+        spans.Sort((left, right) =>
+        {
+            int comparison = left.SpineIndex.CompareTo(right.SpineIndex);
+            if (comparison != 0)
+            {
+                return comparison;
+            }
+
+            comparison = left.CharStart.CompareTo(right.CharStart);
+            return comparison != 0 ? comparison : left.CharEnd.CompareTo(right.CharEnd);
+        });
+        return [.. spans];
+    }
+
+    private static int FirstBlock(
+        IReadOnlyList<SpeakerCluster> clusters,
+        IReadOnlyList<FailedAnalysisBlock>? failedBlocks)
+    {
+        int first = int.MaxValue;
+        foreach (SpeakerCluster cluster in clusters)
+        {
+            foreach (StageOneOccurrence occurrence in cluster.Occurrences)
+            {
+                first = Math.Min(first, occurrence.BlockIndex);
+            }
+        }
+
+        if (failedBlocks is not null)
+        {
+            foreach (FailedAnalysisBlock block in failedBlocks)
+            {
+                first = Math.Min(first, block.BlockIndex);
+            }
+        }
+
+        return first == int.MaxValue ? 0 : first;
+    }
+
+    private sealed class RowDraft
+    {
+        internal RowDraft(SpeakerCluster cluster, string electedName)
+        {
+            Cluster = cluster;
+            ElectedName = electedName;
+            DisplayName = electedName;
+            CharacterId = electedName;
+        }
+
+        internal SpeakerCluster Cluster { get; }
+
+        internal string ElectedName { get; }
+
+        internal string DisplayName { get; set; }
+
+        internal string CharacterId { get; set; }
+    }
+
+    private sealed class NameCandidate
+    {
+        internal NameCandidate(string name, (int SpineIndex, int BlockIndex, int SentenceIndex) firstReading)
+        {
+            Name = name;
+            FirstReading = firstReading;
+            IsProper = StageOneProjection.IsProperName(name);
+            ProperWords = ProperWordCount(name);
+            CoreLength = CoreLength(name);
+        }
+
+        internal string Name { get; }
+
+        internal (int SpineIndex, int BlockIndex, int SentenceIndex) FirstReading { get; }
+
+        internal int Passages { get; set; }
+
+        internal bool IsProper { get; }
+
+        internal int ProperWords { get; }
+
+        internal int CoreLength { get; }
+    }
+
+    private sealed class AliasStat(string alias, int sequence)
+    {
+        internal string Alias { get; } = alias;
+
+        internal int Sequence { get; } = sequence;
+
+        internal int Count { get; set; } = 1;
+    }
+}
