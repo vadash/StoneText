@@ -28,7 +28,7 @@ method:
 * vocatives inside a quote ("Ajax, hold the gate.") -> skip the addressed name.
 * possessives ("Grant's sword") -> skip the owner name unless that character also speaks or thinks.
 * names inside another speaker's quote -> skip; quoting a name does not make that name a speaker.
-* an unnamed role, profession, kinship label, or crowd with a stated label in the text (e.g., "Manager", "Guard", "Paramedic", "Lawyer") -> declare its own "S#" speaker with a **capitalized** label (e.g., "Guard", not "guard") and "proper" false; never send a named role to "U".
+* an unnamed role, profession, kinship label, or crowd -> declare its own "S#" speaker with "proper" false (never send a named role to "U"): capitalize a **standalone** role label ("Manager", "Guard", "Paramedic", "Lawyer"), and keep natural lowercase on possessive or descriptive phrases ("Mara's father", "Mara's mother", "the tall guard").
 * distinct speakers in a scene (including unnamed roles and kinship speakers like "Grandpa") -> keep each as its own "S#" speaker; never merge an unnamed role or addressee into the narrator or another speaker.
 * "U" is only for an unidentifiable voice with no name, title, or role in the text (e.g., "someone barked" or untagged speech).
 * system, interface, quest, or status notices -> include the emitting label as a speaker; that label is "System" only for such notices. Telepathy and ordinary thoughts belong to the thinker, never to "System".
@@ -47,8 +47,8 @@ method:
 * first-person "I" -> when <lines>, <prev>, or the block's cast context identifies the narrator's personal name, emit that full personal name for the "I" speaker; emit "Protagonist" only when the narrator stays unnamed.
 
 ## Speaker fields
-* "name": fullest proper personal name confirmed in <lines>, <prev>, or cast hints (e.g., "Guar Shum" over "Guar"; "Grant Vance" over "Captain Grant"), keeping exact source script and spelling; strip rank or honorific prefixes ("Princess", "Senior Brother", "Captain") into "aliases".
-* "aliases": other personal names or titled forms for the same speaker, excluding "name".
+* "name": the speaker's **primary personal name** as most often used in speech tags and narration (e.g., keep "Mara" when narration calls her Mara even if a full surname appears once; keep "Guar Shum" when the heading introduces the speaker that way), keeping exact source script and spelling; strip rank or honorific prefixes ("Princess", "Senior Brother", "Captain") into "aliases".
+* "aliases": other personal names, rarer surnames, or titled forms for the same speaker, excluding "name".
 * "gender": strictly "male", "female", or "unknown".
 * "viewpoint": true only for the first-person "I" narrator of the block, otherwise false.
 * "proper": true for a personal proper name or established kinship name used as that character's name (Keith, Grant, Grandpa), even for the "I" viewpoint narrator; false only for an unnamed role, profession, bare rank or title (Manager, Senior, Guard, Onlookers), "Protagonist", and system labels.
