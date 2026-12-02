@@ -26,9 +26,26 @@ format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSO
 </lang>
 """;
 
+    /// <summary>
+    /// Stage 2 language rule. Its values are closed English enums and English evidence, so the
+    /// source-language rule would contradict the schema. Only names inside evidence keep the source script.
+    /// </summary>
+    public const string EnglishEnumLanguageRules = """
+<lang>
+* **keys**: strictly english, matching the exact schema keys.
+* **enums**: "match", "no_match", "high", "medium", "low" in english.
+* **names**: keep the exact original script and spelling inside evidence.
+* **evidence**: one english sentence.
+</lang>
+""";
+
     public const string ExecutionTrigger =
         "goal: return **only** one valid JSON object now.\n"
-        + "* **reasoning**: write brief shorthand (max 5 words per step, or null).\n"
+        + "* **reasoning**: null or one short note (max 5 words) about an ambiguous or corrected assignment.\n"
+        + "* non-JSON wrappers, markdown fences, or prose -> omit, output raw JSON only.";
+
+    public const string ExecutionTriggerNoReasoning =
+        "goal: return **only** one valid JSON object now.\n"
         + "* non-JSON wrappers, markdown fences, or prose -> omit, output raw JSON only.";
 
     public static string FormatExamples(IReadOnlyList<OnlinePromptExample> examples, string language = "auto")
@@ -55,16 +72,20 @@ format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSO
     public static string AssembleSystemPrompt(string role, string examples) =>
         "<role>\n" + role + "\n</role>\n\n<examples>\n" + examples + "\n</examples>";
 
-    public static string AssembleUserConstraints(string rules, string schemaText)
+    public static string AssembleUserConstraints(
+        string rules,
+        string schemaText,
+        string languageRules = MirrorLanguageRules,
+        string executionTrigger = ExecutionTrigger)
     {
-        List<string> parts = [MirrorLanguageRules];
+        List<string> parts = [languageRules];
         if (rules.Length > 0)
         {
             parts.Add("<rules>\n" + rules + "\n</rules>");
         }
 
         parts.Add("<schema>\n" + schemaText + "\n</schema>");
-        parts.Add(ExecutionTrigger);
+        parts.Add(executionTrigger);
         return string.Join("\n\n", parts);
     }
 

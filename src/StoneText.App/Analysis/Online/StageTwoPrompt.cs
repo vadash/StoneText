@@ -15,23 +15,20 @@ stage 2: decide whether the two speaker clusters in each <pairs> entry are the *
 
 method:
 * read each pair as left and right; every side lists the elected name, gender, passage count, chapters, aliases, and samples.
-* a shared name or shared alias is evidence, not proof; titles, ranks, and roles alone never identify one person.
-* a possessive ("Grant's wife") names the relation, not the person; never treat it as an alias.
-* speakers who appear in the same block are distinct local speakers; never match them.
-* a male and a female speaker are never the same person.
-* samples are short excerpts from the source, so use them to confirm voice, address, and context.
-* answer every pair id; a pair you omit is treated as no_match.
+* a shared name or alias is evidence, not proof; use samples to confirm voice, address, and context.
+* answer every pair id in <pairs>; the rules below define "match" and "no_match".
 """;
 
     public const string Rules = """
-## Decisions
-* "match" -> both sides are the same person; confidence "high" only when name, alias, viewpoint, or sample evidence is decisive.
-* "no_match" -> different people, or any doubt remains; confidence "low" or "medium".
-* "match" with confidence "low" or "medium" -> never merges; prefer "no_match" when unsure.
-* a title that two speakers share ("Princess", "Sergeant", "Majordomo") -> rank or role, not identity.
-* a distant exact name -> same person only when the samples and aliases confirm it; otherwise no_match.
-* "Protagonist" -> a named viewpoint speaker only when the other side is the first-person narrator in its sample chapters.
-* evidence -> one short sentence naming the decisive name, alias, or sample detail.
+decisions:
+* decisive name, alias, viewpoint, or sample match -> decision "match" with confidence **"high"**
+* different people, **same block**, **male vs female** clash, or any doubt -> decision "no_match" with confidence "low" or "medium"
+* shared title or rank alone ("Princess", "Sergeant", "Majordomo") -> decision "no_match"
+* possessive ("Grant's wife") -> relation, not an alias; omit it as identity evidence
+* distant exact name -> decision "match" only when samples and aliases confirm, else "no_match"
+* "Protagonist" with a named viewpoint speaker -> decision "match" only when samples confirm the same first-person narrator
+* confidence "low" or "medium" -> decision "no_match"; only "match" with "high" merges
+* every pair_id in <pairs> -> one result entry; evidence: one short sentence naming the decisive detail
 """;
 
     public const string SchemaText = """
@@ -80,7 +77,11 @@ method:
         string user = "<pairs>\n"
             + BuildPairsJson(candidates)
             + "\n</pairs>\n\n"
-            + PromptTopology.AssembleUserConstraints(Rules, SchemaText);
+            + PromptTopology.AssembleUserConstraints(
+                Rules,
+                SchemaText,
+                PromptTopology.EnglishEnumLanguageRules,
+                PromptTopology.ExecutionTriggerNoReasoning);
         return PromptTopology.BuildMessages(systemBody, user);
     }
 
