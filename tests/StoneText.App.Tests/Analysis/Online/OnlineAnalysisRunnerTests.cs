@@ -291,6 +291,159 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.DoesNotContain(narration, SpanTexts(chapter.Text, result.UnknownSpans));
     }
 
+    [Fact]
+    public async Task System_labels_fold_into_one_fixed_female_row()
+    {
+        const string levelUpLine = "[Level Up!]";
+        const string alertLine = "[Alert: Docking Bay 4 Pressurized]";
+        string text = levelUpLine + "\n" + alertLine;
+        var wire = new StageOneWire(lines => Reply(
+            [
+                new ScriptedSpeaker("S1", "Level Up", "male"),
+                new ScriptedSpeaker("S2", "Alert", "unknown"),
+            ],
+            new Dictionary<string, string>
+            {
+                [KeyFor(lines, levelUpLine)] = "S1",
+                [KeyFor(lines, alertLine)] = "S2",
+            }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview system = Assert.Single(result.Characters);
+        Assert.Equal("System", system.CharacterId);
+        Assert.Equal("System", system.DisplayName);
+        Assert.Equal(2, system.PassageCount);
+        Assert.Equal([levelUpLine, alertLine], SpanTexts(text, system.Spans));
+        Assert.Equal("female", system.GenderTagByOriginalId["System"]);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task One_passage_system_label_keeps_the_system_row()
+    {
+        const string line = "[Level Up!]";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Level Up", "male")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, line)], Options(wire.AppDirectory));
+
+        CharacterReview system = Assert.Single(result.Characters);
+        Assert.Equal("System", system.DisplayName);
+        Assert.Equal(1, system.PassageCount);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Protagonist_with_one_passage_is_a_row()
+    {
+        const string line = "\"Onward,\" the protagonist said.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Protagonist", "unknown")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, line)], Options(wire.AppDirectory));
+
+        CharacterReview protagonist = Assert.Single(result.Characters);
+        Assert.Equal("Protagonist", protagonist.DisplayName);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Descriptive_speaker_with_one_passage_becomes_unknown()
+    {
+        const string line = "\"The gate is open,\" the majordomo said.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "the majordomo", "unknown")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, line)], Options(wire.AppDirectory));
+
+        Assert.Empty(result.Characters);
+        Assert.Equal([line], SpanTexts(line, result.UnknownSpans));
+    }
+
+    [Fact]
+    public async Task Descriptive_speaker_with_two_passages_becomes_a_suffixed_row()
+    {
+        const string first = "\"The gate is open,\" the majordomo said.";
+        const string second = "\"The hall is ready,\" the majordomo said.";
+        string text = first + " " + second;
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "the majordomo", "unknown")],
+            new Dictionary<string, string>
+            {
+                [KeyFor(lines, first)] = "S1",
+                [KeyFor(lines, second)] = "S1",
+            }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview majordomo = Assert.Single(result.Characters);
+        Assert.Equal("the majordomo (ch. 1)", majordomo.DisplayName);
+        Assert.Equal(2, majordomo.PassageCount);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
+    public async Task Bare_role_with_one_passage_is_unknown_and_a_proper_name_is_a_row()
+    {
+        const string bareLine = "\"Halt,\" the commander said.";
+        const string properLine = "\"Advance,\" Commander Rix said.";
+        string text = bareLine + " " + properLine;
+        var wire = new StageOneWire(lines => Reply(
+            [
+                new ScriptedSpeaker("S1", "Commander", "male"),
+                new ScriptedSpeaker("S2", "Commander Rix", "male"),
+            ],
+            new Dictionary<string, string>
+            {
+                [KeyFor(lines, bareLine)] = "S1",
+                [KeyFor(lines, properLine)] = "S2",
+            }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview commander = Assert.Single(result.Characters);
+        Assert.Equal("Commander Rix", commander.DisplayName);
+        Assert.Equal([properLine], SpanTexts(text, commander.Spans));
+        Assert.Equal([bareLine], SpanTexts(text, result.UnknownSpans));
+    }
+
+    [Fact]
+    public async Task Bare_role_in_two_chapters_gets_distinct_chapter_suffixed_ids()
+    {
+        const string first = "\"One,\" the guard said.";
+        const string second = "\"Two,\" the guard said.";
+        const string third = "\"Three,\" the guard said.";
+        const string fourth = "\"Four,\" the guard said.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Guard", "unknown")],
+            lines
+                .Where(line => line.Key is not null)
+                .ToDictionary(line => line.Key!, _ => "S1")));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, first + " " + second), new Chapter(1, third + " " + fourth)],
+                Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        CharacterReview firstGuard = result.Characters.Single(character => character.DisplayName == "Guard (ch. 1)");
+        CharacterReview secondGuard = result.Characters.Single(character => character.DisplayName == "Guard (ch. 2)");
+        Assert.NotEqual(firstGuard.CharacterId, secondGuard.CharacterId);
+        Assert.Equal(2, firstGuard.PassageCount);
+        Assert.Equal(2, secondGuard.PassageCount);
+        Assert.Empty(result.UnknownSpans);
+    }
+
     private static string[] SpanTexts(string text, IEnumerable<SourceSpan> spans) =>
         spans.Select(span => text.Substring(span.CharStart, span.CharEnd - span.CharStart)).ToArray();
 
