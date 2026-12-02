@@ -50,7 +50,7 @@ function Write-AppConfig {
   "data_root": "$dataRootPath",
   "edge": { "concurrency": 2 },
   "phonon": { "device": "$PhononDevice", "cpu_threads": 4, "gpu_requests": 2 },
-  "omnivoice": { "gpu_requests": 2 },
+  "omnivoice": { "gpu_requests": 1 },
   "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000, "silence_removal_enabled": false },
   "log": { "level": "$LogLevel" }
 }

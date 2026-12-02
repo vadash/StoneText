@@ -47,7 +47,7 @@ function Invoke-OmniVoiceSynthesisVerdict {
     $committed = Get-VerdictStep -Steps $workerSteps -Name 'committed-chunks'
     $resident = Get-VerdictStep -Steps $workerSteps -Name 'resident-worker'
 
-    # ---- The cast holds four distinct designed voices and needs no fallback voices. ----
+    # ---- The cast holds four distinct designed speaking voices and both fallback rows. ----
     $readinessText = if ($null -ne $castReady) { [string]$castReady.readinessText } else { '' }
     Add-VerdictFailure -Failed $Failed -Name 'cast-ready.readinessText' `
         -Condition ($readinessText -eq 'The cast is ready.')

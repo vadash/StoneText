@@ -141,11 +141,19 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
     $firstCharacterVoiceId = Get-DesignedVoiceId -AppDir $appDir -Gender 'male'
     $secondCharacterVoiceId = Get-DesignedVoiceId -AppDir $appDir -Gender 'male' -Locale 'en-gb' `
         -Exclude @($narratorVoiceId, $unknownVoiceId, $firstCharacterVoiceId)
+    # Readiness requires both fallback rows for every cast, so each takes the next designed
+    # voice of its gender that the four speaking roles do not already hold.
+    $fallbackFemaleVoiceId = Get-DesignedVoiceId -AppDir $appDir -Gender 'female' `
+        -Exclude @($narratorVoiceId, $unknownVoiceId)
+    $fallbackMaleVoiceId = Get-DesignedVoiceId -AppDir $appDir -Gender 'male' `
+        -Exclude @($firstCharacterVoiceId, $secondCharacterVoiceId)
 
     $assignments = @{}
     foreach ($role in @(
             @{ Id = $narratorId; Title = 'Narrator'; Voice = $narratorVoiceId },
             @{ Id = $unknownId; Title = 'Unknown speaker'; Voice = $unknownVoiceId },
+            @{ Id = $fallbackFemaleId; Title = 'Fallback female'; Voice = $fallbackFemaleVoiceId },
+            @{ Id = $fallbackMaleId; Title = 'Fallback male'; Voice = $fallbackMaleVoiceId },
             @{ Id = $characterIds[0]; Title = $characterNames[0]; Voice = $firstCharacterVoiceId },
             @{ Id = $characterIds[1]; Title = $characterNames[1]; Voice = $secondCharacterVoiceId }
         )) {
@@ -165,8 +173,8 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
         $assignments[$characterIds[0]], $assignments[$characterIds[1]]
     )
 
-    # Both reserved fallback rows stay empty: this provider declares that a cast using it
-    # requires no fallback voices, so readiness must hold without them.
+    # Both reserved fallback rows take a designed voice too: readiness requires every cast to be
+    # able to fall back. The four speaking assignments remain the verdict's four distinct voices.
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step                     = 'cast-roles'
             roleRowIds               = @($roleIds)
