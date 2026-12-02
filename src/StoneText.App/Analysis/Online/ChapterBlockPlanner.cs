@@ -147,9 +147,10 @@ public static partial class ChapterBlockPlanner
     }
 
     /// <summary>
-    /// The end offset of the leading chapter heading line when Chapter.Title matches the
-    /// start of Chapter.Text; 0 when the title is missing or does not match. The heading
-    /// stays in the text for offsets and context but never keys.
+    /// The end offset of the leading chapter heading line: leading whitespace is skipped,
+    /// then Chapter.Title must match exactly through a newline or end-of-text. 0 when the
+    /// title is missing or does not match. The heading stays in the text for offsets and
+    /// context but never keys.
     /// </summary>
     private static int HeadingEnd(Chapter chapter)
     {
@@ -159,7 +160,20 @@ public static partial class ChapterBlockPlanner
             return 0;
         }
 
-        return chapter.Text.StartsWith(title, StringComparison.Ordinal) ? title.Length : 0;
+        string text = chapter.Text;
+        int lead = 0;
+        while (lead < text.Length && char.IsWhiteSpace(text[lead]))
+        {
+            lead++;
+        }
+
+        if (string.Compare(text, lead, title, 0, title.Length, StringComparison.Ordinal) != 0)
+        {
+            return 0;
+        }
+
+        int end = lead + title.Length;
+        return end >= text.Length || text[end] == '\n' ? end : 0;
     }
 
     /// <summary>Blanks the heading region so no quote, bracket, or italic mark inside a

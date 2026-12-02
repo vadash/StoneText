@@ -422,6 +422,31 @@ public sealed class ChapterBlockPlannerTests
     }
 
     [Fact]
+    public void Plan_masks_a_heading_after_leading_blank_lines()
+    {
+        const string title = "Chapter 9: The “Manuals” are Missing Vital Information!";
+        Chapter chapter = new(0, "\n\n" + title + "\n\n\"Hello,\" said John.", title);
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.Null(block.Sentences[0].Key);
+        Assert.NotNull(block.Sentences[1].Key);
+    }
+
+    [Fact]
+    public void Plan_does_not_mask_a_title_that_opens_the_first_sentence()
+    {
+        Chapter chapter = new(0, "Chapter “One” Extra.\n\n\"Hi,\" she said.", "Chapter “One”");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.NotNull(block.Sentences[0].Key);
+        Assert.NotNull(block.Sentences[1].Key);
+    }
+
+    [Fact]
     public void Plan_leaves_a_decade_elision_untouched()
     {
         Chapter chapter = new(0, "A VHS copy sat beside a stack of ‘90s sitcom box sets.\n\nHe left.");
