@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Serilog.Events;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using StoneText.App.BookProcessing;
@@ -307,6 +308,8 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Contains("\"assignments\"", user, StringComparison.Ordinal);
         Assert.Contains("never omit a keyed line", user, StringComparison.Ordinal);
         Assert.Contains("<lines>", user, StringComparison.Ordinal);
+        Assert.Contains("narrator", system, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("\"N\"", user, StringComparison.Ordinal);
         Assert.DoesNotContain("(narration)", user, StringComparison.Ordinal);
         Assert.Matches(@"\[[0-9a-z]{2,3}\] " + Regex.Escape(spoken), user);
         Assert.Contains(user.Split('\n'), line => line == narration);
@@ -401,6 +404,153 @@ public sealed partial class OnlineAnalysisRunnerTests
             "stage1/block-0");
 
         Assert.Empty(parsed.Speakers);
+    }
+
+    [Fact]
+    public void Stage_one_parse_drops_the_reserved_N_speaker_id()
+    {
+        StageOneResult parsed = StageOneResult.Parse(
+            """
+            {
+              "speakers": [
+                { "id": "N", "name": "Narrator", "gender": "unknown", "viewpoint": false }
+              ],
+              "assignments": { "k1": "N" }
+            }
+            """,
+            "stage1/block-0");
+
+        Assert.Empty(parsed.Speakers);
+    }
+
+    [Fact]
+    public async Task Narrator_codes_drop_from_projection_while_owned_text_stays_attributed()
+    {
+        const string spoken = "\"Wait.\"";
+        const string scareQuote = "He called it “work.”";
+        const string system = "[System] Quest complete.";
+        const string sign = "The sign said “CLOSED.”";
+        string text = string.Join("\n", spoken, scareQuote, system, sign);
+        var wire = new StageOneWire(lines => Reply(
+            [
+                new ScriptedSpeaker("S1", "Mara", "female"),
+                new ScriptedSpeaker("S2", "System", "female"),
+            ],
+            new Dictionary<string, string>
+            {
+                [KeyFor(lines, spoken)] = "S1",
+                [KeyFor(lines, scareQuote)] = "N",
+                [KeyFor(lines, system)] = "S2",
+                [KeyFor(lines, sign)] = "N",
+            }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview mara = result.Characters.Single(character => character.DisplayName == "Mara");
+        CharacterReview systemRow = result.Characters.Single(character => character.DisplayName == "System");
+        Assert.Equal([spoken], SpanTexts(text, mara.Spans));
+        Assert.Equal([system], SpanTexts(text, systemRow.Spans));
+        Assert.Empty(result.UnknownSpans);
+        Assert.DoesNotContain(scareQuote, SpanTexts(text, result.Characters.SelectMany(row => row.Spans)));
+        Assert.DoesNotContain(sign, SpanTexts(text, result.Characters.SelectMany(row => row.Spans)));
+    }
+
+    [Fact]
+    public async Task An_all_narrator_block_passes_the_gate_with_no_rows_and_no_unknown_spans()
+    {
+        const string first = "The sign said “CLOSED.”";
+        const string second = "Someone called it “work.”";
+        const string dialogue = "\"Hello,\" said Alice.";
+        string text = first + "\n" + second;
+        var wire = new StageOneWire(lines =>
+        {
+            string[] keys = [.. lines.Where(line => line.Key is not null).Select(line => line.Key!)];
+            if (lines.Any(line => line.Text == first))
+            {
+                return Reply([], keys.ToDictionary(key => key, _ => "N"));
+            }
+
+            return Reply(
+                [new ScriptedSpeaker("S1", "Alice", "female")],
+                keys.ToDictionary(key => key, _ => "S1"));
+        });
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text), new Chapter(1, dialogue)], Options(wire.AppDirectory));
+
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal("Alice", alice.DisplayName);
+        Assert.Equal([dialogue], SpanTexts(dialogue, alice.Spans));
+        Assert.Empty(result.UnknownSpans);
+        Assert.Equal(2, wire.UserPrompts.Count);
+    }
+
+    [Fact]
+    public async Task Pipeline_complete_log_counts_narrator_coded_sentences()
+    {
+        const string spoken = "\"Wait.\"";
+        const string scareQuote = "He called it “work.”";
+        string text = spoken + "\n" + scareQuote;
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Mara", "female")],
+            new Dictionary<string, string>
+            {
+                [KeyFor(lines, spoken)] = "S1",
+                [KeyFor(lines, scareQuote)] = "N",
+            }));
+        using var logs = new LogCapture();
+
+        await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        LogEvent complete = Assert.Single(
+            logs.AtLevel(LogEventLevel.Information),
+            logEvent => logEvent.Properties.TryGetValue("OnlineEvent", out LogEventPropertyValue? value)
+                && value.ToString() == "\"pipeline-complete\"");
+        Assert.Equal(1, ((ScalarValue)complete.Properties["NarratorSentences"]).Value);
+    }
+
+    [Fact]
+    public async Task Narrator_codes_on_a_real_chapter_drop_scare_quote_text_and_keep_dialogue()
+    {
+        Chapter chapter = FixtureChapter("sky-pride/14-dressing-human.json");
+        string scareQuote = "full sized.";
+        string dialogue = "Why do we keep getting attacked";
+        var wire = new StageOneWire(lines =>
+        {
+            (string Key, string Text)[] keyed = [.. lines
+                .Where(line => line.Key is not null)
+                .Select(line => (line.Key!, line.Text))];
+            Dictionary<string, string> assignments = keyed.ToDictionary(
+                line => line.Key,
+                _ => "N",
+                StringComparer.Ordinal);
+            foreach ((string key, string text) in keyed)
+            {
+                if (text.Contains(dialogue, StringComparison.Ordinal))
+                {
+                    assignments[key] = "S1";
+                }
+            }
+
+            return Reply([new ScriptedSpeaker("S1", "Tian", "male")], assignments);
+        });
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([chapter], Options(wire.AppDirectory));
+
+        CharacterReview tian = Assert.Single(result.Characters);
+        Assert.Equal("Tian", tian.DisplayName);
+        Assert.Contains(
+            SpanTexts(chapter.Text, tian.Spans),
+            span => span.Contains(dialogue, StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            SpanTexts(chapter.Text, result.Characters.SelectMany(row => row.Spans)),
+            span => span.Contains(scareQuote, StringComparison.Ordinal));
+        Assert.DoesNotContain(
+            SpanTexts(chapter.Text, result.UnknownSpans),
+            span => span.Contains(scareQuote, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1636,6 +1786,17 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.NotEmpty(overlapKeys);
         Assert.NotEmpty(assignableKeys);
         Assert.Empty(overlapKeys.Intersect(assignableKeys, StringComparer.Ordinal));
+    }
+
+    private static Chapter FixtureChapter(string name)
+    {
+        string path = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "online-chapters", name);
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        JsonElement root = document.RootElement;
+        return new Chapter(
+            root.GetProperty("sourceSpine").GetInt32(),
+            root.GetProperty("text").GetString()!,
+            root.GetProperty("title").GetString());
     }
 
     private static string[] SpanTexts(string text, IEnumerable<SourceSpan> spans) =>

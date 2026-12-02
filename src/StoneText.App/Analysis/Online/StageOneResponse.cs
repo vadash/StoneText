@@ -19,8 +19,8 @@ internal sealed record StageOneResult(
     /// <summary>
     /// Parses one Stage 1 reply. Missing aliases, gender, viewpoint, and proper default to empty,
     /// unknown, false, and undecided; an unusable gender value stays unknown and an unusable proper
-    /// value stays undecided. A malformed reply or a reply without the speakers array and
-    /// assignments object fails the named block.
+    /// value stays undecided. A speaker row with the reserved id "U" or "N" is dropped. A malformed
+    /// reply or a reply without the speakers array and assignments object fails the named block.
     /// </summary>
     public static StageOneResult Parse(string json, string blockName)
     {
@@ -55,7 +55,8 @@ internal sealed record StageOneResult(
                 string name = rawName.GetString()!.Trim();
                 if (id.Length == 0
                     || name.Length == 0
-                    || string.Equals(id, "U", StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(id, "U", StringComparison.OrdinalIgnoreCase)
+                    || StageOneProjection.IsNarratorCode(id))
                 {
                     continue;
                 }

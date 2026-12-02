@@ -21,14 +21,17 @@ internal sealed record StageOneOccurrence(
     IReadOnlyList<SourceSpan> Spans,
     bool Proper = true);
 
-/// <summary>The retained local occurrences and the spans no retained speaker owns.</summary>
+/// <summary>The retained local occurrences, the spans no retained speaker owns, and the keyed
+/// sentences the model coded as narrator rather than speaker text.</summary>
 internal sealed record StageOneLocalResult(
     IReadOnlyList<StageOneOccurrence> Occurrences,
-    IReadOnlyList<SourceSpan> UnknownSpans);
+    IReadOnlyList<SourceSpan> UnknownSpans,
+    int NarratorSentences);
 
 /// <summary>
-/// Builds the local speaker occurrences from the parsed Stage 1 replies and routes every keyed
-/// sentence no retained speaker owns to unknown spans. A system label folds globally into one
+/// Builds the local speaker occurrences from the parsed Stage 1 replies. A keyed sentence coded
+/// "N" is dropped as narrator text, and every other keyed sentence no retained speaker owns goes
+/// to unknown spans. A system label folds globally into one
 /// fixed-female row, the protagonist always becomes a row, and every other speaker becomes a row
 /// only when both Stage 1 and the closed-class name check agree it is proper, or when it has at
 /// least two assigned passages in its block. The local occurrences feed deterministic exact-name
@@ -60,6 +63,7 @@ internal static class StageOneProjection
 
         List<StageOneOccurrence> occurrences = [];
         List<SourceSpan> unknownSpans = [];
+        int narratorSentences = 0;
         foreach (ChapterBlock block in blocks)
         {
             responses.TryGetValue(block.BlockIndex, out StageOneResult? response);
@@ -88,8 +92,19 @@ internal static class StageOneProjection
                 }
 
                 if (response is null
-                    || !response.Assignments.TryGetValue(sentence.Key, out string? code)
-                    || string.Equals(code, "U", StringComparison.Ordinal)
+                    || !response.Assignments.TryGetValue(sentence.Key, out string? code))
+                {
+                    unknownSpans.Add(sentence.Span);
+                    continue;
+                }
+
+                if (IsNarratorCode(code))
+                {
+                    narratorSentences++;
+                    continue;
+                }
+
+                if (string.Equals(code, "U", StringComparison.Ordinal)
                     || !declared.TryGetValue(code, out StageOneSpeaker? speaker))
                 {
                     unknownSpans.Add(sentence.Span);
@@ -155,8 +170,15 @@ internal static class StageOneProjection
             return spine != 0 ? spine : left.CharStart.CompareTo(right.CharStart);
         });
 
-        return new StageOneLocalResult(occurrences, unknownSpans);
+        return new StageOneLocalResult(occurrences, unknownSpans, narratorSentences);
     }
+
+    /// <summary>
+    /// True for the reserved narrator code "N". N marks a keyed sentence whose quoted or written
+    /// text is not an utterance, so it never names a speaker and never becomes an unknown span.
+    /// </summary>
+    internal static bool IsNarratorCode(string? code) =>
+        string.Equals(code, "N", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// True when the name has one token that is not an article, blocklisted term, title, or role

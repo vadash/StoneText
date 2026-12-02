@@ -13,8 +13,9 @@ public sealed record OnlineAnalysisOptions(
 /// <summary>
 /// The live online pipeline over the credential entries: one Stage 1 call per keyed chapter block
 /// finds the block-local speakers and assigns each keyed utterance. Proper-name speakers with at
-/// least one assignment become review rows, and unattributed keyed utterances become unknown
-/// spans. A reply that fails parsing or the coverage gate is retried once with the same prompt;
+/// least one assignment become review rows, N-coded narrator sentences are dropped, and
+/// unattributed keyed utterances become unknown spans. A reply that fails parsing or the coverage
+/// gate is retried once with the same prompt;
 /// a block that still fails becomes unknown spans and is recorded on the result, while entry or
 /// wire failures surface naming the entry and the block. Deterministic exact-name folding then
 /// feeds grounded Stage 2 linking, and the final Review projection elects names and aliases.
@@ -251,11 +252,12 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             failedBlocks,
             firstKeyedBlock);
         Log.Information(
-            "Online pipeline {OnlineEvent}: {ElapsedMs} ms, pipeline produced {Characters} characters and {UnknownSpans} unknown spans across {Blocks} blocks.",
+            "Online pipeline {OnlineEvent}: {ElapsedMs} ms, pipeline produced {Characters} characters, {UnknownSpans} unknown spans, and {NarratorSentences} narrator sentences across {Blocks} blocks.",
             "pipeline-complete",
             elapsed.ElapsedMilliseconds,
             result.Characters.Count,
             result.UnknownSpans.Count,
+            local.NarratorSentences,
             blocks.Count);
         return result;
     }
@@ -276,9 +278,10 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
 
     /// <summary>
     /// The acceptance gate over one parsed reply: at least 90% of the returned assignment entries
-    /// name a keyed line and carry "U" or a declared speaker id, the valid assignments cover at
-    /// least 50% of the block's keyed sentences, and a keyed block returns at least one entry. An
-    /// all-"U" reply passes when it covers the keyed sentences.
+    /// name a keyed line and carry "U", "N", or a declared speaker id, the valid assignments cover
+    /// at least 50% of the block's keyed sentences, and a keyed block returns at least one entry.
+    /// "U" and "N" are resolved codes, so an all-"U" or all-"N" reply passes when it covers the
+    /// keyed sentences.
     /// </summary>
     private static bool PassesGate(StageOneResult reply, ChapterBlock block)
     {
@@ -288,14 +291,12 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             .Select(sentence => sentence.Key!)];
         int returned = reply.Assignments.Count;
         int valid = reply.Assignments.Count(assignment =>
-            keyedKeys.Contains(assignment.Key)
-            && (string.Equals(assignment.Value, "U", StringComparison.Ordinal)
-                || declared.Contains(assignment.Value)));
+            keyedKeys.Contains(assignment.Key) && IsResolvedCode(assignment.Value, declared));
         int covered = 0;
         foreach (string key in keyedKeys)
         {
             if (reply.Assignments.TryGetValue(key, out string? code)
-                && (string.Equals(code, "U", StringComparison.Ordinal) || declared.Contains(code)))
+                && IsResolvedCode(code, declared))
             {
                 covered++;
             }
@@ -305,6 +306,11 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             && covered * 2 >= keyedKeys.Count
             && (keyedKeys.Count == 0 || returned > 0);
     }
+
+    private static bool IsResolvedCode(string code, HashSet<string> declared) =>
+        string.Equals(code, "U", StringComparison.Ordinal)
+        || StageOneProjection.IsNarratorCode(code)
+        || declared.Contains(code);
 
     /// <summary>One chapter's spine position and its planned blocks in block-index order.</summary>
     private sealed record ChapterPlan(

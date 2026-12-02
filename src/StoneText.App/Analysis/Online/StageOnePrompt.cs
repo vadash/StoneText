@@ -13,7 +13,8 @@ stage 1: find only the characters who actually **speak**, **think**, or emit **s
 method:
 * read <lines> in order; a line that starts with "[key]" is an assignable utterance, and a bare line is narration context.
 * a keyed line may mix narration with speech; assign it to the character who speaks, thinks, or emits the system text.
-* use local ids "S1", "S2", ... in first-appearance order; "U" means an unknown or unnamed speaker.
+* use local ids "S1", "S2", ... in first-appearance order; "U" means an unknown or unnamed speaker, and "N" means narrator-coded non-utterance text.
+* "N" never appears in "speakers". A keyed line with any real speech, thought, or system text always goes to that speaker or to the system label, never to "N"; use "N" only for a marker that is not an utterance: scare quotes, titles, signs, written text, author notes, or non-system brackets. Scare quotes inside first-person "I" narration are "N", not a speaker id.
 * a mentioned-only name, a vocative, a possessive, or a name inside another speaker's quote is not a speaker and not an alias.
 * merge obvious aliases of one speaker into one entry; keep "name" as the best proper name and omit it from "aliases".
 * mark "proper" true whenever "name" is a real personal proper name, even for the "I" viewpoint narrator; roles, descriptions, crowds, "Protagonist", and system labels are false.
@@ -29,8 +30,10 @@ method:
 * an unnamed role, profession, description, or crowd that speaks -> include it, but its "proper" is false.
 
 ## Local ids and assignments
-* local speaker ids -> "S1", "S2", ... in first-appearance order; "U" is reserved for an unknown or unnamed speaker and never appears in "speakers".
-* keyed line ("[key] text") -> assign its key to the local speaker id, or to "U" when no speaker can be identified.
+* local speaker ids -> "S1", "S2", ... in first-appearance order; "U" is reserved for an unknown or unnamed speaker and never appears in "speakers"; "N" is reserved for narrator-coded non-utterance text and never appears in "speakers".
+* keyed line ("[key] text") -> assign its key to the local speaker id, to "U" when a speaker speaks but cannot be identified, or to "N" when the line carries no utterance at all.
+* precedence: a keyed line with any real speech, thought, or system text always goes to that speaker or the system label, never to "N"; "N" is only for a marker that is not an utterance: scare quotes, titles, signs, written text, author notes, or non-system brackets.
+* scare quotes inside first-person "I" narration go to "N", not to a speaker id and not to "U".
 * line without a key -> context only; never an assignment target and never a source of a speaker.
 * keyed line that mixes narration with a quote or thought -> assign only the speaking, thinking, or system character.
 * a keyed line with no identifiable speaker -> assign its key to "U"; never omit a keyed line from "assignments".
@@ -63,13 +66,14 @@ method:
   ],
   "assignments": {
     "k7": "S1",
-    "v9": "U"
+    "v9": "U",
+    "p2": "N"
   }
 }
 
 * **reasoning**: null or one short note about an ambiguous or corrected assignment.
-* **speakers**: only characters who actually speak, think, or emit system text in <lines>; "U" is never declared here.
-* **assignments**: every keyed line maps to a local speaker id or "U"; never omit a keyed line.
+* **speakers**: only characters who actually speak, think, or emit system text in <lines>; "U" and "N" are never declared here.
+* **assignments**: every keyed line maps to a local speaker id, "U", or "N"; never omit a keyed line. A line with real speech, thought, or system text never maps to "N".
 * **ids**: "S1", "S2", ... are block-local; never reuse a roster id or invent a name.
 """;
 
@@ -82,6 +86,7 @@ Grant folded his hands in his lap.
 [3q] "Tell Ajax to hold the outer gate."
 [v9] "On it, Majesty!" a guard near the hatch barked.
 [m2] [Alert: Docking Bay 4 Pressurized]
+[p2] The sign above the hatch read “CLOSED.”
 """.Trim(),
             """
 {
@@ -108,7 +113,8 @@ Grant folded his hands in his lap.
     "k7": "S1",
     "3q": "S1",
     "v9": "U",
-    "m2": "S2"
+    "m2": "S2",
+    "p2": "N"
   }
 }
 """.Trim(),

@@ -1,3 +1,4 @@
+using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using Xunit;
 
@@ -20,5 +21,29 @@ public sealed class StageOneCastTests
 
         StageOneCastSpeaker speaker = Assert.Single(cast);
         Assert.Equal("Sykora", speaker.Name);
+    }
+
+    [Fact]
+    public void Narrator_speaker_is_not_a_cast_actor()
+    {
+        var block = new ChapterBlock(
+            0,
+            0,
+            [new KeyedSentence("He called it “work.”", new SourceSpan(0, 0, 20), "k1")],
+            0,
+            []);
+        StageOneResult reply = StageOneResult.Parse(
+            """
+            {
+              "speakers": [
+                { "id": "N", "name": "Narrator", "gender": "unknown", "viewpoint": false }
+              ],
+              "assignments": { "k1": "N" }
+            }
+            """,
+            "stage1/block-0");
+
+        Assert.Empty(reply.Speakers);
+        Assert.Empty(StageOneCast.ActiveSpeakers(block, reply));
     }
 }
