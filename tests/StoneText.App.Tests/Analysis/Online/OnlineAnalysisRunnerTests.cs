@@ -302,6 +302,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Contains("\"speakers\"", system, StringComparison.Ordinal);
         Assert.Contains("\"assignments\"", system, StringComparison.Ordinal);
         Assert.Contains("\"proper\"", user, StringComparison.Ordinal);
+        Assert.Contains("viewpoint narrator", user, StringComparison.Ordinal);
         Assert.Contains("\"speakers\"", user, StringComparison.Ordinal);
         Assert.Contains("\"assignments\"", user, StringComparison.Ordinal);
         Assert.Contains("never omit a keyed line", user, StringComparison.Ordinal);

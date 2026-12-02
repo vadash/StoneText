@@ -139,6 +139,12 @@ public static partial class SentenceSplitter
             {
                 // A straight mark toggles only when it opens or closes; inch marks
                 // and stray closers leave the depth untouched, like keying.
+                if (c == '‘' && QuoteTypography.IsYearElision(line, i))
+                {
+                    i++;
+                    continue;
+                }
+
                 if (c == '"' && !QuoteTypography.TrackStraight(line, i, ref straightOpen))
                 {
                     i++;

@@ -396,6 +396,42 @@ public sealed class ChapterBlockPlannerTests
         Assert.Equal(Describe(once), Describe(twice));
     }
 
+    [Fact]
+    public void Plan_never_keys_the_chapter_heading_line()
+    {
+        const string title = "Chapter 9: The “Manuals” are Missing Vital Information!";
+        Chapter chapter = new(2, title + "\n\n\"Hello,\" said John.", title);
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.Null(block.Sentences[0].Key);
+        Assert.NotNull(block.Sentences[1].Key);
+    }
+
+    [Fact]
+    public void Plan_does_not_let_an_unclosed_heading_quote_key_the_chapter()
+    {
+        const string title = "Chapter 1: She said “hi";
+        Chapter chapter = new(0, title + "\n\nHe left.", title);
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.All(block.Sentences, sentence => Assert.Null(sentence.Key));
+    }
+
+    [Fact]
+    public void Plan_leaves_a_decade_elision_untouched()
+    {
+        Chapter chapter = new(0, "A VHS copy sat beside a stack of ‘90s sitcom box sets.\n\nHe left.");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.All(block.Sentences, sentence => Assert.Null(sentence.Key));
+    }
+
     private static Chapter LongChapter(int spineIndex, int lineCount, bool quoted) =>
         new(spineIndex, string.Join("\n", Enumerable.Range(0, lineCount).Select(index => LongLine(index, quoted))));
 

@@ -47,8 +47,9 @@ public static partial class ChapterBlockPlanner
         foreach (Chapter chapter in chapters.OrderBy(chapter => chapter.SpineIndex))
         {
             IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(chapter.Text);
-            List<TextSpan> spans = UtteranceSpans(chapter.Text);
-            bool[] keyed = sentences.Select(sentence => Intersects(sentence.Span, spans)).ToArray();
+            int headingEnd = HeadingEnd(chapter);
+            List<TextSpan> spans = UtteranceSpans(MaskHeading(chapter.Text, headingEnd));
+            bool[] keyed = sentences.Select(sentence => sentence.Span.CharEnd > headingEnd && Intersects(sentence.Span, spans)).ToArray();
 
             int start = 0;
             while (start < sentences.Count)
@@ -144,6 +145,27 @@ public static partial class ChapterBlockPlanner
 
         return false;
     }
+
+    /// <summary>
+    /// The end offset of the leading chapter heading line when Chapter.Title matches the
+    /// start of Chapter.Text; 0 when the title is missing or does not match. The heading
+    /// stays in the text for offsets and context but never keys.
+    /// </summary>
+    private static int HeadingEnd(Chapter chapter)
+    {
+        string? title = chapter.Title;
+        if (string.IsNullOrEmpty(title))
+        {
+            return 0;
+        }
+
+        return chapter.Text.StartsWith(title, StringComparison.Ordinal) ? title.Length : 0;
+    }
+
+    /// <summary>Blanks the heading region so no quote, bracket, or italic mark inside a
+    /// chapter title opens a span or leaks quote state into paragraph one.</summary>
+    private static string MaskHeading(string text, int headingEnd) =>
+        headingEnd <= 0 ? text : new string(' ', headingEnd) + text[headingEnd..];
 
     private static List<TextSpan> UtteranceSpans(string text)
     {
@@ -304,10 +326,13 @@ public static partial class ChapterBlockPlanner
                 {
                     CloseQuote(QuoteKind.Single, position, spans, quotes);
                 }
-                else
+                else if (!HasOpenQuote(quotes, QuoteKind.Single)
+                    && !QuoteTypography.IsYearElision(text, position))
                 {
                     quotes.Add(new OpenQuote(QuoteKind.Single, position));
                 }
+
+                // Otherwise a decade/year elision (‘90s, ‘76): consume it without opening.
 
                 return true;
             case '’':

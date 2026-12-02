@@ -16,7 +16,7 @@ method:
 * use local ids "S1", "S2", ... in first-appearance order; "U" means an unknown or unnamed speaker.
 * a mentioned-only name, a vocative, a possessive, or a name inside another speaker's quote is not a speaker and not an alias.
 * merge obvious aliases of one speaker into one entry; keep "name" as the best proper name and omit it from "aliases".
-* mark "proper" true only for a personal proper name; roles, descriptions, crowds, "Protagonist", and system labels are false.
+* mark "proper" true whenever "name" is a real personal proper name, even for the "I" viewpoint narrator; roles, descriptions, crowds, "Protagonist", and system labels are false.
 """;
 
     public const string Rules = """
@@ -45,7 +45,7 @@ method:
 * "aliases": other proper names or titles for the same speaker, excluding "name".
 * "gender": strictly "male", "female", or "unknown".
 * "viewpoint": true only for the first-person "I" narrator of the block, otherwise false.
-* "proper": true only for a personal proper name (Keith, Grant, Aunt May); false for an unnamed role, profession, description, or crowd (Manager, the guard, Onlookers), and always false for "Protagonist" and system labels.
+* "proper": true whenever "name" is a real personal proper name (Keith, Grant, Aunt May), even when that speaker is the "I" viewpoint narrator; false only for an unnamed role, profession, description, or crowd (Manager, the guard, Onlookers), and always false for "Protagonist" and system labels.
 """;
 
     public const string SchemaText = """

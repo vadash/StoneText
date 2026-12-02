@@ -279,7 +279,7 @@ public sealed partial class OnlineAnalysisRunnerTests
     }
 
     [Fact]
-    public void An_even_bare_split_keeps_the_chapter_suffix()
+    public void Any_proper_flag_vetoes_the_model_bare_suffix()
     {
         var proper = new StageOneOccurrence(
             0, 0, "S1", "Grant", [], [], "male", false, [0], ["a"],
@@ -294,7 +294,29 @@ public sealed partial class OnlineAnalysisRunnerTests
         AnalysisResult result = SpeakerClusters.Project([cluster], []);
 
         CharacterReview grant = Assert.Single(result.Characters);
-        Assert.Equal("Grant (ch. 1-2)", grant.DisplayName);
+        Assert.Equal("Grant", grant.DisplayName);
+        Assert.Equal("Grant", grant.CharacterId);
         Assert.Equal(2, grant.PassageCount);
+    }
+
+    [Fact]
+    public void System_never_takes_a_chapter_suffix()
+    {
+        var first = new StageOneOccurrence(
+            5, 5, "S1", "System", [], [], "female", false, [0], ["[Alert]"],
+            [new SourceSpan(5, 0, 1)], Proper: false);
+        var second = new StageOneOccurrence(
+            5, 5, "S1", "System", [], [], "female", false, [1], ["[Warning]"],
+            [new SourceSpan(5, 2, 3)], Proper: false);
+        var cluster = new SpeakerCluster(0, "system", isSystem: true, isFoldable: false);
+        cluster.Add(first, 0);
+        cluster.Add(second, 1);
+
+        AnalysisResult result = SpeakerClusters.Project([cluster], []);
+
+        CharacterReview system = Assert.Single(result.Characters);
+        Assert.Equal("System", system.DisplayName);
+        Assert.Equal("System", system.CharacterId);
+        Assert.Equal(2, system.PassageCount);
     }
 }

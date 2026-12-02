@@ -53,6 +53,28 @@ internal static class QuoteTypography
 
         return text[position - 1] is '(' or '[' or '{' or '—' or '–' or '-' or '/' or '"' or '“' or '«' or '„' or '‘' or '‹';
     }
+    /// <summary>
+    /// Whether the left single at position starts a decade/year elision (‘90s, ‘76):
+    /// exactly two digits, an optional s, then a word boundary. Genuine single-quoted
+    /// dialogue starting with a number (‘100 gold coins!’) never matches.
+    /// </summary>
+    internal static bool IsYearElision(string text, int position)
+    {
+        int first = position + 1;
+        if (first + 1 >= text.Length || !char.IsDigit(text[first]) || !char.IsDigit(text[first + 1]))
+        {
+            return false;
+        }
+
+        int after = first + 2;
+        if (after < text.Length && text[after] is 's' or 'S')
+        {
+            after++;
+        }
+
+        return after >= text.Length || !char.IsLetterOrDigit(text[after]);
+    }
+
 
     /// <summary>
     /// Whether a straight quote inside open quotes is an inch mark: a foot mark (6'"),

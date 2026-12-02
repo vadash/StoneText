@@ -275,4 +275,18 @@ public sealed class SentenceSplitterTests
             Assert.Equal(sentence.Text, text.Substring(sentence.Span.CharStart, sentence.Span.CharEnd - sentence.Span.CharStart));
         }
     }
+
+    [Fact]
+    public void Split_does_not_open_a_quote_on_a_decade_elision()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "A VHS copy sat beside a stack of ‘90s sitcom box sets. He left.");
+
+        Assert.Equal(
+        [
+            "A VHS copy sat beside a stack of ‘90s sitcom box sets.",
+            "He left.",
+        ],
+        sentences.Select(sentence => sentence.Text));
+    }
 }
