@@ -147,6 +147,14 @@ public static partial class SentenceSplitter
 
                 if (c == '"' && !QuoteTypography.TrackStraight(line, i, ref straightOpen))
                 {
+                    // A straight mark that neither opens nor closes straight quotes still
+                    // ends a typographic quote it cannot open inside (“...world"): the
+                    // shapes mix in converted text, and the sentence ends after the mark.
+                    if (quoteDepth != 0 && !QuoteTypography.IsInchMark(line, i))
+                    {
+                        quoteDepth = 0;
+                    }
+
                     i++;
                     continue;
                 }

@@ -277,6 +277,20 @@ public sealed class SentenceSplitterTests
     }
 
     [Fact]
+    public void Split_ends_a_sentence_at_a_mixed_closer()
+    {
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(
+            "He said “yes\". Then he left.");
+
+        Assert.Equal(
+        [
+            "He said “yes\".",
+            "Then he left.",
+        ],
+        sentences.Select(sentence => sentence.Text));
+    }
+
+    [Fact]
     public void Split_does_not_open_a_quote_on_a_decade_elision()
     {
         IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(

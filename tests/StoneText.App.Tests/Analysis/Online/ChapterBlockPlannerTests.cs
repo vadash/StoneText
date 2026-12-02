@@ -457,6 +457,34 @@ public sealed class ChapterBlockPlannerTests
         Assert.All(block.Sentences, sentence => Assert.Null(sentence.Key));
     }
 
+    [Fact]
+    public void Plan_does_not_key_narration_after_a_mixed_closer()
+    {
+        Chapter chapter = new(
+            0,
+            "There were “many Spanish-speaking people in the world\".\n\nWhat is the point?\n\nShe left.\n\n“Real dialogue.”");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(4, block.Sentences.Count);
+        Assert.NotNull(block.Sentences[0].Key);
+        Assert.Null(block.Sentences[1].Key);
+        Assert.Null(block.Sentences[2].Key);
+        Assert.NotNull(block.Sentences[3].Key);
+    }
+
+    [Fact]
+    public void Plan_keeps_a_nested_straight_quote_inside_curly_dialogue()
+    {
+        Chapter chapter = new(0, "“He called it \"wow\" and left.”\n\nShe nodded.");
+
+        ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
+
+        Assert.Equal(2, block.Sentences.Count);
+        Assert.NotNull(block.Sentences[0].Key);
+        Assert.Null(block.Sentences[1].Key);
+    }
+
     private static Chapter LongChapter(int spineIndex, int lineCount, bool quoted) =>
         new(spineIndex, string.Join("\n", Enumerable.Range(0, lineCount).Select(index => LongLine(index, quoted))));
 

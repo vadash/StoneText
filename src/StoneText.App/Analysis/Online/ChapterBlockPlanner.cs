@@ -286,26 +286,23 @@ public static partial class ChapterBlockPlanner
         switch (character)
         {
             case '"':
-                if (HasOpenQuote(quotes, QuoteKind.Straight))
+                // A straight mark either closes the innermost open double quote or opens
+                // a nested one. Converted books mix shapes (“...world"), so closing must
+                // cover every double kind; a stray closer after a letter is a closer, not
+                // a new quote, or the state swallows the narration after it.
+                if (QuoteTypography.IsInchMark(text, position))
                 {
-                    // Inside straight quotes a digit-led mark (5'2", 12") is a
-                    // measurement, never a closer.
-                    if (!QuoteTypography.IsInchMark(text, position))
-                    {
-                        CloseQuote(QuoteKind.Straight, position, spans, quotes);
-                    }
-
+                    // A digit-led mark (5'2", 12") is a measurement, never a closer.
                     return true;
                 }
 
-                // A straight quote opens only at a typographic boundary: line start
-                // or after whitespace/opening punctuation, followed by non-whitespace.
-                // Stray closers (5'2", Hello.") never open.
                 if (QuoteTypography.CanOpenStraightQuote(text, position))
                 {
                     quotes.Add(new OpenQuote(QuoteKind.Straight, position));
+                    return true;
                 }
 
+                CloseInnermostDoubleQuote(position, spans, quotes);
                 return true;
             case '“':
                 if (!CloseQuote(QuoteKind.GermanDouble, position, spans, quotes))
@@ -317,7 +314,7 @@ public static partial class ChapterBlockPlanner
             case '”':
                 if (!CloseQuote(QuoteKind.CurlyDouble, position, spans, quotes))
                 {
-                    CloseQuote(QuoteKind.GermanDouble, position, spans, quotes);
+                    CloseInnermostDoubleQuote(position, spans, quotes);
                 }
 
                 return true;
@@ -391,6 +388,26 @@ public static partial class ChapterBlockPlanner
 
         return false;
     }
+
+    /// <summary>Closes the innermost open double quote of any shape (straight, curly,
+    /// German, guillemet); a mixed mark like ” or " ends whichever double precedes it.</summary>
+    private static void CloseInnermostDoubleQuote(
+        int position,
+        List<TextSpan> spans,
+        List<OpenQuote> quotes)
+    {
+        for (int index = quotes.Count - 1; index >= 0; index--)
+        {
+            if (IsDoubleKind(quotes[index].Kind))
+            {
+                CloseQuote(quotes[index].Kind, position, spans, quotes);
+                return;
+            }
+        }
+    }
+
+    private static bool IsDoubleKind(QuoteKind kind) =>
+        kind is QuoteKind.Straight or QuoteKind.CurlyDouble or QuoteKind.GermanDouble or QuoteKind.Guillemet;
 
     private static bool HasOpenQuote(List<OpenQuote> quotes, QuoteKind kind)
     {
