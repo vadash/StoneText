@@ -20,14 +20,16 @@ public sealed record OnlineAnalysisOptions(
 /// </summary>
 public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> createClient)
 {
+    private const int ChaptersPerWave = 16;
     private static readonly ILogger Log = Serilog.Log.ForContext<OnlineAnalysisRunner>();
     private readonly Func<int, string, OnlineWireClient> _createClient =
         createClient ?? throw new ArgumentNullException(nameof(createClient));
 
     /// <summary>
-    /// Analyzes the included chapters through the live wire into review rows. Sentence codes
-    /// never leave the online pipeline: downstream sees only characters with source spans. A
-    /// failed block contributes only its keyed sentences as unknown spans.
+    /// Analyzes the included chapters through the live wire into review rows. Chapters run in
+    /// spine-ordered waves of 16, and each chapter's sub-blocks run in order. Sentence codes never
+    /// leave the online pipeline: downstream sees only characters with source spans. A failed
+    /// block contributes only its keyed sentences as unknown spans.
     /// </summary>
     public async Task<AnalysisResult> AnalyzeAsync(
         IReadOnlyList<Chapter> chapters,
@@ -52,46 +54,130 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             cap,
             options.Streaming);
 
-        Dictionary<int, StageOneResult> responses = [];
-        List<FailedAnalysisBlock> failedBlocks = [];
-        int completed = 0;
+        Dictionary<int, List<ChapterBlock>> blocksBySpine = [];
         foreach (ChapterBlock block in blocks)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (block.Sentences.Any(sentence => sentence.Key is not null))
+            if (!blocksBySpine.TryGetValue(block.SpineIndex, out List<ChapterBlock>? chapterBlocks))
             {
-                string blockName = "stage1/block-" + block.BlockIndex;
-                IReadOnlyList<OnlinePromptMessage> messages = StageOnePrompt.BuildMessages(block);
-                StageOneResult? accepted = null;
-                for (int attempt = 0; attempt < 2 && accepted is null; attempt++)
-                {
-                    string json = await wire.ChatAsync(
-                        messages,
-                        blockName,
-                        null,
-                        options.Streaming,
-                        cancellationToken).ConfigureAwait(false);
-                    accepted = Accepted(json, block, blockName);
-                }
-
-                if (accepted is null)
-                {
-                    Log.Warning(
-                        "Online pipeline {OnlineEvent}: block {Block} failed Stage 1 after a retry; its keyed sentences become unknown spans.",
-                        "stage1-block-failed",
-                        blockName);
-                    failedBlocks.Add(new FailedAnalysisBlock(block.SpineIndex, block.BlockIndex));
-                }
-                else
-                {
-                    responses[block.BlockIndex] = accepted;
-                }
+                chapterBlocks = [];
+                blocksBySpine[block.SpineIndex] = chapterBlocks;
             }
 
-            completed++;
-            progress?.Report(new WorkerProtocol.AnalysisProgress(
-                completed * 100 / Math.Max(1, blocks.Count),
-                "stage 1 " + completed + "/" + blocks.Count));
+            chapterBlocks.Add(block);
+        }
+
+        IReadOnlyList<ChapterBlock>[] chapterOrder = chapters
+            .OrderBy(chapter => chapter.SpineIndex)
+            .DistinctBy(chapter => chapter.SpineIndex)
+            .Select(chapter => blocksBySpine.TryGetValue(
+                chapter.SpineIndex,
+                out List<ChapterBlock>? chapterBlocks)
+                    ? (IReadOnlyList<ChapterBlock>)chapterBlocks
+                    : [])
+            .ToArray();
+
+        int completedBlocks = 0;
+        int completedChapters = 0;
+        object progressGate = new();
+
+        void Report()
+        {
+            lock (progressGate)
+            {
+                int doneBlocks = Volatile.Read(ref completedBlocks);
+                int doneChapters = Volatile.Read(ref completedChapters);
+                progress?.Report(new WorkerProtocol.AnalysisProgress(
+                    doneBlocks * 100 / Math.Max(1, blocks.Count),
+                    "stage 1 " + doneBlocks + "/" + blocks.Count + " blocks, "
+                        + doneChapters + "/" + chapterOrder.Length + " chapters"));
+            }
+        }
+
+        async Task<ChapterOutcome> ProcessChapterAsync(
+            IReadOnlyList<ChapterBlock> chapterBlocks,
+            CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Dictionary<int, StageOneResult> replies = [];
+            HashSet<int> failed = [];
+            foreach (ChapterBlock block in chapterBlocks)
+            {
+                token.ThrowIfCancellationRequested();
+                if (block.Sentences.Any(sentence => sentence.Key is not null))
+                {
+                    string blockName = "stage1/block-" + block.BlockIndex;
+                    IReadOnlyList<OnlinePromptMessage> messages = StageOnePrompt.BuildMessages(block);
+                    StageOneResult? accepted = null;
+                    for (int attempt = 0; attempt < 2 && accepted is null; attempt++)
+                    {
+                        string json = await wire.ChatAsync(
+                            messages,
+                            blockName,
+                            null,
+                            options.Streaming,
+                            token).ConfigureAwait(false);
+                        accepted = Accepted(json, block, blockName);
+                    }
+
+                    if (accepted is null)
+                    {
+                        Log.Warning(
+                            "Online pipeline {OnlineEvent}: block {Block} failed Stage 1 after a retry; its keyed sentences become unknown spans.",
+                            "stage1-block-failed",
+                            blockName);
+                        failed.Add(block.BlockIndex);
+                    }
+                    else
+                    {
+                        replies[block.BlockIndex] = accepted;
+                    }
+                }
+
+                Interlocked.Increment(ref completedBlocks);
+                Report();
+            }
+
+            Interlocked.Increment(ref completedChapters);
+            Report();
+            return new ChapterOutcome(replies, failed);
+        }
+
+        Dictionary<int, StageOneResult> responses = [];
+        List<FailedAnalysisBlock> failedBlocks = [];
+        for (int waveStart = 0; waveStart < chapterOrder.Length; waveStart += ChaptersPerWave)
+        {
+            int waveLength = Math.Min(ChaptersPerWave, chapterOrder.Length - waveStart);
+            ChapterOutcome[] outcomes = new ChapterOutcome[waveLength];
+            await Parallel.ForEachAsync(
+                Enumerable.Range(0, waveLength),
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = cap,
+                    CancellationToken = cancellationToken,
+                },
+                async (offset, token) =>
+                {
+                    outcomes[offset] = await ProcessChapterAsync(
+                        chapterOrder[waveStart + offset],
+                        token).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            for (int offset = 0; offset < waveLength; offset++)
+            {
+                ChapterOutcome outcome = outcomes[offset];
+                foreach (ChapterBlock block in chapterOrder[waveStart + offset])
+                {
+                    if (outcome.Replies.TryGetValue(block.BlockIndex, out StageOneResult? reply))
+                    {
+                        responses[block.BlockIndex] = reply;
+                    }
+                    else if (outcome.Failed.Contains(block.BlockIndex))
+                    {
+                        failedBlocks.Add(new FailedAnalysisBlock(block.SpineIndex, block.BlockIndex));
+                    }
+                }
+            }
         }
 
         AnalysisResult result = StageOneProjection.Project(blocks, responses, failedBlocks).Result;
@@ -151,4 +237,9 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             && covered * 2 >= keyed
             && (keyed == 0 || returned > 0);
     }
+
+    /// <summary>One chapter's wave-local replies and failed block indices.</summary>
+    private sealed record ChapterOutcome(
+        IReadOnlyDictionary<int, StageOneResult> Replies,
+        IReadOnlySet<int> Failed);
 }

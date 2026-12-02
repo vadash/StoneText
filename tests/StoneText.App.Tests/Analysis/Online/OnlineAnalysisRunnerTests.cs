@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -740,8 +741,223 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.Equal(firstLines, SpanTexts(first.Text, result.UnknownSpans));
     }
 
+    [Fact]
+    public async Task Stage_one_runs_a_32_chapter_book_in_two_waves_behind_a_barrier()
+    {
+        const int chapterCount = 32;
+        Chapter[] chapters = Enumerable
+            .Range(0, chapterCount)
+            .Select(index => new Chapter(index, ChapterLine(index)))
+            .ToArray();
+        int waveOneCompleted = 0;
+        int waveTwoStartedEarly = 0;
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Mara", "female")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+        wire.BeforeRespond = lines =>
+        {
+            if (ChapterIndexOf(lines) >= 16 && Volatile.Read(ref waveOneCompleted) != 16)
+            {
+                Volatile.Write(ref waveTwoStartedEarly, 1);
+            }
+
+            return Task.CompletedTask;
+        };
+        wire.AfterRespond = lines =>
+        {
+            if (ChapterIndexOf(lines) < 16)
+            {
+                Interlocked.Increment(ref waveOneCompleted);
+            }
+        };
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8));
+
+        Assert.Equal(0, Volatile.Read(ref waveTwoStartedEarly));
+        Assert.Equal(chapterCount, wire.UserPrompts.Count);
+        Assert.Equal(chapterCount, result.Characters.Count);
+    }
+
+    [Fact]
+    public async Task Stage_one_runs_chapter_requests_in_parallel_within_the_concurrency_cap()
+    {
+        const int chapterCount = 4;
+        Chapter[] chapters = Enumerable
+            .Range(0, chapterCount)
+            .Select(index => new Chapter(index, ChapterLine(index)))
+            .ToArray();
+        var bothStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int inFlight = 0;
+        int peak = 0;
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Mara", "female")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+        wire.BeforeRespond = async _ =>
+        {
+            int current = Interlocked.Increment(ref inFlight);
+            int seen = Volatile.Read(ref peak);
+            while (current > seen)
+            {
+                int prior = Interlocked.CompareExchange(ref peak, current, seen);
+                if (prior == seen)
+                {
+                    break;
+                }
+
+                seen = prior;
+            }
+
+            if (current == 2)
+            {
+                bothStarted.TrySetResult();
+            }
+
+            await release.Task.ConfigureAwait(false);
+            Interlocked.Decrement(ref inFlight);
+        };
+
+        Task<AnalysisResult> analysis = new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 2));
+        bool started = await Task
+            .WhenAny(bothStarted.Task, Task.Delay(TimeSpan.FromSeconds(10))) == bothStarted.Task;
+        release.TrySetResult();
+        AnalysisResult result = await analysis;
+
+        Assert.True(started, "Two chapter requests never ran concurrently.");
+        Assert.Equal(2, Volatile.Read(ref peak));
+        Assert.Equal(chapterCount, result.Characters.Count);
+    }
+
+    [Fact]
+    public async Task Stage_one_progress_reports_completed_blocks_and_chapters()
+    {
+        const int chapterCount = 32;
+        Chapter[] chapters = Enumerable
+            .Range(0, chapterCount)
+            .Select(index => new Chapter(index, ChapterLine(index)))
+            .ToArray();
+        var progress = new RecordingProgress();
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Mara", "female")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+
+        await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(chapters, Options(wire.AppDirectory, 8), progress);
+
+        WorkerProtocol.AnalysisProgress[] reports = progress.Snapshot();
+        Assert.NotEmpty(reports);
+        (int Blocks, int Chapters)[] parsed = reports
+            .Select(report =>
+            {
+                Match match = Regex.Match(
+                    report.Stage,
+                    @"^stage 1 (\d+)/(\d+) blocks, (\d+)/(\d+) chapters$",
+                    RegexOptions.CultureInvariant);
+                Assert.True(match.Success, report.Stage);
+                Assert.Equal(chapterCount.ToString(CultureInfo.InvariantCulture), match.Groups[2].Value);
+                Assert.Equal(chapterCount.ToString(CultureInfo.InvariantCulture), match.Groups[4].Value);
+                return (
+                    Blocks: int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture),
+                    Chapters: int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture));
+            })
+            .ToArray();
+        Assert.Contains(parsed, entry => entry.Blocks is > 0 and < chapterCount && entry.Chapters < chapterCount);
+        Assert.Equal((chapterCount, chapterCount), parsed[^1]);
+        Assert.Equal(100, reports[^1].Percent);
+        Assert.All(reports, report => Assert.InRange(report.Percent, 0, 100));
+    }
+
+    [Fact]
+    public async Task Completion_order_does_not_change_row_or_span_order()
+    {
+        const string firstLine = "\"One,\" said Mara.";
+        const string firstUnknown = "\"Who goes?\" a voice asked.";
+        const string secondLine = "\"Two,\" said Mara.";
+        const string secondUnknown = "\"Halt,\" another called.";
+        string firstText = firstLine + " " + firstUnknown;
+        string secondText = secondLine + " " + secondUnknown;
+        string[] texts = [firstText, secondText];
+        var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int responseOrder = 0;
+        int firstOrder = 0;
+        int secondOrder = 0;
+        var progress = new RecordingProgress(report =>
+        {
+            if (report.Stage.Contains(" 1/2 chapters", StringComparison.Ordinal))
+            {
+                firstGate.TrySetResult();
+            }
+        });
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == firstLine)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Mara", "female")],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, firstLine)] = "S1",
+                    [KeyFor(lines, firstUnknown)] = "U",
+                })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Mara", "female")],
+                new Dictionary<string, string>
+                {
+                    [KeyFor(lines, secondLine)] = "S1",
+                    [KeyFor(lines, secondUnknown)] = "U",
+                }));
+        wire.BeforeRespond = async lines =>
+        {
+            if (lines.Any(line => line.Text == firstLine))
+            {
+                await firstGate.Task.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            }
+        };
+        wire.AfterRespond = lines =>
+        {
+            int order = Interlocked.Increment(ref responseOrder);
+            if (lines.Any(line => line.Text == firstLine))
+            {
+                Volatile.Write(ref firstOrder, order);
+            }
+            else
+            {
+                Volatile.Write(ref secondOrder, order);
+            }
+        };
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, firstText), new Chapter(1, secondText)],
+                Options(wire.AppDirectory, 2),
+                progress);
+
+        Assert.Equal(1, Volatile.Read(ref secondOrder));
+        Assert.Equal(2, Volatile.Read(ref firstOrder));
+        CharacterReview[] rows = [.. result.Characters];
+        Assert.Equal(["Mara (block 1)", "Mara (block 2)"], rows.Select(row => row.DisplayName));
+        Assert.Equal([firstLine], SpanTexts(firstText, rows[0].Spans));
+        Assert.Equal([secondLine], SpanTexts(secondText, rows[1].Spans));
+        Assert.Equal(
+            [firstUnknown, secondUnknown],
+            result.UnknownSpans.Select(span => SpanText(texts[span.SpineIndex], span)));
+    }
+
     private static string[] SpanTexts(string text, IEnumerable<SourceSpan> spans) =>
-        spans.Select(span => text.Substring(span.CharStart, span.CharEnd - span.CharStart)).ToArray();
+        spans.Select(span => SpanText(text, span)).ToArray();
+
+    private static string SpanText(string text, SourceSpan span) =>
+        text.Substring(span.CharStart, span.CharEnd - span.CharStart);
+
+    private static string ChapterLine(int index) =>
+        "\"Chapter " + index + ",\" said Mara.";
+
+    private static int ChapterIndexOf(IReadOnlyList<PromptLine> lines)
+    {
+        string text = Assert.Single(lines, line => line.Key is not null).Text;
+        int start = text.IndexOf("Chapter ", StringComparison.Ordinal) + "Chapter ".Length;
+        int end = text.IndexOf(',', start);
+        return int.Parse(text[start..end], CultureInfo.InvariantCulture);
+    }
 
     private static OnlineAnalysisOptions Options(string appDirectory, int maxConcurrency = 2) =>
         new(appDirectory, maxConcurrency, false);
@@ -784,12 +1000,17 @@ public sealed class OnlineAnalysisRunnerTests
     {
         private static readonly Regex KeyedLine =
             new(@"^\[([0-9a-z]+)\] (.*)$", RegexOptions.CultureInvariant);
+        private readonly object _captureGate = new();
 
         internal string AppDirectory { get; } = WorkPaths.NewCaseDirectory("online-runner");
 
         internal List<string> SystemPrompts { get; } = [];
 
         internal List<string> UserPrompts { get; } = [];
+
+        internal Func<IReadOnlyList<PromptLine>, Task>? BeforeRespond { get; set; }
+
+        internal Action<IReadOnlyList<PromptLine>>? AfterRespond { get; set; }
 
         internal OnlineWireClient ClientFactory(int cap, string directory)
         {
@@ -814,10 +1035,21 @@ public sealed class OnlineAnalysisRunnerTests
                 .EnumerateArray()
                 .Select(message => message.GetProperty("content").GetString() ?? "")
                 .ToArray();
-            SystemPrompts.Add(messages[0]);
             string user = messages[^1];
-            UserPrompts.Add(user);
-            string content = respond(PromptLines(user));
+            lock (_captureGate)
+            {
+                SystemPrompts.Add(messages[0]);
+                UserPrompts.Add(user);
+            }
+
+            PromptLine[] lines = PromptLines(user);
+            if (BeforeRespond is not null)
+            {
+                await BeforeRespond(lines).ConfigureAwait(false);
+            }
+
+            string content = respond(lines);
+            AfterRespond?.Invoke(lines);
             string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -840,6 +1072,31 @@ public sealed class OnlineAnalysisRunnerTests
                         : new PromptLine(null, line);
                 })
                 .ToArray();
+        }
+    }
+
+    private sealed class RecordingProgress(Action<WorkerProtocol.AnalysisProgress>? observe = null)
+        : IProgress<WorkerProtocol.AnalysisProgress>
+    {
+        private readonly object _gate = new();
+        private readonly List<WorkerProtocol.AnalysisProgress> _reports = [];
+
+        public void Report(WorkerProtocol.AnalysisProgress value)
+        {
+            lock (_gate)
+            {
+                _reports.Add(value);
+            }
+
+            observe?.Invoke(value);
+        }
+
+        internal WorkerProtocol.AnalysisProgress[] Snapshot()
+        {
+            lock (_gate)
+            {
+                return [.. _reports];
+            }
         }
     }
 
