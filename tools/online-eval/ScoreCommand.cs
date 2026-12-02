@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using StoneText.App.Analysis;
 
 namespace OnlineEval;
@@ -237,9 +238,7 @@ internal static class ScoreCommand
 
         if (character is not null)
         {
-            return canon.TryGetValue(character.DisplayName, out string? canonical)
-                ? canonical
-                : character.DisplayName;
+            return CanonicalName(character.DisplayName, canon);
         }
 
         if (document.Result.UnknownSpans.Any(span =>
@@ -258,6 +257,28 @@ internal static class ScoreCommand
         }
 
         return "UNKEYED";
+    }
+
+    /// <summary>
+    /// Maps a display name to the truth canon. A chapter or occurrence suffix is an identity
+    /// disambiguator, so "Grandpa (ch. 1)" still matches a truth marker for "Grandpa" when the
+    /// marker sits inside that row's span.
+    /// </summary>
+    private static string CanonicalName(string displayName, Dictionary<string, string> canon)
+    {
+        if (canon.TryGetValue(displayName, out string? canonical))
+        {
+            return canonical;
+        }
+
+        string stripped = Regex.Replace(
+            displayName,
+            @"\s+\((?:ch\.\s*[^)]+|#\d+)\)$",
+            string.Empty);
+        return !string.Equals(stripped, displayName, StringComparison.Ordinal)
+            && canon.TryGetValue(stripped, out canonical)
+                ? canonical
+                : displayName;
     }
 
     private static bool Covers(int charStart, int charEnd, int offset) =>
