@@ -1,0 +1,504 @@
+{
+  "run": "gate-traveler-14",
+  "head": "7db233cbc3c366c2b41c7f430194a1a23888d625",
+  "capturedAt": "2026-12-02T19:15:17.1565941+00:00",
+  "entries": [
+    {
+      "name": "nvidia-01",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-02",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-03",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-04",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-05",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-06",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-07",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-08",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-09",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-10",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-11",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-12",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-13",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-14",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-15",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-16",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-17",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-18",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-19",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    }
+  ],
+  "concurrency": 4,
+  "chapters": [
+    {
+      "fixture": "gate-traveler/14-new-york-is-not-a-city-its-a-world.json",
+      "sourceSpine": 17,
+      "title": "Chapter 14: New York Is Not a City, It\u2019s a World",
+      "index": 0,
+      "keyed": [
+        {
+          "text": "\u201CHello?\u201D",
+          "spineIndex": 0,
+          "charStart": 1189,
+          "charEnd": 1197
+        },
+        {
+          "text": "\u201CIs this Dr. John Rue?\u201D",
+          "spineIndex": 0,
+          "charStart": 1199,
+          "charEnd": 1222
+        },
+        {
+          "text": "\u201CYes, this is Dr. Rue. Who\u2019s calling?\u201D",
+          "spineIndex": 0,
+          "charStart": 1256,
+          "charEnd": 1294
+        },
+        {
+          "text": "\u201CGood morning. This is Detective Marcus Hanigen with the Chicago PD. Is now a good time to talk? I have a few questions regarding last night.\u201D",
+          "spineIndex": 0,
+          "charStart": 1296,
+          "charEnd": 1438
+        },
+        {
+          "text": "\u201CHow do I know you\u2019re really a police officer?\u201D",
+          "spineIndex": 0,
+          "charStart": 1467,
+          "charEnd": 1514
+        },
+        {
+          "text": "\u201CMy badge number is 3489217. You can call the station to verify. I\u2019ll call you back once you\u2019ve confirmed.\u201D",
+          "spineIndex": 0,
+          "charStart": 1516,
+          "charEnd": 1623
+        },
+        {
+          "text": "\u201CNo, it\u2019s okay,\u201D I said finally.",
+          "spineIndex": 0,
+          "charStart": 1651,
+          "charEnd": 1683
+        },
+        {
+          "text": "\u201CWhat did you need to know?\u201D",
+          "spineIndex": 0,
+          "charStart": 1684,
+          "charEnd": 1712
+        },
+        {
+          "text": "\u201CWhere were you last night?\u201D",
+          "spineIndex": 0,
+          "charStart": 1714,
+          "charEnd": 1742
+        },
+        {
+          "text": "\u201CLast night?\u201D",
+          "spineIndex": 0,
+          "charStart": 1744,
+          "charEnd": 1757
+        },
+        {
+          "text": "\u201CI was here in New York. What\u2019s this about?\u201D",
+          "spineIndex": 0,
+          "charStart": 1801,
+          "charEnd": 1845
+        },
+        {
+          "text": "\u201CI\u2019m afraid I can\u2019t disclose that right now. Can you give me more details about your whereabouts?\u201D",
+          "spineIndex": 0,
+          "charStart": 1847,
+          "charEnd": 1945
+        },
+        {
+          "text": "\u201CI\u2019ve been in New York for the past three days,\u201D I said, rubbing a hand over my face.",
+          "spineIndex": 0,
+          "charStart": 1947,
+          "charEnd": 2032
+        },
+        {
+          "text": "\u201CI flew in on Monday. If you need proof, I have my plane ticket and hotel registration.\u201D",
+          "spineIndex": 0,
+          "charStart": 2033,
+          "charEnd": 2121
+        },
+        {
+          "text": "\u201CYes, please. Can you share that information with me?\u201D",
+          "spineIndex": 0,
+          "charStart": 2123,
+          "charEnd": 2177
+        },
+        {
+          "text": "\u201CSure,\u201D I said, already pulling up my email.",
+          "spineIndex": 0,
+          "charStart": 2287,
+          "charEnd": 2331
+        },
+        {
+          "text": "\u201CI flew in on American Airlines, flight AA123, and I\u2019ve been staying at the Midtown Hotel. I checked in right after I landed. Do you need anything else?\u201D",
+          "spineIndex": 0,
+          "charStart": 2332,
+          "charEnd": 2485
+        },
+        {
+          "text": "\u201CThat should be enough for now. Thank you, Dr. Rue.\u201D",
+          "spineIndex": 0,
+          "charStart": 2487,
+          "charEnd": 2539
+        },
+        {
+          "text": "\u201COkay, but can you at least tell me why you\u2019re asking?\u201D",
+          "spineIndex": 0,
+          "charStart": 2541,
+          "charEnd": 2596
+        },
+        {
+          "text": "\u201CI\u2019m afraid I can\u2019t discuss it at this time. We\u2019ll be in touch if we need more information. Have a good day.\u201D",
+          "spineIndex": 0,
+          "charStart": 2598,
+          "charEnd": 2707
+        },
+        {
+          "text": "While spells involved \u201Cflexing\u201D my mana to cast them, skills didn\u2019t, even though they used mana too, just a lot less.",
+          "spineIndex": 0,
+          "charStart": 3057,
+          "charEnd": 3174
+        },
+        {
+          "text": "The more accurate way to describe skills would be that I had to \u201Cflex\u201D my intention.",
+          "spineIndex": 0,
+          "charStart": 3175,
+          "charEnd": 3259
+        },
+        {
+          "text": "\u201CMind pulling that one out?\u201D",
+          "spineIndex": 0,
+          "charStart": 3970,
+          "charEnd": 3998
+        },
+        {
+          "text": "\u201CHow much?\u201D",
+          "spineIndex": 0,
+          "charStart": 4168,
+          "charEnd": 4179
+        },
+        {
+          "text": "\u201CNinety-five.\u201D",
+          "spineIndex": 0,
+          "charStart": 4181,
+          "charEnd": 4195
+        },
+        {
+          "text": "\u201CI can offer you a good deal on the diamonds.\u201D",
+          "spineIndex": 0,
+          "charStart": 4234,
+          "charEnd": 4280
+        },
+        {
+          "text": "\u201CNo thanks.\u201D",
+          "spineIndex": 0,
+          "charStart": 4282,
+          "charEnd": 4294
+        },
+        {
+          "text": "\u201CKeep the five.\u201D",
+          "spineIndex": 0,
+          "charStart": 4345,
+          "charEnd": 4361
+        },
+        {
+          "text": "\u201CYou a reseller?\u201D",
+          "spineIndex": 0,
+          "charStart": 4409,
+          "charEnd": 4426
+        },
+        {
+          "text": "\u201CSomething like that.\u201D",
+          "spineIndex": 0,
+          "charStart": 4428,
+          "charEnd": 4450
+        },
+        {
+          "text": "Thinking back, between the life insurance, trust fund, house sale, my savings, the cars, and my in-laws\u2019 \u201Cgift,\u201D I had spent over a million dollars in the past year.",
+          "spineIndex": 0,
+          "charStart": 7255,
+          "charEnd": 7420
+        },
+        {
+          "text": "Her smile, how she used to punch my arm and call me \u201Cchamp,\u201D her expression when I came back with dirty or torn clothes, and the negotiations we used to have about dessert.",
+          "spineIndex": 0,
+          "charStart": 10157,
+          "charEnd": 10329
+        },
+        {
+          "text": "\u201CI hope you\u2019re not pissed over what I did to your parents,\u201D I said.",
+          "spineIndex": 0,
+          "charStart": 10719,
+          "charEnd": 10786
+        },
+        {
+          "text": "\u201CIn my defense, they deserved it and much more.\u201D",
+          "spineIndex": 0,
+          "charStart": 10787,
+          "charEnd": 10835
+        },
+        {
+          "text": "\u201CYeah, I love you too, baby, and still miss you every day.\u201D",
+          "spineIndex": 0,
+          "charStart": 10870,
+          "charEnd": 10929
+        }
+      ]
+    }
+  ],
+  "result": {
+    "characters": [
+      {
+        "id": "Protagonist (ch. 1)",
+        "displayName": "Protagonist (ch. 1)",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 1189,
+            "charEnd": 1197
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1256,
+            "charEnd": 1294
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1467,
+            "charEnd": 1514
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1651,
+            "charEnd": 1683
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1684,
+            "charEnd": 1712
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1744,
+            "charEnd": 1757
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1801,
+            "charEnd": 1845
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1947,
+            "charEnd": 2032
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2033,
+            "charEnd": 2121
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2287,
+            "charEnd": 2331
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2332,
+            "charEnd": 2485
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2541,
+            "charEnd": 2596
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3057,
+            "charEnd": 3174
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3175,
+            "charEnd": 3259
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3970,
+            "charEnd": 3998
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4282,
+            "charEnd": 4294
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4345,
+            "charEnd": 4361
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4428,
+            "charEnd": 4450
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7255,
+            "charEnd": 7420
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10157,
+            "charEnd": 10329
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10719,
+            "charEnd": 10786
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10787,
+            "charEnd": 10835
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10870,
+            "charEnd": 10929
+          }
+        ]
+      },
+      {
+        "id": "Detective Marcus Hanigen",
+        "displayName": "Detective Marcus Hanigen",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 1199,
+            "charEnd": 1222
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1296,
+            "charEnd": 1438
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1516,
+            "charEnd": 1623
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1714,
+            "charEnd": 1742
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1847,
+            "charEnd": 1945
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2123,
+            "charEnd": 2177
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2487,
+            "charEnd": 2539
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2598,
+            "charEnd": 2707
+          }
+        ]
+      },
+      {
+        "id": "Pawnshop Clerk (ch. 1)",
+        "displayName": "Pawnshop Clerk (ch. 1)",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 4168,
+            "charEnd": 4179
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4181,
+            "charEnd": 4195
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4234,
+            "charEnd": 4280
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4409,
+            "charEnd": 4426
+          }
+        ]
+      }
+    ],
+    "unknownSpans": [],
+    "failedBlocks": []
+  },
+  "elapsedMs": 10803
+}
