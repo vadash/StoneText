@@ -1,0 +1,303 @@
+{
+  "runs": {
+    "wave-1-12": [
+      "gate-traveler/01-wait-what.json",
+      "gate-traveler/02-mapping-the-new-reality.json",
+      "gate-traveler/03-op-mc-me.json",
+      "gate-traveler/04-a-new-kind-of-farmer.json",
+      "gate-traveler/05-a-different-perspective.json",
+      "gate-traveler/06-when-pride-hurts-more-than-training.json",
+      "gate-traveler/07-medicine-to-magic.json",
+      "gate-traveler/08-destination-perfect-boredom.json",
+      "gate-traveler/09-the-manuals-are-missing-vital-information.json",
+      "gate-traveler/10-judgmental-text-box.json",
+      "gate-traveler/11-shopping-for-another-world.json",
+      "gate-traveler/12-anger-management-by-the-cubic-meter.json"
+    ],
+    "metaworld-17-19": [
+      "metaworld/17-chapter-9-back-to-school.json",
+      "metaworld/18-chapter-9-back-to-school-2.json",
+      "metaworld/19-chapter-10-changes.json"
+    ],
+    "sky-pride-22-23": [
+      "sky-pride/22-silently-taking-a-life.json",
+      "sky-pride/23-mission-demon.json"
+    ],
+    "gate-traveler-14": [
+      "gate-traveler/14-new-york-is-not-a-city-its-a-world.json"
+    ],
+    "gate-traveler-interlude-1": [
+      "gate-traveler/11-interlude-1-the-very.json"
+    ],
+    "hundred-reigns-252": [
+      "hundred-reigns/252-the-workshop-of-horrors-11.json"
+    ],
+    "metaworld-1": [
+      "metaworld/01-some-things-begin-somethings-end.json"
+    ],
+    "villain-12": [
+      "villain/12-chapter-12.json"
+    ],
+    "sky-pride-14": [
+      "sky-pride/14-dressing-human.json"
+    ],
+    "princess-void-4-26": [
+      "princess-void/26-callously-stated.json"
+    ],
+    "princess-void-4-37": [
+      "princess-void/37-i-do.json"
+    ]
+  },
+  "chapters": [
+    {
+      "path": "gate-traveler/01-wait-what.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 3,
+      "title": "Chapter 1: Wait, What?",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/02-mapping-the-new-reality.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 4,
+      "title": "Chapter 2: Mapping the New Reality",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/03-op-mc-me.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 5,
+      "title": "Chapter 3: OP MC? Me?",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/04-a-new-kind-of-farmer.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 6,
+      "title": "Chapter 4: A New Kind of Farmer",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/05-a-different-perspective.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 7,
+      "title": "Chapter 5: A Different Perspective",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/06-when-pride-hurts-more-than-training.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 8,
+      "title": "Chapter 6: When Pride Hurts More Than Training",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/07-medicine-to-magic.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 9,
+      "title": "Chapter 7: Medicine to Magic",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/08-destination-perfect-boredom.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 10,
+      "title": "Chapter 8: Destination: Perfect Boredom",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/11-interlude-1-the-very.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 11,
+      "title": "Interlude 1: The [Very] Difficult Childhood of Guar Shum",
+      "cases": [
+        "gate-traveler-interlude-1"
+      ]
+    },
+    {
+      "path": "gate-traveler/09-the-manuals-are-missing-vital-information.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 12,
+      "title": "Chapter 9: The “Manuals” are Missing Vital Information!",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/10-judgmental-text-box.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 13,
+      "title": "Chapter 10: Judgmental Text Box",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/11-shopping-for-another-world.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 14,
+      "title": "Chapter 11: Shopping for Another World",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/12-anger-management-by-the-cubic-meter.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 15,
+      "title": "Chapter 12: Anger Management by the Cubic Meter",
+      "cases": [
+        "wave-1-12"
+      ]
+    },
+    {
+      "path": "gate-traveler/14-new-york-is-not-a-city-its-a-world.json",
+      "book": "The Gate Traveler",
+      "sourceEpub": "R:/media/audiobooks/The Gate Traveler/The_Gate_Traveler_Book_01_to_07.epub",
+      "sourceSpine": 17,
+      "title": "Chapter 14: New York Is Not a City, It’s a World",
+      "cases": [
+        "gate-traveler-14"
+      ]
+    },
+    {
+      "path": "hundred-reigns/252-the-workshop-of-horrors-11.json",
+      "book": "The Hundred Reigns",
+      "sourceEpub": "R:/media/audiobooks/The Hundred Reigns/The_Hundred_Reigns_SAMPLE_2.epub",
+      "sourceSpine": 2,
+      "title": "Chapter 252: The Workshop of Horrors (11)",
+      "cases": [
+        "hundred-reigns-252"
+      ]
+    },
+    {
+      "path": "metaworld/01-some-things-begin-somethings-end.json",
+      "book": "Metaworld",
+      "sourceEpub": "R:/media/audiobooks/Metaworld HopeCore/Metaworld_HopeCore_001_to_116_arc3_end.epub",
+      "sourceSpine": 4,
+      "title": "Chapter 1 - Some Things Begin, Somethings End",
+      "cases": [
+        "metaworld-1"
+      ]
+    },
+    {
+      "path": "metaworld/17-chapter-9-back-to-school.json",
+      "book": "Metaworld",
+      "sourceEpub": "R:/media/audiobooks/Metaworld HopeCore/Metaworld_HopeCore_001_to_116_arc3_end.epub",
+      "sourceSpine": 17,
+      "title": "CHAPTER 9 - Back to School",
+      "cases": [
+        "metaworld-17-19"
+      ]
+    },
+    {
+      "path": "metaworld/18-chapter-9-back-to-school-2.json",
+      "book": "Metaworld",
+      "sourceEpub": "R:/media/audiobooks/Metaworld HopeCore/Metaworld_HopeCore_001_to_116_arc3_end.epub",
+      "sourceSpine": 18,
+      "title": "Chapter 9 - Back to School (2)",
+      "cases": [
+        "metaworld-17-19"
+      ]
+    },
+    {
+      "path": "metaworld/19-chapter-10-changes.json",
+      "book": "Metaworld",
+      "sourceEpub": "R:/media/audiobooks/Metaworld HopeCore/Metaworld_HopeCore_001_to_116_arc3_end.epub",
+      "sourceSpine": 19,
+      "title": "CHAPTER 10 - Changes",
+      "cases": [
+        "metaworld-17-19"
+      ]
+    },
+    {
+      "path": "villain/12-chapter-12.json",
+      "book": "Villain",
+      "sourceEpub": "R:/media/audiobooks/_harem/Villain The Play of Destiny/Villain The Play of Destiny - Copy.epub",
+      "sourceSpine": 13,
+      "title": "Chapter 12",
+      "cases": [
+        "villain-12"
+      ]
+    },
+    {
+      "path": "sky-pride/14-dressing-human.json",
+      "book": "Sky Pride",
+      "sourceEpub": "R:/media/audiobooks/Sky_Pride/Sky_Pride_volume_01_to_07.epub",
+      "sourceSpine": 15,
+      "title": "Chapter 14- Dressing Human",
+      "cases": [
+        "sky-pride-14"
+      ]
+    },
+    {
+      "path": "sky-pride/22-silently-taking-a-life.json",
+      "book": "Sky Pride",
+      "sourceEpub": "R:/media/audiobooks/Sky_Pride/Sky_Pride_volume_01_to_07.epub",
+      "sourceSpine": 24,
+      "title": "Chapter 22- Silently Taking a Life",
+      "cases": [
+        "sky-pride-22-23"
+      ]
+    },
+    {
+      "path": "sky-pride/23-mission-demon.json",
+      "book": "Sky Pride",
+      "sourceEpub": "R:/media/audiobooks/Sky_Pride/Sky_Pride_volume_01_to_07.epub",
+      "sourceSpine": 25,
+      "title": "Chapter 23- Mission Demon",
+      "cases": [
+        "sky-pride-22-23"
+      ]
+    },
+    {
+      "path": "princess-void/26-callously-stated.json",
+      "book": "Princess of the Void",
+      "sourceEpub": "R:/media/audiobooks/_harem/Princess of the Void/Princess of the Void - Volumes 1-5.epub",
+      "sourceSpine": 126,
+      "title": "4.26. Callously Stated",
+      "cases": [
+        "princess-void-4-26"
+      ]
+    },
+    {
+      "path": "princess-void/37-i-do.json",
+      "book": "Princess of the Void",
+      "sourceEpub": "R:/media/audiobooks/_harem/Princess of the Void/Princess of the Void - Volumes 1-5.epub",
+      "sourceSpine": 137,
+      "title": "4.37. I Do",
+      "cases": [
+        "princess-void-4-37"
+      ]
+    }
+  ]
+}
