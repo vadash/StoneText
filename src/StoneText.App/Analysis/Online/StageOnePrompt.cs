@@ -8,50 +8,43 @@ namespace StoneText.App.Analysis.Online;
 public static class StageOnePrompt
 {
     public const string Role = """
-stage 1: find only the characters who actually **speak**, **think**, or emit **system text** in <lines>, then assign each keyed line to its local speaker.
+stage 1: find only the characters who actually **speak**, **think**, or emit **system text** in <lines>, then assign each keyed line.
 
 method:
-* read <lines> in order; a "[key]" line is a candidate: a character utterance ("S#" / "U") or narrator text ("N"); a bare line is narration context.
-* a keyed line may mix narration with speech; assign it to the character who speaks, thinks, or emits the system text.
-* use local ids "S1", "S2", ... in first-appearance order; "U" means an unidentifiable speaker whose text has no speech tag, name, or role; "N" means narrator-coded non-utterance text.
-* "N" never appears in "speakers"; **scare quotes**, titles, signs, written text, author notes, and non-system brackets are "N" even when the line names a character or "I"; real speech, thought, or system text -> its speaker or "System", never "N".
-* "System" is only a system, interface, quest, or status notice. Telepathy and ordinary thoughts belong to the thinker, never to "System".
-* a mentioned-only name, a vocative, a possessive, or a name inside another speaker's quote is not a speaker and not an alias.
-* merge obvious aliases of one speaker into one entry; keep "name" as the best proper name and omit it from "aliases"; never merge distinct speakers.
-* mark "proper" true whenever "name" is a real personal proper name, even for the "I" viewpoint narrator; roles, descriptions, crowds, "Protagonist", and system labels are false.
+* read <lines> in order; a "[key]" line is a candidate (a character utterance "S#"/"U", or narrator text "N"); unkeyed lines and <prev> are context only.
+* use local ids "S1", "S2", ... in first-appearance order; "U" is an unidentifiable voice with no name or role; "N" is narrator-coded non-utterance text; neither "U" nor "N" appears in "speakers".
+* **scare quotes**, titles, signs, written text, author notes, non-system brackets, and narrative emphasis -> **"N"**, even when the line names a character or "I"; real speech, direct inner thought, or system notices -> their speaker or "System".
+* exclude mentioned-only names, vocatives, possessives, and names quoted inside another's speech; never merge distinct scene speakers.
+* mark "proper" true for personal proper names (even for the "I" narrator); roles, bare ranks or titles, descriptions, crowds, "Protagonist", and system labels are false.
 """;
 
     public const string Rules = """
 ## What counts as a speaker
-* a character who speaks, thinks, or emits system text in <lines> -> include as a local speaker.
-* mentioned-only names -> skip; they are neither speakers nor aliases.
-* vocatives inside a quote ("Ajax, hold the gate.") -> skip the addressed name.
-* possessives ("Grant's sword") -> skip the owner name unless that character also speaks or thinks.
-* names inside another speaker's quote -> skip; quoting a name does not make that name a speaker.
-* an unnamed role, profession, kinship label, or crowd -> declare its own "S#" speaker with "proper" false (never send a named role to "U"): capitalize a **standalone** role label ("Manager", "Guard", "Paramedic", "Lawyer"), and keep natural lowercase on possessive or descriptive phrases ("Mara's father", "Mara's mother", "the tall guard").
-* distinct speakers in a scene (including unnamed roles and kinship speakers like "Grandpa") -> keep each as its own "S#" speaker; never merge an unnamed role or addressee into the narrator or another speaker.
-* "U" is only for an unidentifiable voice with no name, title, or role in the text (e.g., "someone barked" or untagged speech).
-* system, interface, quest, or status notices -> include the emitting label as a speaker; that label is "System" only for such notices. Telepathy and ordinary thoughts belong to the thinker, never to "System".
+* character who speaks, thinks, or emits system text in <lines> -> declare as a local speaker "S#".
+* mentioned-only name, vocative ("Ajax, hold the gate."), possessive ("Grant's sword"), or name inside another speaker's quote -> context only, outside speakers and aliases.
+* distinct speakers in a scene -> keep each as its own "S#" entry; never merge an addressee or role into the narrator or another speaker.
+* unnamed role, profession, or crowd -> declare its own "S#" speaker with "proper" false (never send a named role to "U"): capitalize a **standalone** role noun ("Manager", "Guard", "Captain"), and keep source casing on descriptive or possessive phrases ("the tall guard", "Grant's father").
+* unidentifiable voice with no name or role in the text (e.g., "someone barked" or untagged speech) -> assign **"U"**.
+* system, interface, quest, status, or alert notice -> declare its emitting label (or "System"); telepathy and ordinary inner thoughts -> thinker speaker, never "System".
 
 ## Local ids and assignments
-* local ids -> "S1", "S2", ... in first-appearance order; "U" means an unidentifiable speaker whose text has no speech tag, name, or role; "N" means narrator text; neither "U" nor "N" appears in "speakers".
-* **every** keyed line ("[key] text") -> exactly one assignment: "S#" for an identified speaker, "U" for unidentifiable speech or thought, "N" for narrator text; never omit a keyed line.
-* real speech, thought, or system notice -> its speaker or "System"; never "N".
-* **scare quote**, quoted term, title, sign, written text, author note, non-system bracket, or italicized narrative emphasis (even naming a character or "I", or using "thought/felt/knew/realized" indirectly) -> **"N"**.
-* direct spoken dialogue or direct inner monologue (quoted or standalone italicized thought) -> its speaker; narration that only mentions a quote, name, title, sign, or written text -> **"N"**.
-* unkeyed line and <prev> -> context only, outside assignments and speakers.
-* speech tag or action beat beside a keyed line -> use it to identify that line's speaker.
+* **every** keyed line ("[key] text") -> map to one code ("S#", "U", or "N"); never omit a keyed line.
+* unkeyed lines and <prev> -> context only, outside assignments and speakers.
+* **scare quote**, quoted term, title, sign, written text, author note, non-system bracket, or italicized narrative emphasis (even naming a character or "I", or using indirect verbs like "thought/felt/knew/realized") -> **"N"**.
+* **direct spoken dialogue**, **direct inner monologue** (quoted or standalone italicized thought), or **system notice** -> assign to the speaking, thinking, or system speaker (or "U" if unidentifiable).
+* adjacent speech tag or action beat -> use it to identify the keyed line's speaker.
 
 ## Cast hints
-* known-cast, recent-cast, and scene-cast lines -> naming hints only; never assign narration or another named character to a cast name without evidence in <lines> or <prev>.
-* first-person "I" -> when <lines>, <prev>, or the block's cast context identifies the narrator's personal name, emit that full personal name for the "I" speaker; emit "Protagonist" only when the narrator stays unnamed.
+* <known_cast>, <recent_cast>, and <scene_cast> -> naming hints only; never assign narration or another named speaker to a cast name without evidence in <lines> or <prev>.
+* first-person "I" -> when <lines>, <prev>, or the block's cast context identifies the narrator's personal name, use that name for the "I" speaker; emit "Protagonist" only when the narrator stays unnamed.
 
 ## Speaker fields
-* "name": the speaker's **primary personal name** as most often used in speech tags and narration (e.g., keep "Mara" when narration calls her Mara even if a full surname appears once; keep "Guar Shum" when the heading introduces the speaker that way), keeping exact source script and spelling; strip rank or honorific prefixes ("Princess", "Senior Brother", "Captain") into "aliases".
+* "name": the speaker's **primary personal name** most used in speech tags and narration, keeping exact source script and spelling (preserve an established multi-word full name rather than dropping its first or last part; leave a rare one-off surname in "aliases").
+* rank, honorific, or title prefix (e.g., "Captain", "Princess") -> omit prefix from "name" and list the titled form in "aliases".
 * "aliases": other personal names, rarer surnames, or titled forms for the same speaker, excluding "name".
 * "gender": strictly "male", "female", or "unknown".
 * "viewpoint": true only for the first-person "I" narrator of the block, otherwise false.
-* "proper": true for a personal proper name or established kinship name used as that character's name (Keith, Grant, Grandpa), even for the "I" viewpoint narrator; false only for an unnamed role, profession, bare rank or title (Manager, Senior, Guard, Onlookers), "Protagonist", and system labels.
+* "proper": true for a personal proper name or an established capitalized family moniker used as a character's name (e.g., "Keith", "Grant", "Mom"), even for the "I" narrator; false for an unnamed role, profession, bare rank or title ("Manager", "Captain", "Guard", "Onlookers"), "Protagonist", and system labels.
 """;
 
     public const string SchemaText = """
@@ -74,9 +67,7 @@ method:
   }
 }
 
-* **speakers**: only characters who actually speak, think, or emit system text in <lines>; "U" and "N" are never declared here.
-* **assignments**: every keyed line maps to a local speaker id, "U", or "N"; never omit a keyed line. A line with real speech, thought, or system text never maps to "N".
-* **ids**: "S1", "S2", ... are block-local; never reuse a roster id or invent a name.
+* ids "S1", "S2", ... are block-local; "U" and "N" never appear in "speakers".
 """;
 
     public static IReadOnlyList<OnlinePromptExample> GetExamples() =>
