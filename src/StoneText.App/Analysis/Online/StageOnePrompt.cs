@@ -41,20 +41,21 @@ method:
 * a keyed line whose only quoted material is a scare quote has no utterance -> assign it to "N", not to "U"; "U" is only for real speech, thought, or system text whose speaker cannot be identified.
 * scare quotes inside first-person "I" narration go to "N", not to a speaker id and not to "U".
 * line without a key -> context only; never an assignment target and never a source of a speaker.
-* keyed line that mixes narration with a quote or thought -> assign only the speaking, thinking, or system character.
+* narrative sentence with a scare quote, quoted term, title, sign, written text, or italicized narrative emphasis (even naming a character or "I", or using "thought/felt/knew/realized" indirectly) -> **"N"**.
+* direct spoken dialogue, direct inner monologue (quoted or standalone italicized thought), or system notice -> assign to the speaking, thinking, or system character.
 * a keyed line with no identifiable speaker -> assign its key to "U"; never omit a keyed line from "assignments".
 * narration may identify a speaker through a speech tag or action beat; use it to assign the adjacent keyed line.
 
 ## Cast hints
 * known-cast, recent-cast, and scene-cast lines list nearby speaker names and genders -> naming hints only, never force-fits; use a listed name only when <lines> or <prev> confirms it. A narration line is never assigned to a cast name just because the cast lists it.
-* first-person "I" -> resolve to a listed cast name only when pronouns, gender, or context confirm it; otherwise emit "Protagonist".
+* first-person "I" -> when <lines>, <prev>, or cast hints confirm the narrator's personal name, emit that core name (and merge "I" into that speaker); emit "Protagonist" only when the narrator stays unnamed.
 
 ## Speaker fields
-* "name": best proper name, keeping the source script and spelling.
-* "aliases": other proper names or titles for the same speaker, excluding "name".
+* "name": core personal name in the exact source script and spelling; honorific or rank prefixes ("Dr.", "Princess", "Senior Brother") -> titled form in "aliases"; full given+surname shown in the heading or <lines> ("Guar Shum") -> full name in "name".
+* "aliases": other personal names or titled forms for the same speaker, excluding "name".
 * "gender": strictly "male", "female", or "unknown".
 * "viewpoint": true only for the first-person "I" narrator of the block, otherwise false.
-* "proper": true whenever "name" is a real personal proper name (Keith, Grant, Aunt May), even when that speaker is the "I" viewpoint narrator; false only for an unnamed role, profession, description, or crowd (Manager, the guard, Onlookers), and always false for "Protagonist" and system labels.
+* "proper": true for a personal proper name or established kinship name used as that character's name (Keith, Grant, Grandpa), even for the "I" viewpoint narrator; false only for an unnamed role, profession, bare rank or title (Manager, Senior, the guard, Onlookers), "Protagonist", and system labels.
 """;
 
     public const string SchemaText = """
@@ -64,7 +65,7 @@ method:
     {
       "id": "S1",
       "name": "Best Name",
-      "aliases": ["Other Name", "Title"],
+      "aliases": ["Other Name", "Titled Name"],
       "gender": "male",
       "viewpoint": false,
       "proper": true
@@ -77,7 +78,6 @@ method:
   }
 }
 
-* **reasoning**: null or one short note about an ambiguous or corrected assignment.
 * **speakers**: only characters who actually speak, think, or emit system text in <lines>; "U" and "N" are never declared here.
 * **assignments**: every keyed line maps to a local speaker id, "U", or "N"; never omit a keyed line. A line with real speech, thought, or system text never maps to "N".
 * **ids**: "S1", "S2", ... are block-local; never reuse a roster id or invent a name.
@@ -127,9 +127,10 @@ Grant folded his hands in his lap.
             "(EN/StageOne)"),
         new(
             """
-[k1] From the name tag, she was apparently in a place called “St Marten’s Children’s Hospital”.
-[k2] The “manuals” left out vital information!
-[k3] “Wait,” Lana said.
+[k1] Mara stared at the “manuals” on the desk.
+[k2] I walked past the “Closed” sign.
+[k3] Grant realized *nobody* was coming back.
+[k4] “Wait,” Lana said.
 """.Trim(),
             """
 {
@@ -147,7 +148,8 @@ Grant folded his hands in his lap.
   "assignments": {
     "k1": "N",
     "k2": "N",
-    "k3": "S1"
+    "k3": "N",
+    "k4": "S1"
   }
 }
 """.Trim(),

@@ -41,6 +41,7 @@ internal static class NameBlocklist
         "majesty", "highness", "princess", "prince", "king", "queen", "emperor", "empress",
         "duke", "duchess", "baron", "baroness", "count", "countess", "marquess", "lord",
         "lady", "sergeant", "corporal", "brigadier", "general", "admiral", "doctor",
+        "senior", "junior",
     };
 
     private static readonly HashSet<string> RoleLabels = new(StringComparer.OrdinalIgnoreCase)

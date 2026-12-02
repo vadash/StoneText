@@ -319,4 +319,19 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal("System", system.CharacterId);
         Assert.Equal(2, system.PassageCount);
     }
+
+    [Fact]
+    public void Bare_senior_rank_gets_a_chapter_suffix_even_when_flagged_proper()
+    {
+        var senior = new StageOneOccurrence(
+            0, 0, "S1", "Senior", [], [], "male", false, [0], ["a"],
+            [new SourceSpan(0, 0, 1)], Proper: true);
+        var cluster = new SpeakerCluster(0, "senior", isSystem: false, isFoldable: true);
+        cluster.Add(senior, 0);
+
+        AnalysisResult result = SpeakerClusters.Project([cluster], []);
+
+        CharacterReview row = Assert.Single(result.Characters);
+        Assert.Equal("Senior (ch. 1)", row.DisplayName);
+    }
 }
