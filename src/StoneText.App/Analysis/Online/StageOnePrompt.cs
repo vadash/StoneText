@@ -15,6 +15,7 @@ method:
 * a keyed line may mix narration with speech; assign it to the character who speaks, thinks, or emits the system text.
 * use local ids "S1", "S2", ... in first-appearance order; "U" means an unknown or unnamed speaker, and "N" means narrator-coded non-utterance text.
 * "N" never appears in "speakers". A keyed line with any real speech, thought, or system text always goes to that speaker or to the System label, never to "N"; use "N" only for a marker that is not an utterance: scare quotes, titles, signs, written text, author notes, or non-system brackets. A pair of quote marks around a single word or short term inside an otherwise unquoted sentence is a scare quote; that line is "N" unless the same line also contains real dialogue in quotation marks. A keyed sentence that only mentions a quoted name, term, title, sign, or written text inside ordinary narration is "N", even when the sentence names or concerns the viewpoint character, and even in first-person narration. Scare quotes inside first-person "I" narration are "N", not a speaker id.
+* a keyed line whose only quoted material is a scare quote has no utterance; assign it to "N", not to "U". "U" is only for real speech, thought, or system text whose speaker cannot be identified.
 * "System" is only a system, interface, quest, or status notice. Telepathy and ordinary thoughts belong to the thinker, never to "System".
 * a mentioned-only name, a vocative, a possessive, or a name inside another speaker's quote is not a speaker and not an alias.
 * merge obvious aliases of one speaker into one entry; keep "name" as the best proper name and omit it from "aliases".
@@ -37,6 +38,7 @@ method:
 * precedence: a keyed line with any real speech, thought, or system text always goes to that speaker or the System label, never to "N"; "N" is only for a marker that is not an utterance: scare quotes, titles, signs, written text, author notes, or non-system brackets.
 * a keyed sentence that only mentions a quoted name, term, title, sign, or written text inside ordinary narration is "N", even when the sentence names or concerns the viewpoint character, and even in first-person narration. A keyed sentence with real speech, thought, or system text still goes to that speaker or to "System".
 * a pair of quote marks around a single word or short term inside an otherwise unquoted sentence is a scare quote; that line is "N" unless the same line also contains real dialogue in quotation marks. Real speech, thought, or system text still wins.
+* a keyed line whose only quoted material is a scare quote has no utterance -> assign it to "N", not to "U"; "U" is only for real speech, thought, or system text whose speaker cannot be identified.
 * scare quotes inside first-person "I" narration go to "N", not to a speaker id and not to "U".
 * line without a key -> context only; never an assignment target and never a source of a speaker.
 * keyed line that mixes narration with a quote or thought -> assign only the speaking, thinking, or system character.
