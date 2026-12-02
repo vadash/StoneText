@@ -12,9 +12,10 @@ using Xunit;
 namespace StoneText.App.Tests.Analysis.Online;
 
 /// <summary>
-/// The online wire at the transport seam: OpenAI-compatible bodies, SSE aggregation, entry
-/// failover in line order, the 429 park on a scripted clock, the concurrency cap, and failures
-/// that name the entries and the block.
+/// The online wire at the transport seam: OpenAI-compatible bodies, SSE aggregation, round-robin
+/// entry starts with per-entry 429 cooldowns, failover across cooling and permanently failed
+/// entries, the two-cycle cooldown cap, the concurrency cap, and failures that name the entries
+/// and the block.
 /// </summary>
 public sealed class OnlineWireClientTests
 {
@@ -320,66 +321,157 @@ public sealed class OnlineWireClientTests
     }
 
     [Fact]
-    public async Task Rate_limit_parks_then_retries_the_same_entry()
+    public async Task Round_robin_starts_rotate_across_entries()
     {
-        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        DateTimeOffset now = start;
-        var sleeps = new List<TimeSpan>();
         var handler = new ScriptedHandler(
-            new ScriptedReply(
-                (HttpStatusCode)429,
-                ErrorBody("slow down", "rate"),
-                new Dictionary<string, string> { ["retry-after-ms"] = "2000" }),
-            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("ok")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("ok")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("ok")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("ok")));
         using var http = new HttpClient(handler);
         using OnlineWireClient client = Client(
             http,
-            [Entry("primary")],
-            clock: () => now,
-            delay: (wait, _) =>
-            {
-                now += wait;
-                sleeps.Add(wait);
-                return Task.CompletedTask;
-            });
+            [
+                Entry("a", url: "https://a.example.com/v1"),
+                Entry("b", url: "https://b.example.com/v1"),
+                Entry("c", url: "https://c.example.com/v1"),
+            ]);
 
-        string result = await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
+        for (int call = 0; call < 4; call++)
+        {
+            Assert.Equal(
+                "ok",
+                await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None));
+        }
 
-        Assert.Equal("kept", result);
-        Assert.Equal(2, handler.Requests.Count);
-        Assert.Equal(handler.Requests[0].Url, handler.Requests[1].Url);
-        Assert.Equal([TimeSpan.FromMilliseconds(3000)], sleeps);
+        Assert.Equal(
+            [
+                "https://a.example.com/v1/chat/completions",
+                "https://b.example.com/v1/chat/completions",
+                "https://c.example.com/v1/chat/completions",
+                "https://a.example.com/v1/chat/completions",
+            ],
+            handler.Requests.Select(request => request.Url));
     }
 
     [Fact]
-    public async Task Rate_limit_parks_bounded_then_moves_to_the_next_entry()
+    public async Task Rate_limit_moves_the_same_call_to_the_next_entry_and_cools_the_first()
     {
-        DateTimeOffset now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        var sleeps = new List<TimeSpan>();
+        var time = new ScriptedTime();
         var handler = new ScriptedHandler(
-            new ScriptedReply((HttpStatusCode)429, ErrorBody("slow", "rate")),
-            new ScriptedReply((HttpStatusCode)429, ErrorBody("slow", "rate")),
-            new ScriptedReply((HttpStatusCode)429, ErrorBody("slow", "rate")),
-            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+            RateLimited(2000),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("one")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("two")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("three")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [
+                Entry("first", url: "https://first.example.com/v1"),
+                Entry("second", url: "https://second.example.com/v1"),
+            ],
+            clock: time.Clock,
+            delay: time.Delay);
+
+        Assert.Equal("one", await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None));
+        Assert.Equal("two", await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None));
+        Assert.Equal("three", await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None));
+
+        Assert.Empty(time.Sleeps);
+        Assert.Equal(4, handler.Requests.Count);
+        Assert.Equal("https://first.example.com/v1/chat/completions", handler.Requests[0].Url);
+        Assert.DoesNotContain(
+            handler.Requests.Skip(1),
+            request => request.Url == "https://first.example.com/v1/chat/completions");
+        Assert.All(
+            handler.Requests.Skip(1),
+            request => Assert.Equal("Bearer key-second", request.Authorization));
+    }
+
+    [Theory]
+    [InlineData(401, 429)]
+    [InlineData(429, 401)]
+    public async Task Mixed_unauthorized_and_rate_limit_fail_without_spinning(int firstStatus, int secondStatus)
+    {
+        var time = new ScriptedTime();
+        var handler = new ScriptedHandler(
+            new ScriptedReply((HttpStatusCode)firstStatus, ErrorBody("nope", "auth"), RetryAfter()),
+            new ScriptedReply((HttpStatusCode)secondStatus, ErrorBody("nope", "auth"), RetryAfter()));
         using var http = new HttpClient(handler);
         using OnlineWireClient client = Client(
             http,
             [Entry("first"), Entry("second")],
-            clock: () => now,
-            delay: (wait, _) =>
-            {
-                now += wait;
-                sleeps.Add(wait);
-                return Task.CompletedTask;
-            });
+            clock: time.Clock,
+            delay: time.Delay);
+
+        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None));
+
+        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
+        Assert.Contains("first", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("second", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("extract-0", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Empty(time.Sleeps);
+    }
+
+    [Fact]
+    public async Task All_entries_cooling_waits_for_the_earliest_cooldown_then_succeeds()
+    {
+        var time = new ScriptedTime();
+        var handler = new ScriptedHandler(
+            RateLimited(1000),
+            RateLimited(2000),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [
+                Entry("first", url: "https://first.example.com/v1"),
+                Entry("second", url: "https://second.example.com/v1"),
+            ],
+            clock: time.Clock,
+            delay: time.Delay);
 
         string result = await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
 
         Assert.Equal("kept", result);
-        Assert.Equal(4, handler.Requests.Count);
-        Assert.Equal(2, sleeps.Count);
-        Assert.Equal("https://llm.example.com/v1/chat/completions", handler.Requests[3].Url);
-        Assert.Equal("Bearer key-second", handler.Requests[3].Authorization);
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.Equal([TimeSpan.FromMilliseconds(2000)], time.Sleeps);
+        Assert.Equal("https://first.example.com/v1/chat/completions", handler.Requests[2].Url);
+    }
+
+    [Fact]
+    public async Task Two_cooldown_cycles_then_visible_rate_limit_failure()
+    {
+        var time = new ScriptedTime();
+        var handler = new ScriptedHandler(
+            RateLimited(1000),
+            RateLimited(1000),
+            RateLimited(1000),
+            RateLimited(1000),
+            RateLimited(1000),
+            RateLimited(1000));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("first"), Entry("second")],
+            clock: time.Clock,
+            delay: time.Delay);
+
+        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None));
+
+        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
+        Assert.Contains("first", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("second", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("extract-0", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("rate limit", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(6, handler.Requests.Count);
+        Assert.Equal(2, time.Sleeps.Count);
+        Assert.All(
+            time.Sleeps,
+            sleep => Assert.Equal(TimeSpan.FromMilliseconds(2000), sleep));
     }
 
     [Fact]
@@ -501,6 +593,28 @@ public sealed class OnlineWireClientTests
             ? null
             : JsonDocument.Parse(kwargsJson).RootElement.Clone();
         return new OnlineEntry(name, url, "key-" + name, "model-x", 16000, 8000, temperature, kwargs);
+    }
+
+    private static ScriptedReply RateLimited(long retryAfterMs) =>
+        new((HttpStatusCode)429, ErrorBody("slow down", "rate"), RetryAfter(retryAfterMs));
+
+    private static Dictionary<string, string> RetryAfter(long retryAfterMs = 2000) =>
+        new() { ["retry-after-ms"] = retryAfterMs.ToString(CultureInfo.InvariantCulture) };
+
+    private sealed class ScriptedTime
+    {
+        internal DateTimeOffset Now { get; private set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        internal List<TimeSpan> Sleeps { get; } = [];
+
+        internal Func<DateTimeOffset> Clock => () => Now;
+
+        internal Func<TimeSpan, CancellationToken, Task> Delay => (wait, _) =>
+        {
+            Now += wait;
+            Sleeps.Add(wait);
+            return Task.CompletedTask;
+        };
     }
 
     private static string ContentBody(string content) =>

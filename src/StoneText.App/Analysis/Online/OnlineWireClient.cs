@@ -11,8 +11,9 @@ namespace StoneText.App.Analysis.Online;
 /// <summary>
 /// The OpenAI-compatible chat completions call for online analysis: Bearer auth per entry,
 /// the entry model and token budget, the call-site temperature over the entry default, the
-/// chat template kwargs passthrough, and the stream toggle. Entries fail over in line order,
-/// 429s park on the shared gate, and every failure names the entries and the block.
+/// chat template kwargs passthrough, and the stream toggle. Calls start at the next entry in
+/// round-robin order and fail over past cooling or failed entries; each entry owns its 429
+/// cooldown, and every failure names the entries and the block.
 /// </summary>
 public sealed class OnlineWireClient : IDisposable
 {
@@ -20,17 +21,17 @@ public sealed class OnlineWireClient : IDisposable
     public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
 
     private static readonly TimeSpan DefaultAttemptTimeout = TimeSpan.FromMinutes(4);
-    private const int RateLimitParksPerEntry = 2;
     private const string EndpointSuffix = "/chat/completions";
     private static readonly ILogger Log = Serilog.Log.ForContext<OnlineWireClient>();
 
     private readonly HttpClient _http;
     private readonly IReadOnlyList<OnlineEntry> _entries;
-    private readonly RateLimitGate _gate;
+    private readonly RateLimitGate[] _gates;
     private readonly string _appDirectory;
     private readonly SemaphoreSlim _inFlight;
     private readonly int _cap;
     private readonly TimeSpan _attemptTimeout;
+    private int _cursor = -1;
 
     /// <summary>
     /// Entry-fixed temperature when every entry pins the same value; null keeps
@@ -89,7 +90,11 @@ public sealed class OnlineWireClient : IDisposable
         _cap = cap;
         _attemptTimeout = attemptTimeout;
         _inFlight = new SemaphoreSlim(_cap, _cap);
-        _gate = new RateLimitGate(clock, delay, _cap);
+        _gates = new RateLimitGate[_entries.Count];
+        for (int index = 0; index < _gates.Length; index++)
+        {
+            _gates[index] = new RateLimitGate(clock, delay, _cap);
+        }
         Log.Information(
             "Online wire {OnlineEvent}: {Entries} entries ({EntryList}); concurrency cap {Concurrency}; app directory {AppDirectory}.",
             "wire-start",
@@ -110,7 +115,8 @@ public sealed class OnlineWireClient : IDisposable
     public sealed record ProbeOutcome(string Content, string Model, int InputTokens, int OutputTokens);
 
     /// <summary>
-    /// Sends one OpenAI-compatible chat call through the entries in line order.
+    /// Sends one OpenAI-compatible chat call starting at the next entry in round-robin order,
+    /// failing over past entries that are cooling or that failed earlier in this call.
     /// </summary>
     /// <param name="messages">The prompt messages in wire order.</param>
     /// <param name="blockName">The caller block, named in every failure.</param>
@@ -133,36 +139,93 @@ public sealed class OnlineWireClient : IDisposable
                 Analysis.AnalysisFailureKind.WorkerReported);
         }
 
-        _gate.SetCeiling(_cap);
+        int start = (int)((uint)Interlocked.Increment(ref _cursor) % (uint)_entries.Count);
         await _inFlight.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            foreach (OnlineEntry entry in _entries)
+            var failed = new bool[_entries.Count];
+            int cycles = 0;
+            while (true)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                string? content = await TryEntryAsync(
-                    entry,
-                    messages,
-                    blockName,
-                    temperature,
-                    streaming,
-                    cancellationToken).ConfigureAwait(false);
-                if (content is not null)
+                for (int offset = 0; offset < _entries.Count; offset++)
                 {
-                    _gate.NoteSuccess();
-                    return content;
+                    int index = (start + offset) % _entries.Count;
+                    if (failed[index])
+                    {
+                        continue;
+                    }
+                    RateLimitGate gate = _gates[index];
+                    if (gate.CooldownRemainingMs > 0)
+                    {
+                        continue;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    EntryOutcome outcome = await TryEntryAsync(
+                        _entries[index],
+                        messages,
+                        blockName,
+                        temperature,
+                        streaming,
+                        cancellationToken).ConfigureAwait(false);
+                    if (outcome.Kind == EntryOutcomeKind.Success)
+                    {
+                        return outcome.Content!;
+                    }
+                    if (outcome.Kind == EntryOutcomeKind.RateLimited)
+                    {
+                        gate.NoteRateLimit(outcome.RetryAfterMs);
+                        continue;
+                    }
+                    failed[index] = true;
                 }
+
+                int failedCount = 0;
+                foreach (bool entryFailed in failed)
+                {
+                    if (entryFailed)
+                    {
+                        failedCount++;
+                    }
+                }
+                if (failedCount > 0)
+                {
+                    throw EntryFailure(blockName);
+                }
+
+                int coolingCount = 0;
+                long earliestMs = long.MaxValue;
+                RateLimitGate? earliest = null;
+                foreach (RateLimitGate gate in _gates)
+                {
+                    long remaining = gate.CooldownRemainingMs;
+                    if (remaining <= 0)
+                    {
+                        continue;
+                    }
+                    coolingCount++;
+                    if (remaining < earliestMs)
+                    {
+                        earliestMs = remaining;
+                        earliest = gate;
+                    }
+                }
+                if (earliest is null || coolingCount != _entries.Count)
+                {
+                    throw EntryFailure(blockName);
+                }
+
+                cycles++;
+                if (cycles > 2)
+                {
+                    throw CooldownFailure(blockName);
+                }
+                await earliest.WaitTurnAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         finally
         {
             _inFlight.Release();
         }
-
-        string names = string.Join(", ", _entries.Select(entry => $"'{entry.Name}'"));
-        throw new Analysis.AnalysisFailedException(
-            $"Online analysis for block '{blockName}' failed on entr{(_entries.Count == 1 ? "y" : "ies")} {names}.",
-            Analysis.AnalysisFailureKind.WorkerReported);
     }
 
     /// <summary>
@@ -230,7 +293,7 @@ public sealed class OnlineWireClient : IDisposable
         }
     }
 
-    private async Task<string?> TryEntryAsync(
+    private async Task<EntryOutcome> TryEntryAsync(
         OnlineEntry entry,
         IReadOnlyList<OnlinePromptMessage> messages,
         string blockName,
@@ -238,70 +301,98 @@ public sealed class OnlineWireClient : IDisposable
         bool streaming,
         CancellationToken cancellationToken)
     {
-        int parks = 0;
+        bool downgraded = false;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            bool downgraded = false;
-            while (true)
+            (HttpStatusCode status, string payload, Dictionary<string, string> headers)? reply =
+                await SendAsync(entry, messages, temperature, streaming, !downgraded, cancellationToken)
+                    .ConfigureAwait(false);
+            if (reply is null)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                (HttpStatusCode status, string payload, Dictionary<string, string> headers)? reply =
-                    await SendAsync(entry, messages, temperature, streaming, !downgraded, cancellationToken)
-                        .ConfigureAwait(false);
-                if (reply is null)
-                {
-                    LogFailover(entry, blockName, "no response");
-                    return null;
-                }
-
-                if ((int)reply.Value.status is >= 200 and < 300)
-                {
-                    string? content = streaming
-                        ? AggregateSse(reply.Value.payload)
-                        : ReadContent(reply.Value.payload);
-                    if (!string.IsNullOrEmpty(content))
-                    {
-                        return content;
-                    }
-                    LogFailover(entry, blockName, "empty or truncated reply");
-                    return null;
-                }
-
-                if (reply.Value.status == (HttpStatusCode)429)
-                {
-                    long? retryAfterMs = RetryAfterMs(reply.Value.headers);
-                    _gate.NoteRateLimit(retryAfterMs);
-                    parks++;
-                    if (parks > RateLimitParksPerEntry)
-                    {
-                        LogFailover(entry, blockName, "rate limit 429, parks exhausted");
-                        return null;
-                    }
-                    LogFailover(entry, blockName, "rate limit 429, park " + parks);
-                    await _gate.WaitTurnAsync(cancellationToken).ConfigureAwait(false);
-                    break;
-                }
-
-                if (reply.Value.status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                {
-                    LogFailover(entry, blockName, $"auth refused (HTTP {(int)reply.Value.status})");
-                    return null;
-                }
-
-                if (reply.Value.status == HttpStatusCode.BadRequest
-                    && !downgraded
-                    && MentionsFormat(reply.Value.payload))
-                {
-                    downgraded = true;
-                    LogFailover(entry, blockName, "format downgrade, retrying without response_format");
-                    continue;
-                }
-
-                LogFailover(entry, blockName, $"HTTP {(int)reply.Value.status} {reply.Value.status}");
-                return null;
+                LogFailover(entry, blockName, "no response");
+                return EntryOutcome.Failed();
             }
+
+            if ((int)reply.Value.status is >= 200 and < 300)
+            {
+                string? content = streaming
+                    ? AggregateSse(reply.Value.payload)
+                    : ReadContent(reply.Value.payload);
+                if (!string.IsNullOrEmpty(content))
+                {
+                    return EntryOutcome.Succeeded(content);
+                }
+                LogFailover(entry, blockName, "empty or truncated reply");
+                return EntryOutcome.Failed();
+            }
+
+            if (reply.Value.status == (HttpStatusCode)429)
+            {
+                long? retryAfterMs = RetryAfterMs(reply.Value.headers);
+                LogFailover(
+                    entry,
+                    blockName,
+                    retryAfterMs is { } millis
+                        ? $"rate limit 429, retry after {millis} ms"
+                        : "rate limit 429, no retry delay");
+                return EntryOutcome.Limited(retryAfterMs);
+            }
+
+            if (reply.Value.status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                LogFailover(entry, blockName, $"auth refused (HTTP {(int)reply.Value.status})");
+                return EntryOutcome.Failed();
+            }
+
+            if (reply.Value.status == HttpStatusCode.BadRequest
+                && !downgraded
+                && MentionsFormat(reply.Value.payload))
+            {
+                downgraded = true;
+                LogFailover(entry, blockName, "format downgrade, retrying without response_format");
+                continue;
+            }
+
+            LogFailover(entry, blockName, $"HTTP {(int)reply.Value.status} {reply.Value.status}");
+            return EntryOutcome.Failed();
         }
+    }
+
+    private Analysis.AnalysisFailedException EntryFailure(string blockName) =>
+        new(
+            $"Online analysis for block '{blockName}' failed on {EntryNames()}.",
+            Analysis.AnalysisFailureKind.WorkerReported);
+
+    private Analysis.AnalysisFailedException CooldownFailure(string blockName) =>
+        new(
+            $"Online analysis for block '{blockName}' is rate limited on {EntryNames()}; the two-cycle cooldown cap was reached.",
+            Analysis.AnalysisFailureKind.WorkerReported);
+
+    private string EntryNames() =>
+        $"entr{(_entries.Count == 1 ? "y" : "ies")} "
+        + string.Join(", ", _entries.Select(entry => $"'{entry.Name}'"));
+
+    private enum EntryOutcomeKind
+    {
+        Success,
+        RateLimited,
+        Failure,
+    }
+
+    private readonly record struct EntryOutcome(
+        EntryOutcomeKind Kind,
+        string? Content,
+        long? RetryAfterMs)
+    {
+        public static EntryOutcome Succeeded(string content) =>
+            new(EntryOutcomeKind.Success, content, null);
+
+        public static EntryOutcome Limited(long? retryAfterMs) =>
+            new(EntryOutcomeKind.RateLimited, null, retryAfterMs);
+
+        public static EntryOutcome Failed() =>
+            new(EntryOutcomeKind.Failure, null, null);
     }
 
     private async Task<(HttpStatusCode, string, Dictionary<string, string>)?> SendAsync(
