@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
+using StoneText.App.BookProcessing;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
@@ -83,60 +84,60 @@ public sealed partial class AnalysisWorkflowTests
 
     private static OnlineComposition ComposeOnlineBook(
         string caseDirectory,
-        string extract,
-        string merge,
-        Func<string, string> assign,
-        int sendDelayMilliseconds = 0)
+        Func<IReadOnlyList<OnlinePromptLine>, string> respond)
     {
         string epub = OnlineBookEpub(caseDirectory);
         string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-app");
         WriteOnlineEnv(appDirectory);
-        var handler = new OnlineChatHandler(extract, merge, assign, sendDelayMilliseconds);
+        var handler = new OnlineChatHandler(respond);
         return ComposeOnline(caseDirectory, epub, appDirectory, handler);
     }
 
-    private static readonly string OnlineExtract =
-        """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""";
+    private static readonly Regex KeyedLine =
+        new(@"^\[([0-9a-z]+)\] (.*)$", RegexOptions.CultureInvariant);
 
-    private static readonly string OnlineMerge = """{"merges":[]}""";
-
-    private static string AssignEverySentenceToFirstSpeaker(string user)
+    private static OnlinePromptLine[] OnlinePromptLines(string user)
     {
-        string[] keys = NumberedKeys(user);
-        string[] codes = SpeakerCodes(user);
-        return AssignmentsJson(keys.Select(key => (key, codes[0])).ToArray());
-    }
-
-    private static readonly Regex NumberedLine =
-        new(@"^\[([0-9a-z]+)\] ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-
-    private static readonly Regex SpeakerLine =
-        new(@"^\* ([0-9A-Z]+): ", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-
-    private static string[] NumberedKeys(string user)
-    {
-        int start = user.IndexOf("<lines>\n", StringComparison.Ordinal)
-            + "<lines>\n".Length;
+        const string startTag = "<lines>\n";
+        int start = user.IndexOf(startTag, StringComparison.Ordinal) + startTag.Length;
         int end = user.IndexOf("\n</lines>", start, StringComparison.Ordinal);
-        return NumberedLine.Matches(user[start..end])
-            .Select(match => match.Groups[1].Value)
+        return user[start..end]
+            .Split('\n')
+            .Select(line =>
+            {
+                Match match = KeyedLine.Match(line);
+                return match.Success
+                    ? new OnlinePromptLine(match.Groups[1].Value, match.Groups[2].Value)
+                    : new OnlinePromptLine(null, line);
+            })
             .ToArray();
     }
 
-    private static string[] SpeakerCodes(string user)
-    {
-        int start = user.IndexOf("<roster>\n", StringComparison.Ordinal)
-            + "<roster>\n".Length;
-        int end = user.IndexOf("\n</roster>", start, StringComparison.Ordinal);
-        return SpeakerLine.Matches(user[start..end])
-            .Select(match => match.Groups[1].Value)
-            .ToArray();
-    }
+    private static string OnlineKeyFor(IReadOnlyList<OnlinePromptLine> lines, string text) =>
+        Assert.Single(lines, line => line.Text == text).Key
+        ?? throw new InvalidOperationException("The sentence was not keyed: " + text);
 
-    private static string AssignmentsJson(params (string Key, string Code)[] entries) =>
-        "{\"reasoning\":\"x\",\"assignments\":{"
-        + string.Join(",", entries.Select(entry => "\"" + entry.Key + "\":\"" + entry.Code + "\""))
-        + "}}";
+    private static string StageOneReply(
+        IReadOnlyList<(string Id, string Name, string Gender)> speakers,
+        params (string Key, string Code)[] assignments) =>
+        JsonSerializer.Serialize(new
+        {
+            reasoning = (string?)null,
+            speakers = speakers.Select(speaker => new
+            {
+                id = speaker.Id,
+                name = speaker.Name,
+                aliases = Array.Empty<string>(),
+                gender = speaker.Gender,
+                viewpoint = false,
+            }),
+            assignments = assignments.ToDictionary(entry => entry.Key, entry => entry.Code),
+        });
+
+    private static string[] SpanTexts(string text, IEnumerable<SourceSpan> spans) =>
+        spans.Select(span => text.Substring(span.CharStart, span.CharEnd - span.CharStart)).ToArray();
+
+    private sealed record OnlinePromptLine(string? Key, string Text);
 
     private sealed record OnlineComposition(
         MainWindowViewModel ViewModel,
@@ -146,23 +147,9 @@ public sealed partial class AnalysisWorkflowTests
         ConfigDocument Document);
 
     private sealed class OnlineChatHandler(
-        string extract,
-        string merge,
-        Func<string, string> assign,
-        int sendDelayMilliseconds = 0) : HttpMessageHandler
+        Func<IReadOnlyList<OnlinePromptLine>, string> respond) : HttpMessageHandler
     {
-        private int _active;
-        private int _maxInFlight;
-        private int _extractActive;
-        private int _extractMaxInFlight;
-        private int _assignActive;
-        private int _assignMaxInFlight;
-
-        internal int MaxInFlight => Volatile.Read(ref _maxInFlight);
-
-        internal int ExtractMaxInFlight => Volatile.Read(ref _extractMaxInFlight);
-
-        internal int AssignMaxInFlight => Volatile.Read(ref _assignMaxInFlight);
+        internal List<string> UserPrompts { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
@@ -172,66 +159,19 @@ public sealed partial class AnalysisWorkflowTests
                 ? ""
                 : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             using JsonDocument document = JsonDocument.Parse(body);
-            IReadOnlyList<string> roles = document.RootElement
+            string[] messages = document.RootElement
                 .GetProperty("messages")
                 .EnumerateArray()
                 .Select(message => message.GetProperty("content").GetString() ?? "")
                 .ToArray();
-            string user = roles[^1];
-            bool isExtract = !user.Contains("<roster>", StringComparison.Ordinal)
-                && !user.Contains("<lines>", StringComparison.Ordinal);
-            bool isAssign = user.Contains("<lines>", StringComparison.Ordinal);
-            int current = Interlocked.Increment(ref _active);
-            int observed = Volatile.Read(ref _maxInFlight);
-            while (current > observed
-                && Interlocked.CompareExchange(ref _maxInFlight, current, observed) != observed)
+            string user = messages[^1];
+            UserPrompts.Add(user);
+            string content = respond(OnlinePromptLines(user));
+            string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                observed = Volatile.Read(ref _maxInFlight);
-            }
-            int stageCurrent = 0;
-            if (isExtract)
-            {
-                stageCurrent = Interlocked.Increment(ref _extractActive);
-                TrackMax(ref _extractMaxInFlight, stageCurrent);
-            }
-            if (isAssign)
-            {
-                stageCurrent = Interlocked.Increment(ref _assignActive);
-                TrackMax(ref _assignMaxInFlight, stageCurrent);
-            }
-            try
-            {
-                if (sendDelayMilliseconds > 0)
-                    await Task.Delay(sendDelayMilliseconds, CancellationToken.None).ConfigureAwait(false);
-                string content = user.Contains("<lines>", StringComparison.Ordinal)
-                    ? assign(user)
-                    : user.Contains("<roster>", StringComparison.Ordinal)
-                        ? merge
-                        : extract;
-                string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent(payload, Encoding.UTF8, "application/json"),
-                };
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _active);
-                if (isExtract)
-                    Interlocked.Decrement(ref _extractActive);
-                if (isAssign)
-                    Interlocked.Decrement(ref _assignActive);
-            }
-        }
-
-        private static void TrackMax(ref int field, int current)
-        {
-            int observed = Volatile.Read(ref field);
-            while (current > observed
-                && Interlocked.CompareExchange(ref field, current, observed) != observed)
-            {
-                observed = Volatile.Read(ref field);
-            }
+                Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+            };
         }
     }
 
@@ -269,7 +209,7 @@ public sealed partial class AnalysisWorkflowTests
         await model.AnalyzeAsync();
 
         Assert.Contains("primary", model.BookFailureText, StringComparison.Ordinal);
-        Assert.Contains("extract/block-0", model.BookFailureText, StringComparison.Ordinal);
+        Assert.Contains("stage1/block-0", model.BookFailureText, StringComparison.Ordinal);
         Assert.Empty(model.ReviewRows);
         Assert.Null(workflow.ReadSnapshot().Analysis);
     }
@@ -285,7 +225,7 @@ public sealed partial class AnalysisWorkflowTests
             caseDirectory,
             epub,
             appDirectory,
-            new OnlineChatHandler(OnlineExtract, OnlineMerge, AssignEverySentenceToFirstSpeaker));
+            new OnlineChatHandler(_ => throw new InvalidOperationException("No request is sent without an entry.")));
 
         await online.ViewModel.AnalyzeAsync();
 
@@ -295,54 +235,35 @@ public sealed partial class AnalysisWorkflowTests
     }
 
     [Fact]
-    public async Task Online_quoteless_paragraph_sentences_fall_back_to_the_narrator()
+    public async Task Online_unkeyed_narration_stays_out_of_unknown_spans()
     {
+        const string aliceLine = "\"Hello Bob,\" said Alice.";
+        const string bobReply = "\"Hi Alice,\" said Bob.";
+        const string bobMorning = "\"Morning,\" said Bob.";
+        const string narration = "The wind moved through the trees.";
         string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-narration");
         OnlineComposition online = ComposeOnlineBook(
-            caseDirectory, OnlineExtract, OnlineMerge, AssignEverySentenceToFirstSpeaker);
+            caseDirectory,
+            lines => StageOneReply(
+                [("S1", "Alice", "female"), ("S2", "Bob", "male")],
+                (OnlineKeyFor(lines, aliceLine), "S1"),
+                (OnlineKeyFor(lines, bobReply), "S2"),
+                (OnlineKeyFor(lines, bobMorning), "S2")));
 
         await online.ViewModel.AnalyzeAsync();
 
         Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
+        Assert.Single(online.Handler.UserPrompts);
         AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
+        Chapter chapter = Assert.Single(online.Workflow.ReadSnapshot().Import!.IncludedChapters);
         CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
-        Assert.Equal(3, alice.PassageCount);
-        Assert.Equal(2, result.UnknownSpans.Count);
-        Assert.All(result.UnknownSpans, span => Assert.Equal(0, span.SpineIndex));
-    }
-
-    [Fact]
-    public async Task Online_concurrency_caps_extract_at_the_configured_value()
-    {
-        // Extract fans out over blocks in parallel under the LLM concurrency cap; assign
-        // runs one block at a time because the provider serializes calls against the
-        // same entry slot queue-side. 400 long paragraphs exceed one extract block, so
-        // two extract calls must overlap while assign stays single-flight.
-        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-concurrency");
-        string epub = OnlineBook(
-            caseDirectory,
-            "long.epub",
-            Enumerable.Range(0, 400).Select(index => $"\"Line {index},\" said Alice. Sentence {index} here with enough words to fill blocks and push the splitter past its budget.").ToArray());
-        string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-concurrency-app");
-        WriteOnlineEnv(appDirectory);
-        var handler = new OnlineChatHandler(
-            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"}]}""",
-            """{"merges":[]}""",
-            AssignEverySentenceToFirstSpeaker,
-            sendDelayMilliseconds: 50);
-        OnlineComposition online = ComposeOnline(
-            caseDirectory,
-            epub,
-            appDirectory,
-            handler,
-            TestSettings.Config(appDirectory) with { LlmConcurrency = 2 });
-
-        await online.ViewModel.AnalyzeAsync();
-
-        Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
-        Assert.True(handler.MaxInFlight <= 2, $"in-flight max {handler.MaxInFlight} exceeds cap 2");
-        Assert.True(handler.ExtractMaxInFlight > 1, $"extract max {handler.ExtractMaxInFlight} shows no block parallelism");
-        Assert.Equal(1, handler.AssignMaxInFlight);
+        CharacterReview bob = result.Characters.Single(character => character.DisplayName == "Bob");
+        Assert.Equal(1, alice.PassageCount);
+        Assert.Equal([aliceLine], SpanTexts(chapter.Text, alice.Spans));
+        Assert.Equal(2, bob.PassageCount);
+        Assert.Equal([bobReply, bobMorning], SpanTexts(chapter.Text, bob.Spans));
+        Assert.Empty(result.UnknownSpans);
+        Assert.DoesNotContain(narration, SpanTexts(chapter.Text, result.UnknownSpans));
     }
 
     private sealed class FailingOnlineHandler : HttpMessageHandler
