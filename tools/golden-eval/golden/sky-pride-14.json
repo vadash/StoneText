@@ -1,0 +1,210 @@
+{
+  "run": "sky-pride-14",
+  "canon": {
+    "Tian": "Tian",
+    "Tian Zihao": "Tian",
+    "Grandpa": "Grandpa"
+  },
+  "labels": [
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 149,
+      "charEnd": 230,
+      "text": "“Really, Grandpa. Why do we keep getting attacked? Even the rabbits attacked us.”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted speech tagged to Tian ('Tian repeated his question'); old marker agrees."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 681,
+      "charEnd": 706,
+      "text": "“What was that you said?”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted dialogue is Tian's; Grandpa's telepathy is unquoted throughout the scene."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 715,
+      "charEnd": 736,
+      "text": "“You said something.”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted dialogue is Tian's; Grandpa answers unquoted immediately after."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 851,
+      "charEnd": 948,
+      "text": "“How long is this going to last for? I can’t go around getting attacked by animals all the time.”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted speech follows 'Tian yelped and lifted the stick off the fire.'"
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 1340,
+      "charEnd": 1627,
+      "text": "He still had a vague sense of the junkyard being ‘home,’ but it was already a faint feeling and fading fast. After just two weeks, he was already convinced that the forests were better. He could use fires, since he didn’t have to hide from human eyes here. There was way more, and better",
+      "expected": "N",
+      "confidence": "high",
+      "why": "Pure third-person narration of Tian's history; old marker says N."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 2557,
+      "charEnd": 2682,
+      "text": "“Grandpa? Do we really need to go to the sect? My body is fixed now, right? So even if it’s a really bad cultivation method-”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted question addressed to Grandpa; Grandpa answers unquoted next paragraph."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 3071,
+      "charEnd": 3137,
+      "text": "“How do we get into the sect then? Without the humans killing us?”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted question to Grandpa; unquoted answer follows."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 3633,
+      "charEnd": 3696,
+      "text": "“I feel like there was a lot going on in that answer, Grandpa.”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted speech addressing Grandpa."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 3835,
+      "charEnd": 3868,
+      "text": "“What’s a criminal organization?”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted question to Grandpa; unquoted answer follows."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 3923,
+      "charEnd": 3971,
+      "text": "“You said laws are a cultivation method, right?”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted question to Grandpa; unquoted 'Yes. But also...' answer follows."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 4037,
+      "charEnd": 4133,
+      "text": "New rule- the correct answer to any and every question is ‘it’s complicated.’ Let's get into it.",
+      "expected": "Grandpa",
+      "confidence": "high",
+      "why": "Unquoted telepathic explanation continuing Grandpa's reply; old marker agrees."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 4366,
+      "charEnd": 4386,
+      "text": "“These are farmers?”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted question; Grandpa answers unquoted ('Yep. Peasants...')."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 4418,
+      "charEnd": 4442,
+      "text": "“What’s the difference?”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted follow-up question; Grandpa's unquoted explanation follows."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 4865,
+      "charEnd": 4908,
+      "text": "“Grandpa, I didn’t understand any of that.”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted speech addressed to Grandpa; unquoted 'Lucky you.' reply follows."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 5293,
+      "charEnd": 5396,
+      "text": "Some were small, just a little bigger than him, while others were what Tian thought of as “full sized.”",
+      "expected": "N",
+      "confidence": "high",
+      "why": "Pure narration describing the family; old marker says N."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 5398,
+      "charEnd": 5446,
+      "text": "“I don’t understand any of this,” Tian muttered.",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted speech explicitly tagged 'Tian muttered'; old marker agrees."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 6203,
+      "charEnd": 6279,
+      "text": "The way humans ‘worked’ with other species was to beat them into submission.",
+      "expected": "N",
+      "confidence": "high",
+      "why": "Narration with scare quotes around 'worked'; no speech or thought."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 9452,
+      "charEnd": 9474,
+      "text": "“Why’s that, Grandpa?”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted question addressed to Grandpa; unquoted Grandpa reply follows."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 10076,
+      "charEnd": 10082,
+      "text": "“Why?”",
+      "expected": "Tian",
+      "confidence": "high",
+      "why": "Quoted question; Grandpa's unquoted explanation follows."
+    },
+    {
+      "fixture": "sky-pride/14-dressing-human.json",
+      "spineIndex": 0,
+      "charStart": 10454,
+      "charEnd": 10541,
+      "text": "Since there are ‘good’ orthodox cultivators here, then the bad ones must be around too.",
+      "expected": "Grandpa",
+      "confidence": "high",
+      "why": "Unquoted telepathic continuation of Grandpa's explanation; matches established unquoted-Grandpa pattern."
+    }
+  ]
+}
