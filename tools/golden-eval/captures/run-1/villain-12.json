@@ -1,0 +1,427 @@
+{
+  "run": "villain-12",
+  "head": "978b670801017ba375e222cb086e00dea4d0e447",
+  "capturedAt": "2026-12-02T20:36:33.4069633+00:00",
+  "entries": [
+    {
+      "name": "nvidia-01",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-02",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-03",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-04",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-05",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-06",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-07",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-08",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-09",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-10",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-11",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-12",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-13",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-14",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-15",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-16",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-17",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-18",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-19",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    }
+  ],
+  "concurrency": 4,
+  "chapters": [
+    {
+      "fixture": "villain/12-chapter-12.json",
+      "sourceSpine": 13,
+      "title": "Chapter 12",
+      "index": 0,
+      "keyed": [
+        {
+          "text": "\u0022I have to plunder the fate from the Protagonists, but I must not rush into it. The storyline needs to be preserved as much as possible in order to keep things under my control.\u0022",
+          "spineIndex": 0,
+          "charStart": 1635,
+          "charEnd": 1813
+        },
+        {
+          "text": "\u0022Also, it would be more fun if I let those protagonists grow and then deprive them of everything that should have been theirs from right under their noses.\u0022",
+          "spineIndex": 0,
+          "charStart": 2307,
+          "charEnd": 2463
+        },
+        {
+          "text": "\u0022Young Master, Caesar is asking for permission to enter. He has some news for you.\u0022",
+          "spineIndex": 0,
+          "charStart": 3813,
+          "charEnd": 3896
+        },
+        {
+          "text": "\u0022Let him enter.\u0022",
+          "spineIndex": 0,
+          "charStart": 4346,
+          "charEnd": 4362
+        },
+        {
+          "text": "\u0022Young Master.\u0022",
+          "spineIndex": 0,
+          "charStart": 4595,
+          "charEnd": 4610
+        },
+        {
+          "text": "\u0022I have contacted Damien Angelini and informed him about Kiara and what you plan to do. He is rushing over from Orchid City with his wife and son, and will arrive at Sameran International Airport at 10 am.\u0022",
+          "spineIndex": 0,
+          "charStart": 4696,
+          "charEnd": 4902
+        },
+        {
+          "text": "\u0022That\u0027s good.\u0022",
+          "spineIndex": 0,
+          "charStart": 4904,
+          "charEnd": 4918
+        },
+        {
+          "text": "\u0022Your appointment with Chairman Angelini is set at 3 pm in the afternoon,\u0022 Caesar informed him.",
+          "spineIndex": 0,
+          "charStart": 5052,
+          "charEnd": 5147
+        },
+        {
+          "text": "\u0022You are allowed to only bring two bodyguards with you.\u0022",
+          "spineIndex": 0,
+          "charStart": 5148,
+          "charEnd": 5204
+        },
+        {
+          "text": "\u0022Don\u0027t worry about it, Uncle Caesar. I will be fine.\u0022",
+          "spineIndex": 0,
+          "charStart": 5261,
+          "charEnd": 5314
+        },
+        {
+          "text": "\u0022I will take Victor and Yingying with me.\u0022",
+          "spineIndex": 0,
+          "charStart": 5333,
+          "charEnd": 5375
+        },
+        {
+          "text": "\u0022As you wish, Young Master. I will inform Victor.\u0022",
+          "spineIndex": 0,
+          "charStart": 5377,
+          "charEnd": 5427
+        },
+        {
+          "text": "\u0022Damien wants to meet you and Kiara before you head to the Angelini Estate.\u0022",
+          "spineIndex": 0,
+          "charStart": 5463,
+          "charEnd": 5539
+        },
+        {
+          "text": "\u0022Is that so?\u0022",
+          "spineIndex": 0,
+          "charStart": 5541,
+          "charEnd": 5554
+        },
+        {
+          "text": "\u0022Tell him that I will meet him, but he will only get to meet Kiara after my meeting with his Grandfather.\u0022",
+          "spineIndex": 0,
+          "charStart": 5567,
+          "charEnd": 5673
+        },
+        {
+          "text": "\u0022I will be going to Bastille City on Thursday. Yingying and Victor will go with me. Make the arrangements for a four-day stay, and it should be somewhere in the Eastern District within a 15-minute drive from the Bell Harbor.\u0022",
+          "spineIndex": 0,
+          "charStart": 5756,
+          "charEnd": 5981
+        },
+        {
+          "text": "\u0022It will be arranged, Young Master.\u0022",
+          "spineIndex": 0,
+          "charStart": 6227,
+          "charEnd": 6263
+        },
+        {
+          "text": "\u0022Thank you, Uncle Caesar.\u0022",
+          "spineIndex": 0,
+          "charStart": 6265,
+          "charEnd": 6291
+        },
+        {
+          "text": "\u0022It\u0027s my duty, Young Master.\u0022",
+          "spineIndex": 0,
+          "charStart": 6434,
+          "charEnd": 6463
+        },
+        {
+          "text": "\u0022Come here, Yingying.\u0022",
+          "spineIndex": 0,
+          "charStart": 6524,
+          "charEnd": 6546
+        },
+        {
+          "text": "\u0022Yes, Master?\u0022",
+          "spineIndex": 0,
+          "charStart": 6615,
+          "charEnd": 6629
+        },
+        {
+          "text": "\u0022Give me a massage, my shoulders are a little stiff.\u0022",
+          "spineIndex": 0,
+          "charStart": 6631,
+          "charEnd": 6684
+        },
+        {
+          "text": "\u0022Yingying.\u0022",
+          "spineIndex": 0,
+          "charStart": 6889,
+          "charEnd": 6900
+        },
+        {
+          "text": "\u0022Yes, Master?\u0022",
+          "spineIndex": 0,
+          "charStart": 6902,
+          "charEnd": 6916
+        },
+        {
+          "text": "\u0022Are you in love with me?\u0022",
+          "spineIndex": 0,
+          "charStart": 6918,
+          "charEnd": 6944
+        },
+        {
+          "text": "\u0022Yingying\u0027s duty is to protect her Master. She has no right to be in love with him.\u0022 She answered in a  monotonous voice.",
+          "spineIndex": 0,
+          "charStart": 7063,
+          "charEnd": 7184
+        },
+        {
+          "text": "\u0022Is that so?\u0022",
+          "spineIndex": 0,
+          "charStart": 7256,
+          "charEnd": 7269
+        },
+        {
+          "text": "\u0022You have my permission to be in love with me.\u0022",
+          "spineIndex": 0,
+          "charStart": 7987,
+          "charEnd": 8034
+        }
+      ]
+    }
+  ],
+  "result": {
+    "characters": [
+      {
+        "id": "Keith",
+        "displayName": "Keith",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 1635,
+            "charEnd": 1813
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2307,
+            "charEnd": 2463
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4346,
+            "charEnd": 4362
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4904,
+            "charEnd": 4918
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5261,
+            "charEnd": 5314
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5333,
+            "charEnd": 5375
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5541,
+            "charEnd": 5554
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5567,
+            "charEnd": 5673
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5756,
+            "charEnd": 5981
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6265,
+            "charEnd": 6291
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6524,
+            "charEnd": 6546
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6631,
+            "charEnd": 6684
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6889,
+            "charEnd": 6900
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6918,
+            "charEnd": 6944
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7256,
+            "charEnd": 7269
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7987,
+            "charEnd": 8034
+          }
+        ]
+      },
+      {
+        "id": "Caesar",
+        "displayName": "Caesar",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 4595,
+            "charEnd": 4610
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4696,
+            "charEnd": 4902
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5052,
+            "charEnd": 5147
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5148,
+            "charEnd": 5204
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5377,
+            "charEnd": 5427
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5463,
+            "charEnd": 5539
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6227,
+            "charEnd": 6263
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6434,
+            "charEnd": 6463
+          }
+        ]
+      },
+      {
+        "id": "Yingying",
+        "displayName": "Yingying",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 3813,
+            "charEnd": 3896
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6615,
+            "charEnd": 6629
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6902,
+            "charEnd": 6916
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7063,
+            "charEnd": 7184
+          }
+        ]
+      }
+    ],
+    "unknownSpans": [],
+    "failedBlocks": []
+  },
+  "elapsedMs": 5921
+}

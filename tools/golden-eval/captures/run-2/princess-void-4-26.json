@@ -1,0 +1,1590 @@
+{
+  "run": "princess-void-4-26",
+  "head": "978b670801017ba375e222cb086e00dea4d0e447",
+  "capturedAt": "2026-12-02T20:39:22.8761077+00:00",
+  "entries": [
+    {
+      "name": "nvidia-01",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-02",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-03",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-04",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-05",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-06",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-07",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-08",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-09",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-10",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-11",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-12",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-13",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-14",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-15",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-16",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-17",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-18",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    {
+      "name": "nvidia-19",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    }
+  ],
+  "concurrency": 4,
+  "chapters": [
+    {
+      "fixture": "princess-void/26-callously-stated.json",
+      "sourceSpine": 126,
+      "title": "4.26. Callously Stated",
+      "index": 0,
+      "keyed": [
+        {
+          "text": "\u201CI understand that Void Princess Kanori is no more,\u201D Narika says.",
+          "spineIndex": 0,
+          "charStart": 24,
+          "charEnd": 89
+        },
+        {
+          "text": "\u201CCorrect,\u201D Sykora says.",
+          "spineIndex": 0,
+          "charStart": 91,
+          "charEnd": 114
+        },
+        {
+          "text": "\u201CWe\u2019re investigating why.\u201D",
+          "spineIndex": 0,
+          "charStart": 115,
+          "charEnd": 141
+        },
+        {
+          "text": "\u201CAs am I.\u201D",
+          "spineIndex": 0,
+          "charStart": 143,
+          "charEnd": 153
+        },
+        {
+          "text": "\u201CYou needn\u2019t waste your time, Narika. There is knowledge only I am privy to and there are avenues only I have available.\u201D",
+          "spineIndex": 0,
+          "charStart": 193,
+          "charEnd": 314
+        },
+        {
+          "text": "\u201CInadama told you to find a daemon,\u201D she says.",
+          "spineIndex": 0,
+          "charStart": 646,
+          "charEnd": 692
+        },
+        {
+          "text": "\u201CKanori had it in her sector and someone killed her over it. Now you want to know why.\u201D",
+          "spineIndex": 0,
+          "charStart": 693,
+          "charEnd": 780
+        },
+        {
+          "text": "\u201CI really just hate you quite a lot,\u201D Sykora says.",
+          "spineIndex": 0,
+          "charStart": 782,
+          "charEnd": 832
+        },
+        {
+          "text": "\u201CAnd I you,\u201D Narika says.",
+          "spineIndex": 0,
+          "charStart": 834,
+          "charEnd": 859
+        },
+        {
+          "text": "\u201CHow does everyone in the goddamn firmament know about this goddamn daemon?\u201D",
+          "spineIndex": 0,
+          "charStart": 861,
+          "charEnd": 937
+        },
+        {
+          "text": "\u201CYou beat her at a duel, she quite publicly demanded your condition, and then I hear you foiled an assassination attempt on Tamion. Which is where your daemon foundry is. It\u2019s simple enough to put two-and-two together.\u201D",
+          "spineIndex": 0,
+          "charStart": 961,
+          "charEnd": 1180
+        },
+        {
+          "text": "\u201CWhy are you so disastrously obsessed with me, Narika? Not enough going on in Glory Banner?\u201D",
+          "spineIndex": 0,
+          "charStart": 1182,
+          "charEnd": 1274
+        },
+        {
+          "text": "\u201CEvery Void Princess is watching you, Sykora. Not all of them as successful, or as closely, as I am. But you\u2019re the first of us to break out of the position since the Malkest tragedy. And in recognition, not ignominy. Did you not imagine you\u2019d be attracting attention? What kind of daemon is it?\u201D",
+          "spineIndex": 0,
+          "charStart": 1276,
+          "charEnd": 1572
+        },
+        {
+          "text": "\u201CThe fabricant manager told us it was a Gravitas player.\u201D",
+          "spineIndex": 0,
+          "charStart": 1574,
+          "charEnd": 1631
+        },
+        {
+          "text": "\u201CNot likely.\u201D",
+          "spineIndex": 0,
+          "charStart": 1659,
+          "charEnd": 1672
+        },
+        {
+          "text": "\u201CI know that, Narika. You don\u2019t think I know that?\u201D",
+          "spineIndex": 0,
+          "charStart": 1674,
+          "charEnd": 1725
+        },
+        {
+          "text": "\u201CLook. Stay out of this one, right? I have no reason to trust you with anything I\u2019m doing. Not after last time. Not after you lied to my face and spilled my secrets.\u201D",
+          "spineIndex": 0,
+          "charStart": 1765,
+          "charEnd": 1931
+        },
+        {
+          "text": "\u201CGrantyde told you, then.\u201D",
+          "spineIndex": 0,
+          "charStart": 1957,
+          "charEnd": 1983
+        },
+        {
+          "text": "\u201CHe did.\u201D",
+          "spineIndex": 0,
+          "charStart": 1985,
+          "charEnd": 1994
+        },
+        {
+          "text": "\u201CHe told me readily. Come on up, dove.\u201D",
+          "spineIndex": 0,
+          "charStart": 2083,
+          "charEnd": 2122
+        },
+        {
+          "text": "\u201CSo if you imagined you could drive any kind of wedge between us, you were sadly mistaken.\u201D",
+          "spineIndex": 0,
+          "charStart": 2198,
+          "charEnd": 2289
+        },
+        {
+          "text": "\u201CI know.\u201D",
+          "spineIndex": 0,
+          "charStart": 2291,
+          "charEnd": 2300
+        },
+        {
+          "text": "\u201CHe told me he was going to tell you.\u201D",
+          "spineIndex": 0,
+          "charStart": 2336,
+          "charEnd": 2374
+        },
+        {
+          "text": "\u201CYou keep posing these damn quandaries to my man like he\u2019s some kind of experiment. Just because you don\u2019t have your own husband doesn\u2019t give you the right to pester mine.\u201D",
+          "spineIndex": 0,
+          "charStart": 2452,
+          "charEnd": 2624
+        },
+        {
+          "text": "\u201CAnd we arrive once again at the ha ha Narika\u2019s single checkpoint you place into every conversation.\u201D",
+          "spineIndex": 0,
+          "charStart": 2626,
+          "charEnd": 2727
+        },
+        {
+          "text": "\u201CI consider the husband-of-the-void law an abomination.\u201D",
+          "spineIndex": 0,
+          "charStart": 2743,
+          "charEnd": 2799
+        },
+        {
+          "text": "\u201CGrant isn\u2019t a husband-of-the-void.\u201D",
+          "spineIndex": 0,
+          "charStart": 2801,
+          "charEnd": 2837
+        },
+        {
+          "text": "\u201CI know. Not all of us have your fortune, Sykora.\u201D",
+          "spineIndex": 0,
+          "charStart": 2839,
+          "charEnd": 2889
+        },
+        {
+          "text": "\u201CYou broke your oath to me,\u201D Sykora says.",
+          "spineIndex": 0,
+          "charStart": 2891,
+          "charEnd": 2932
+        },
+        {
+          "text": "\u201CYou swore on Kiar and you broke that oath. I take that as a\u2014\u201D",
+          "spineIndex": 0,
+          "charStart": 2933,
+          "charEnd": 2995
+        },
+        {
+          "text": "\u201CI\u2019m sorry,\u201D Narika says.",
+          "spineIndex": 0,
+          "charStart": 2997,
+          "charEnd": 3022
+        },
+        {
+          "text": "\u201CFor what it\u2019s worth,\u201D Narika says.",
+          "spineIndex": 0,
+          "charStart": 3098,
+          "charEnd": 3133
+        },
+        {
+          "text": "\u201CI can\u2019t regret telling Her High Majesty what she demanded of me. But yes. I swore an oath to you and broke it, and I am sorry, Sykora.\u201D",
+          "spineIndex": 0,
+          "charStart": 3134,
+          "charEnd": 3270
+        },
+        {
+          "text": "\u201CYou\u2026 uh.\u201D",
+          "spineIndex": 0,
+          "charStart": 3272,
+          "charEnd": 3282
+        },
+        {
+          "text": "\u201CI suppose if the Empress commanded you it\u2019s somewhat understandable. As long as you know how you erred.\u201D",
+          "spineIndex": 0,
+          "charStart": 3349,
+          "charEnd": 3454
+        },
+        {
+          "text": "\u201CI do,\u201D Narika says.",
+          "spineIndex": 0,
+          "charStart": 3456,
+          "charEnd": 3476
+        },
+        {
+          "text": "\u201CRight. Well.\u201D",
+          "spineIndex": 0,
+          "charStart": 3478,
+          "charEnd": 3492
+        },
+        {
+          "text": "\u201CApology accepted, I suppose.\u201D",
+          "spineIndex": 0,
+          "charStart": 3546,
+          "charEnd": 3576
+        },
+        {
+          "text": "\u201CProvided you stay out of my business on this.\u201D",
+          "spineIndex": 0,
+          "charStart": 3612,
+          "charEnd": 3659
+        },
+        {
+          "text": "\u201CIt\u2019s not because we don\u2019t trust you,\u201D Grant says.",
+          "spineIndex": 0,
+          "charStart": 3661,
+          "charEnd": 3711
+        },
+        {
+          "text": "\u201CNot entirely,\u201D Sykora clarifies.",
+          "spineIndex": 0,
+          "charStart": 3713,
+          "charEnd": 3746
+        },
+        {
+          "text": "\u201CBut whatever is happening here, Void Princesses are uniquely vulnerable to it. And as loathsome a bug as you are, I suppose I\u2019ve already made a habit of saving your life. I might as well keep it going.\u201D",
+          "spineIndex": 0,
+          "charStart": 3747,
+          "charEnd": 3950
+        },
+        {
+          "text": "\u201CIf your request is I remain unattached to this situation, then I will. What I came here to discuss in the main isn\u2019t Cloud Gate\u2019s Princess, but its territory. Juice, Majesty?\u201D",
+          "spineIndex": 0,
+          "charStart": 4002,
+          "charEnd": 4178
+        },
+        {
+          "text": "\u201CI\u2019m all right,\u201D Grant says.",
+          "spineIndex": 0,
+          "charStart": 4180,
+          "charEnd": 4208
+        },
+        {
+          "text": "\u201CKanori was a middling Princess. Too focused on plucking her portions, unwilling to gamble on difficult acquisitions or annexations. She did all right, for being the neighbor of two Void Princesses as ambitious as we are. But her territory was no great goliath and her loss is no mighty tragedy.\u201D",
+          "spineIndex": 0,
+          "charStart": 4236,
+          "charEnd": 4532
+        },
+        {
+          "text": "\u201CCallously stated,\u201D Sykora says.",
+          "spineIndex": 0,
+          "charStart": 4534,
+          "charEnd": 4566
+        },
+        {
+          "text": "\u201CI\u2019m only saying what we both know. I intend to suggest to the Palatines that there is no need to replace Kanori. That there are already more than enough Void Princesses, and that her ZKZ is better drawn back into the Palatine fold than left to idle on the frontier. They\u2019ll salivate over that",
+          "spineIndex": 0,
+          "charStart": 4612,
+          "charEnd": 4905
+        },
+        {
+          "text": "and if you and I make a show of cooperation, that\u2019s rare enough I imagine we can convince the Empress. Her territory we can divide between you and me, and the Princess of the Bright Covenant.\u201D",
+          "spineIndex": 0,
+          "charStart": 4907,
+          "charEnd": 5099
+        },
+        {
+          "text": "\u201CBright Covenant, hmm?\u201D",
+          "spineIndex": 0,
+          "charStart": 5101,
+          "charEnd": 5124
+        },
+        {
+          "text": "\u201CPrincess Dantia?\u201D",
+          "spineIndex": 0,
+          "charStart": 5193,
+          "charEnd": 5211
+        },
+        {
+          "text": "\u201CAlready overextended, from what I hear. She\u2019ll scoop a system or two, maybe put up a fight for the resource-rich ones close to her boundary. But she\u2019ll present no real resistance, I should think. Too busy expanding her counterspin with that ungainly privateer corps of hers.\u201D",
+          "spineIndex": 0,
+          "charStart": 5228,
+          "charEnd": 5504
+        },
+        {
+          "text": "\u201CWhat, you don\u2019t think her system is sewwww innovative?\u201D",
+          "spineIndex": 0,
+          "charStart": 5521,
+          "charEnd": 5577
+        },
+        {
+          "text": "\u201COh, it\u2019s sewwww innovative.\u201D",
+          "spineIndex": 0,
+          "charStart": 5579,
+          "charEnd": 5608
+        },
+        {
+          "text": "\u201CBut while she\u2019s busy innovating, we\u2019ll get busy taking.\u201D",
+          "spineIndex": 0,
+          "charStart": 5713,
+          "charEnd": 5770
+        },
+        {
+          "text": "\u201CSo, what. You came here with the offer to split Cloud Gate between us?\u201D",
+          "spineIndex": 0,
+          "charStart": 5772,
+          "charEnd": 5844
+        },
+        {
+          "text": "\u201CI came here to tell you I\u2019m ripping Cloud Gate from you entirely, sister.\u201D",
+          "spineIndex": 0,
+          "charStart": 5846,
+          "charEnd": 5921
+        },
+        {
+          "text": "\u201CAnd we\u2019ll claw and spit like two rabid kindeks over every piece of it, just like always. But if you advocate with me, we\u2019ll get the chance to see who earns it.\u201D",
+          "spineIndex": 0,
+          "charStart": 5983,
+          "charEnd": 6144
+        },
+        {
+          "text": "\u201CAll right. Fine.\u201D",
+          "spineIndex": 0,
+          "charStart": 6243,
+          "charEnd": 6261
+        },
+        {
+          "text": "\u201COff to cut one another\u2019s throats, then.\u201D",
+          "spineIndex": 0,
+          "charStart": 6290,
+          "charEnd": 6331
+        },
+        {
+          "text": "\u201CThat\u2019s our remit,\u201D Narika says.",
+          "spineIndex": 0,
+          "charStart": 6333,
+          "charEnd": 6365
+        },
+        {
+          "text": "\u201CYou\u2019re going to be an aunt, you know.\u201D",
+          "spineIndex": 0,
+          "charStart": 6411,
+          "charEnd": 6450
+        },
+        {
+          "text": "\u201CAm I?\u201D",
+          "spineIndex": 0,
+          "charStart": 6452,
+          "charEnd": 6459
+        },
+        {
+          "text": "\u201CYou told Inadama where she could stick it when it came to family.\u201D",
+          "spineIndex": 0,
+          "charStart": 6479,
+          "charEnd": 6546
+        },
+        {
+          "text": "\u201CI would never be her daughter,\u201D Sykora says.",
+          "spineIndex": 0,
+          "charStart": 6548,
+          "charEnd": 6593
+        },
+        {
+          "text": "\u201CBut I\u2019d be your sister, hateful as you are.\u201D",
+          "spineIndex": 0,
+          "charStart": 6594,
+          "charEnd": 6639
+        },
+        {
+          "text": "\u201CAn excellent pitch. I can see why the nobles are queueing for your time.\u201D",
+          "spineIndex": 0,
+          "charStart": 6667,
+          "charEnd": 6741
+        },
+        {
+          "text": "\u201CEvery family needs an evil aunt or two. I can point you out to my children and say that\u2019s Auntie Narika. She\u2019s what happens if you let your pride pickle too long.\u201D",
+          "spineIndex": 0,
+          "charStart": 6788,
+          "charEnd": 6952
+        },
+        {
+          "text": "\u201CGet out of my face, Black Pike.\u201D",
+          "spineIndex": 0,
+          "charStart": 7027,
+          "charEnd": 7060
+        },
+        {
+          "text": "\u201CYou get out of my dome, Glory Banner.\u201D",
+          "spineIndex": 0,
+          "charStart": 7062,
+          "charEnd": 7101
+        },
+        {
+          "text": "\u201CI have Cloud Gate\u2019s survivors next. Off with you.\u201D",
+          "spineIndex": 0,
+          "charStart": 7147,
+          "charEnd": 7198
+        },
+        {
+          "text": "\u201CGive me a second.\u201D",
+          "spineIndex": 0,
+          "charStart": 7385,
+          "charEnd": 7404
+        },
+        {
+          "text": "\u201CI need a moment with Narika.\u201D",
+          "spineIndex": 0,
+          "charStart": 7436,
+          "charEnd": 7466
+        },
+        {
+          "text": "\u201CPardon me, gents,\u201D Grant says.",
+          "spineIndex": 0,
+          "charStart": 7639,
+          "charEnd": 7670
+        },
+        {
+          "text": "\u201CLet him through, Sergeant.\u201D Narika calls from behind the wall of HAKed men.",
+          "spineIndex": 0,
+          "charStart": 7672,
+          "charEnd": 7748
+        },
+        {
+          "text": "\u201CCan I ask you something?\u201D Grant asks.",
+          "spineIndex": 0,
+          "charStart": 7902,
+          "charEnd": 7940
+        },
+        {
+          "text": "\u201CGive us some space, Tari.\u201D",
+          "spineIndex": 0,
+          "charStart": 7972,
+          "charEnd": 7999
+        },
+        {
+          "text": "\u201CYou said not all of us have your fortune,\u201D he says.",
+          "spineIndex": 0,
+          "charStart": 8123,
+          "charEnd": 8175
+        },
+        {
+          "text": "\u201CWhen you were talking about a free husband.\u201D",
+          "spineIndex": 0,
+          "charStart": 8176,
+          "charEnd": 8221
+        },
+        {
+          "text": "\u201CHmm.\u201D",
+          "spineIndex": 0,
+          "charStart": 8223,
+          "charEnd": 8229
+        },
+        {
+          "text": "\u201CNot my best riposte, but she wields you well.\u201D",
+          "spineIndex": 0,
+          "charStart": 8245,
+          "charEnd": 8292
+        },
+        {
+          "text": "\u201CWas it just a riposte? If you were given the option of having a free husband, like Sykora does. Would you stop taking K-wort and get one, or would you stay on?\u201D",
+          "spineIndex": 0,
+          "charStart": 8294,
+          "charEnd": 8455
+        },
+        {
+          "text": "\u201CWhy are you asking me this?\u201D",
+          "spineIndex": 0,
+          "charStart": 8457,
+          "charEnd": 8486
+        },
+        {
+          "text": "\u201CYou\u2019re my sister-in-law,\u201D he says.",
+          "spineIndex": 0,
+          "charStart": 8488,
+          "charEnd": 8523
+        },
+        {
+          "text": "\u201CAnd I know nothing about you. And there\u2019s a lot of new stuff happening with me and Sykora, and I think we might have the chance to reapproach how this thing is between us and you. And to be\u2026 I don\u2019t know.\u201D",
+          "spineIndex": 0,
+          "charStart": 8524,
+          "charEnd": 8730
+        },
+        {
+          "text": "\u201CA family,\u201D Narika says.",
+          "spineIndex": 0,
+          "charStart": 8732,
+          "charEnd": 8756
+        },
+        {
+          "text": "\u201CUh.\u201D",
+          "spineIndex": 0,
+          "charStart": 8758,
+          "charEnd": 8763
+        },
+        {
+          "text": "\u201CYeah. I guess so.\u201D",
+          "spineIndex": 0,
+          "charStart": 8794,
+          "charEnd": 8813
+        },
+        {
+          "text": "\u201CI don\u2019t know,\u201D she says.",
+          "spineIndex": 0,
+          "charStart": 8914,
+          "charEnd": 8939
+        },
+        {
+          "text": "\u201CI appreciate how focused my solitude makes me. I already have so much to concern myself with. Being an aunt or a sister is already fondness and folly. Let alone a wife. Back before Sykora had a husband",
+          "spineIndex": 0,
+          "charStart": 8940,
+          "charEnd": 9142
+        },
+        {
+          "text": "she was much more aggressive in going after my border systems. You have distracted and mellowed her. I\u2019m more vicious than her, now. Not how it used to be.\u201D",
+          "spineIndex": 0,
+          "charStart": 9144,
+          "charEnd": 9300
+        },
+        {
+          "text": "\u201CSo no?\u201D",
+          "spineIndex": 0,
+          "charStart": 9322,
+          "charEnd": 9330
+        },
+        {
+          "text": "\u201CSo I don\u2019t know.\u201D",
+          "spineIndex": 0,
+          "charStart": 9332,
+          "charEnd": 9350
+        },
+        {
+          "text": "\u201CKabira\u2019s wort does an excellent job of managing libido. Of sharpening my mind. But\u2014\u201D",
+          "spineIndex": 0,
+          "charStart": 9418,
+          "charEnd": 9503
+        },
+        {
+          "text": "\u201CI never considered myself a lonely person. But the way Sykora looks at you. How does that feel, I wonder. To need someone that badly, to the point of dependency. Of weakness.\u201D",
+          "spineIndex": 0,
+          "charStart": 9639,
+          "charEnd": 9815
+        },
+        {
+          "text": "\u201CIt ought to repulse me.\u201D",
+          "spineIndex": 0,
+          "charStart": 9828,
+          "charEnd": 9853
+        },
+        {
+          "text": "\u201CBut it doesn\u2019t?\u201D",
+          "spineIndex": 0,
+          "charStart": 9855,
+          "charEnd": 9872
+        },
+        {
+          "text": "\u201CGoodbye, Prince.\u201D",
+          "spineIndex": 0,
+          "charStart": 9975,
+          "charEnd": 9993
+        },
+        {
+          "text": "\u201CI trust you\u2019ll prevent your feral wife from eating my nieces and nephews. Please share with her my congratulations on your upcoming children.\u201D",
+          "spineIndex": 0,
+          "charStart": 10027,
+          "charEnd": 10170
+        },
+        {
+          "text": "\u201CI don\u2019t know if she\u2019d believe me.\u201D",
+          "spineIndex": 0,
+          "charStart": 10172,
+          "charEnd": 10207
+        },
+        {
+          "text": "\u201CThat\u2019s why I\u2019m sharing them.\u201D",
+          "spineIndex": 0,
+          "charStart": 10226,
+          "charEnd": 10256
+        },
+        {
+          "text": "\u201CLet them in,\u201D she says.",
+          "spineIndex": 0,
+          "charStart": 10333,
+          "charEnd": 10357
+        },
+        {
+          "text": "\u201CBut I want one of us camouflaged in that treeline. Just in case.\u201D",
+          "spineIndex": 0,
+          "charStart": 10358,
+          "charEnd": 10424
+        },
+        {
+          "text": "\u201CDo it myself, Majesty.\u201D",
+          "spineIndex": 0,
+          "charStart": 10440,
+          "charEnd": 10464
+        },
+        {
+          "text": "\u201CCloud Gate has arrived, Majesty. With more than the pre-agreed force. Full platoon.\u201D",
+          "spineIndex": 0,
+          "charStart": 10511,
+          "charEnd": 10596
+        },
+        {
+          "text": "\u201CTrying to intimidate us, I imagine. I\u2019d hoped we might play nice, but we\u2019ll need to pull the Waian card before the day is over.\u201D",
+          "spineIndex": 0,
+          "charStart": 10615,
+          "charEnd": 10744
+        },
+        {
+          "text": "\u201CGet me a spear,\u201D a sourceless voice calls.",
+          "spineIndex": 0,
+          "charStart": 10854,
+          "charEnd": 10897
+        },
+        {
+          "text": "\u201CAnd stow my suit.\u201D",
+          "spineIndex": 0,
+          "charStart": 10898,
+          "charEnd": 10917
+        },
+        {
+          "text": "\u201CLet me,\u201D Grant says.",
+          "spineIndex": 0,
+          "charStart": 11358,
+          "charEnd": 11379
+        },
+        {
+          "text": "\u201CYou should get ready.\u201D",
+          "spineIndex": 0,
+          "charStart": 11380,
+          "charEnd": 11403
+        },
+        {
+          "text": "\u201CNarika says congratulations, by the way,\u201D Grant whispers to Sykora, as their counterparts assemble.",
+          "spineIndex": 0,
+          "charStart": 11839,
+          "charEnd": 11939
+        },
+        {
+          "text": "\u201CThe crew of the Cloud Gate greets the Princess of the Black Pike,\u201D the freckled woman says.",
+          "spineIndex": 0,
+          "charStart": 11957,
+          "charEnd": 12049
+        },
+        {
+          "text": "\u201CI am Niminoa, Kanori\u2019s majordomo.\u201D",
+          "spineIndex": 0,
+          "charStart": 12050,
+          "charEnd": 12085
+        },
+        {
+          "text": "\u201CGreetings, majordomo.\u201D",
+          "spineIndex": 0,
+          "charStart": 12087,
+          "charEnd": 12110
+        },
+        {
+          "text": "\u201CYou have my condolences for the loss of Void Princess Kanori, and my promise that I will not rest until her death is solved.\u201D",
+          "spineIndex": 0,
+          "charStart": 12147,
+          "charEnd": 12273
+        },
+        {
+          "text": "\u201CAppreciated, Majesty. But I am afraid that my comrades and I have not come on glad tidings or to bandy conversation.\u201D",
+          "spineIndex": 0,
+          "charStart": 12275,
+          "charEnd": 12393
+        },
+        {
+          "text": "\u201CNeither have we,\u201D Sykora says.",
+          "spineIndex": 0,
+          "charStart": 12395,
+          "charEnd": 12426
+        },
+        {
+          "text": "\u201CThese next few days will be critical to the security of both our sectors. Of the entire Empire, even. The Black Pike has elected a policy of nondisclosure, and I strenuously suggest the Cloud Gate does the same. Were the true nature of Kanori\u2019s death to be made public",
+          "spineIndex": 0,
+          "charStart": 12427,
+          "charEnd": 12696
+        },
+        {
+          "text": "it would invite panic and speculation to a degree that would threaten your deceased Princess\u2019s honor, to say nothing of its effects on the perception of Imperial security.\u201D",
+          "spineIndex": 0,
+          "charStart": 12698,
+          "charEnd": 12870
+        },
+        {
+          "text": "\u201COn that score, at least, we agree,\u201D Niminoa says.",
+          "spineIndex": 0,
+          "charStart": 12872,
+          "charEnd": 12922
+        },
+        {
+          "text": "\u201CNot, I think, on what happens next.\u201D",
+          "spineIndex": 0,
+          "charStart": 12923,
+          "charEnd": 12960
+        },
+        {
+          "text": "\u201CAnd what would that be?\u201D",
+          "spineIndex": 0,
+          "charStart": 12989,
+          "charEnd": 13014
+        },
+        {
+          "text": "\u201CThis dome has been surrounded by Cloud Gate marines.\u201D",
+          "spineIndex": 0,
+          "charStart": 13016,
+          "charEnd": 13070
+        },
+        {
+          "text": "\u201CYou will not be returning to the Black Pike. You\u2019ll be our guest aboard the Cloud Gate, while we ascertain your role in Kanori\u2019s death.\u201D",
+          "spineIndex": 0,
+          "charStart": 13151,
+          "charEnd": 13288
+        },
+        {
+          "text": "\u201CI think not. My chief engineer is aboard the Pike, with a recording of Kanori\u2019s final call locked and ready to broadcast wide, at my signal or in my absence. I am sure the Imperial Core chancellors and your governesses will be intrigued by what, exactly\u2014\u201D Sykora crooks a finger.",
+          "spineIndex": 0,
+          "charStart": 13313,
+          "charEnd": 13593
+        },
+        {
+          "text": "\u201C\u2014Kanori did to be the first Void Princess executed by kill phrase during the Zithran regime,\u201D Sykora continues, as though no speartip, held by an invisible hand, now presses against Niminoa\u2019s neck.",
+          "spineIndex": 0,
+          "charStart": 13689,
+          "charEnd": 13887
+        },
+        {
+          "text": "\u201CIn fact, this little display has sapped my generosity.\u201D",
+          "spineIndex": 0,
+          "charStart": 14164,
+          "charEnd": 14220
+        },
+        {
+          "text": "\u201CI do believe you will be our guest aboard the Pike, Majordomo Niminoa. You will accompany us to the Imperial Core, where we will investigate the office from which the kill phrase was issued. In this way you\u2019ll be given the opportunity to clear your deceased Princess\u2019s name",
+          "spineIndex": 0,
+          "charStart": 14262,
+          "charEnd": 14536
+        },
+        {
+          "text": "a gift for which my only required recompense is your full cooperation.\u201D",
+          "spineIndex": 0,
+          "charStart": 14538,
+          "charEnd": 14609
+        },
+        {
+          "text": "\u201CPerhaps,\u201D Niminoa says, \u201Cwe might start this conversation over.\u201D",
+          "spineIndex": 0,
+          "charStart": 14611,
+          "charEnd": 14676
+        },
+        {
+          "text": "\u201CAboard the Pike, perhaps,\u201D Sykora prompts.",
+          "spineIndex": 0,
+          "charStart": 14678,
+          "charEnd": 14721
+        },
+        {
+          "text": "\u201CPerhaps.\u201D",
+          "spineIndex": 0,
+          "charStart": 14723,
+          "charEnd": 14733
+        },
+        {
+          "text": "\u201CYou know, Nim. I think we are going to make a wonderful team.\u201D",
+          "spineIndex": 0,
+          "charStart": 14807,
+          "charEnd": 14870
+        }
+      ]
+    }
+  ],
+  "result": {
+    "characters": [
+      {
+        "id": "Sykora",
+        "displayName": "Sykora",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 91,
+            "charEnd": 114
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 115,
+            "charEnd": 141
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 193,
+            "charEnd": 314
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 646,
+            "charEnd": 692
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 693,
+            "charEnd": 780
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 782,
+            "charEnd": 832
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 861,
+            "charEnd": 937
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1182,
+            "charEnd": 1274
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1574,
+            "charEnd": 1631
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1674,
+            "charEnd": 1725
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1765,
+            "charEnd": 1931
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1985,
+            "charEnd": 1994
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2083,
+            "charEnd": 2122
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2198,
+            "charEnd": 2289
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2452,
+            "charEnd": 2624
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2801,
+            "charEnd": 2837
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2891,
+            "charEnd": 2932
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2933,
+            "charEnd": 2995
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3272,
+            "charEnd": 3282
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3349,
+            "charEnd": 3454
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3478,
+            "charEnd": 3492
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3546,
+            "charEnd": 3576
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3612,
+            "charEnd": 3659
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3713,
+            "charEnd": 3746
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3747,
+            "charEnd": 3950
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4534,
+            "charEnd": 4566
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5101,
+            "charEnd": 5124
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5193,
+            "charEnd": 5211
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5521,
+            "charEnd": 5577
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5772,
+            "charEnd": 5844
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6243,
+            "charEnd": 6261
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6411,
+            "charEnd": 6450
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6479,
+            "charEnd": 6546
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6548,
+            "charEnd": 6593
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6594,
+            "charEnd": 6639
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6788,
+            "charEnd": 6952
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7062,
+            "charEnd": 7101
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7147,
+            "charEnd": 7198
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10333,
+            "charEnd": 10357
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10358,
+            "charEnd": 10424
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10615,
+            "charEnd": 10744
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12087,
+            "charEnd": 12110
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12147,
+            "charEnd": 12273
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12395,
+            "charEnd": 12426
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12923,
+            "charEnd": 12960
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 13016,
+            "charEnd": 13070
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 13151,
+            "charEnd": 13288
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 13313,
+            "charEnd": 13593
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 14164,
+            "charEnd": 14220
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 14262,
+            "charEnd": 14536
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 14678,
+            "charEnd": 14721
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 14807,
+            "charEnd": 14870
+          }
+        ]
+      },
+      {
+        "id": "Narika",
+        "displayName": "Narika",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 24,
+            "charEnd": 89
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 143,
+            "charEnd": 153
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 834,
+            "charEnd": 859
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 961,
+            "charEnd": 1180
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1276,
+            "charEnd": 1572
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1659,
+            "charEnd": 1672
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 1957,
+            "charEnd": 1983
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2291,
+            "charEnd": 2300
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2336,
+            "charEnd": 2374
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2626,
+            "charEnd": 2727
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2743,
+            "charEnd": 2799
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2839,
+            "charEnd": 2889
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 2997,
+            "charEnd": 3022
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3098,
+            "charEnd": 3133
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3134,
+            "charEnd": 3270
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 3456,
+            "charEnd": 3476
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4002,
+            "charEnd": 4178
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4236,
+            "charEnd": 4532
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4612,
+            "charEnd": 4905
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4907,
+            "charEnd": 5099
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5228,
+            "charEnd": 5504
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5579,
+            "charEnd": 5608
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5713,
+            "charEnd": 5770
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5846,
+            "charEnd": 5921
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 5983,
+            "charEnd": 6144
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6290,
+            "charEnd": 6331
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6333,
+            "charEnd": 6365
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6452,
+            "charEnd": 6459
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 6667,
+            "charEnd": 6741
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7027,
+            "charEnd": 7060
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7672,
+            "charEnd": 7748
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7972,
+            "charEnd": 7999
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8223,
+            "charEnd": 8229
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8245,
+            "charEnd": 8292
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8457,
+            "charEnd": 8486
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8732,
+            "charEnd": 8756
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8914,
+            "charEnd": 8939
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8940,
+            "charEnd": 9142
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 9144,
+            "charEnd": 9300
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 9332,
+            "charEnd": 9350
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 9418,
+            "charEnd": 9503
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 9639,
+            "charEnd": 9815
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 9828,
+            "charEnd": 9853
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 9975,
+            "charEnd": 9993
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10027,
+            "charEnd": 10170
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10226,
+            "charEnd": 10256
+          }
+        ]
+      },
+      {
+        "id": "Grant",
+        "displayName": "Grant",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 3661,
+            "charEnd": 3711
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 4180,
+            "charEnd": 4208
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7385,
+            "charEnd": 7404
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7436,
+            "charEnd": 7466
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7639,
+            "charEnd": 7670
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 7902,
+            "charEnd": 7940
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8123,
+            "charEnd": 8175
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8176,
+            "charEnd": 8221
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8294,
+            "charEnd": 8455
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8488,
+            "charEnd": 8523
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8524,
+            "charEnd": 8730
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8758,
+            "charEnd": 8763
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 8794,
+            "charEnd": 8813
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 9322,
+            "charEnd": 9330
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 9855,
+            "charEnd": 9872
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10172,
+            "charEnd": 10207
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 11358,
+            "charEnd": 11379
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 11839,
+            "charEnd": 11939
+          }
+        ]
+      },
+      {
+        "id": "Niminoa",
+        "displayName": "Niminoa",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 11957,
+            "charEnd": 12049
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12050,
+            "charEnd": 12085
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12275,
+            "charEnd": 12393
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12427,
+            "charEnd": 12696
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12698,
+            "charEnd": 12870
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12872,
+            "charEnd": 12922
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 12989,
+            "charEnd": 13014
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 14611,
+            "charEnd": 14676
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 14723,
+            "charEnd": 14733
+          }
+        ]
+      },
+      {
+        "id": "Ajax",
+        "displayName": "Ajax",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 10440,
+            "charEnd": 10464
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10511,
+            "charEnd": 10596
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10854,
+            "charEnd": 10897
+          },
+          {
+            "spineIndex": 0,
+            "charStart": 10898,
+            "charEnd": 10917
+          }
+        ]
+      },
+      {
+        "id": "Goran",
+        "displayName": "Goran",
+        "spans": [
+          {
+            "spineIndex": 0,
+            "charStart": 11380,
+            "charEnd": 11403
+          }
+        ]
+      }
+    ],
+    "unknownSpans": [
+      {
+        "spineIndex": 0,
+        "charStart": 13689,
+        "charEnd": 13887
+      },
+      {
+        "spineIndex": 0,
+        "charStart": 14538,
+        "charEnd": 14609
+      }
+    ],
+    "failedBlocks": []
+  },
+  "elapsedMs": 21897
+}
