@@ -22,14 +22,16 @@ public sealed record OnlineAnalysisOptions(
 /// </summary>
 public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> createClient)
 {
-    private const int ChaptersPerWave = 16;
+    private const int SeedWaveChapters = 4;
+    private const int WaveChapters = 8;
     private static readonly ILogger Log = Serilog.Log.ForContext<OnlineAnalysisRunner>();
     private readonly Func<int, string, OnlineWireClient> _createClient =
         createClient ?? throw new ArgumentNullException(nameof(createClient));
 
     /// <summary>
     /// Analyzes the included chapters through the live wire into review rows. Chapters run in
-    /// spine-ordered waves of 16, and each chapter's sub-blocks run in order. Sentence codes never
+    /// spine-ordered waves: a four-chapter seed wave, then waves of eight, and each chapter's
+    /// sub-blocks run in order. Sentence codes never
     /// leave the online pipeline: downstream sees only characters with source spans. A failed
     /// block contributes only its keyed sentences as unknown spans.
     /// </summary>
@@ -162,9 +164,10 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         List<FailedAnalysisBlock> failedBlocks = [];
         List<StageOneCastActor> castActors = [];
         StageOneCastContext? castContext = null;
-        for (int waveStart = 0; waveStart < chapterOrder.Length; waveStart += ChaptersPerWave)
+        int waveStart = 0;
+        int waveLength = Math.Min(SeedWaveChapters, chapterOrder.Length);
+        while (waveStart < chapterOrder.Length)
         {
-            int waveLength = Math.Min(ChaptersPerWave, chapterOrder.Length - waveStart);
             ChapterOutcome[] outcomes = new ChapterOutcome[waveLength];
             await Parallel.ForEachAsync(
                 Enumerable.Range(0, waveLength),
@@ -213,6 +216,8 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 StageOneCast.BuildKnownCast(castActors),
                 StageOneCast.BuildRecentCast(waveChapters),
                 []);
+            waveStart += waveLength;
+            waveLength = Math.Min(WaveChapters, chapterOrder.Length - waveStart);
         }
 
         StageOneLocalResult local = StageOneProjection.Build(blocks, responses);
