@@ -319,6 +319,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             _marshal(() =>
             {
                 AnalysisStage = "complete";
+                NoteFailedBlocks(result);
                 EmitAnalysisCompletion(result, _clock() - _analysisStartedAt);
                 ReplaceReviewRows(result);
                 AfterCarryOverAnalysis();
@@ -457,6 +458,25 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Activity.EndRun(
             StoneText.App.Activity.ActivityKind.Note,
             "Import finished.");
+    }
+
+    /// <summary>
+    /// Notes the one warning naming every contained Stage 1 block by chapter and block, so a
+    /// successful run still says what it could not analyze. It names no file path, stack, or
+    /// internal stage id.
+    /// </summary>
+    private void NoteFailedBlocks(AnalysisResult result)
+    {
+        int count = result.FailedBlocks.Count;
+        if (count == 0)
+            return;
+        string blocks = string.Join(
+            ", ",
+            result.FailedBlocks.Select(block =>
+                $"chapter {block.SpineIndex + 1} block {block.BlockIndex + 1}"));
+        NoteWarning(
+            AppScreen.Book,
+            $"{count} {(count == 1 ? "block" : "blocks")} could not be analyzed ({blocks}); the rest of the book was analyzed.");
     }
 
     /// <summary>

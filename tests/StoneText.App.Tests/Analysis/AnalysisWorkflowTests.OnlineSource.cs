@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using StoneText.App.Activity;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using StoneText.App.BookProcessing;
@@ -37,6 +38,16 @@ public sealed partial class AnalysisWorkflowTests
                 "\"Morning,\" said Bob.",
                 "The wind moved through the trees.",
             ]);
+    }
+
+    private static string OnlineTwoChapterEpub(
+        string caseDirectory, string[] firstLines, string secondLine)
+    {
+        return EpubBuilder.Book()
+            .AddChapterParagraphs("Text/ch01.xhtml", "One", firstLines)
+            .AddChapterParagraphs("Text/ch02.xhtml", "Two", [secondLine])
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, "online-two-chapter.epub");
     }
 
     private static void WriteOnlineEnv(string appDirectory)
@@ -264,6 +275,71 @@ public sealed partial class AnalysisWorkflowTests
         Assert.Equal([bobReply, bobMorning], SpanTexts(chapter.Text, bob.Spans));
         Assert.Empty(result.UnknownSpans);
         Assert.DoesNotContain(narration, SpanTexts(chapter.Text, result.UnknownSpans));
+    }
+
+    [Fact]
+    public async Task Online_failed_block_warns_once_with_chapter_and_block_names()
+    {
+        string[] firstLines =
+        [
+            "\"One,\" said Alice.",
+            "\"Two,\" said Alice.",
+            "\"Three,\" said Alice.",
+            "\"Four,\" said Alice.",
+        ];
+        const string secondLine = "\"Welcome,\" said Corin.";
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-warning");
+        string epub = OnlineTwoChapterEpub(caseDirectory, firstLines, secondLine);
+        string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-warning-app");
+        WriteOnlineEnv(appDirectory);
+        var handler = new OnlineChatHandler(lines => lines.Any(
+            line => line.Text.Contains("One,", StringComparison.Ordinal))
+            ? StageOneReply(
+                [("S1", "Alice", "female")],
+                (OnlineKeyFor(lines, firstLines[0]), "S1"))
+            : StageOneReply(
+                [("S1", "Corin", "male")],
+                (OnlineKeyFor(lines, secondLine), "S1")));
+        OnlineComposition online = ComposeOnline(caseDirectory, epub, appDirectory, handler);
+
+        await online.ViewModel.AnalyzeAsync();
+
+        Assert.True(
+            string.IsNullOrEmpty(online.ViewModel.BookFailureText),
+            online.ViewModel.BookFailureText);
+        Assert.Single(online.ViewModel.ReviewRows);
+        AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
+        Assert.Equal(new FailedAnalysisBlock(0, 0), Assert.Single(result.FailedBlocks));
+        ActivityRowViewModel warning = Assert.Single(
+            online.ViewModel.Activity.Groups.SelectMany(group => group.Rows),
+            row => row.Kind == ActivityKind.Warning);
+        Assert.Contains("1 block could not be analyzed", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("chapter 1 block 1", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("stage1/", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("\\", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Online_all_unknown_book_fails_visibly_with_no_rows()
+    {
+        const string unknownLine = "\"Who spoke?\" the voice asked.";
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-all-unknown");
+        string epub = OnlineBook(caseDirectory, "online-all-unknown.epub", [unknownLine]);
+        string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-all-unknown-app");
+        WriteOnlineEnv(appDirectory);
+        var handler = new OnlineChatHandler(lines => StageOneReply(
+            [("S1", "Unknown", "unknown")],
+            (OnlineKeyFor(lines, unknownLine), "U")));
+        OnlineComposition online = ComposeOnline(caseDirectory, epub, appDirectory, handler);
+
+        await online.ViewModel.AnalyzeAsync();
+
+        Assert.Contains("stage1/block-0", online.ViewModel.BookFailureText, StringComparison.Ordinal);
+        Assert.Empty(online.ViewModel.ReviewRows);
+        Assert.Null(online.Workflow.ReadSnapshot().Analysis);
+        Assert.DoesNotContain(
+            online.ViewModel.Activity.Groups.SelectMany(group => group.Rows),
+            row => row.Kind == ActivityKind.Warning);
     }
 
     private sealed class FailingOnlineHandler : HttpMessageHandler
