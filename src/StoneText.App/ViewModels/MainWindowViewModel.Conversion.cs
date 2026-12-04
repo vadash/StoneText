@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using StoneText.App.Analysis;
+using StoneText.App.Conversion;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 
@@ -186,13 +187,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     }
 
     /// <summary>
-    /// Discards the offered unfinished conversion off the dispatcher. On success the chapter,
-    /// review, and casting surfaces clear and the book is unimported and editable again; a delete
-    /// failure keeps the offer and its import block and shows the reason.
+    /// Discards the offered unfinished conversion off the dispatcher. The user confirms first,
+    /// because the button sits beside Resume and the delete is irreversible. On success the
+    /// chapter, review, and casting surfaces clear and the book is unimported and editable again;
+    /// a delete failure keeps the offer and its import block and shows the reason.
     /// </summary>
     public async Task DiscardConversionAsync()
     {
-        if (!CanSettleRecovery)
+        if (!CanSettleRecovery || !ConfirmDiscard())
             return;
         Casting.StopPreview();
         try
@@ -219,6 +221,25 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 CommandManager.InvalidateRequerySuggested();
             });
         }
+    }
+
+    /// <summary>
+    /// Asks the user to confirm the irreversible delete, naming the book and what is already
+    /// committed. A null hook skips the prompt, so tests and non-UI hosts never open a dialog.
+    /// </summary>
+    private bool ConfirmDiscard()
+    {
+        if (_confirmDiscard is null)
+            return true;
+        if (_workflow.ReadSnapshot().Unfinished is not { } unfinished)
+            return true;
+        string name = unfinished.BookFileName.Length > 0
+            ? unfinished.BookFileName
+            : unfinished.BookStem.Length > 0 ? unfinished.BookStem : unfinished.ConversionId;
+        string message = $"Discard the unfinished conversion for \"{name}\"?\n\n"
+            + $"{unfinished.CommittedChunks} of {unfinished.TotalChunks} chunks are committed. "
+            + "This deletes only the conversion's working data and cannot be undone.";
+        return _confirmDiscard(message);
     }
 
     private void PopulateRecoveredBook()

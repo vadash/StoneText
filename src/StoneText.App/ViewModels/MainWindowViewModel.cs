@@ -26,6 +26,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private readonly Action<bool>? _applyTheme;
     private readonly Func<OnlineAnalysisRunner>? _createOnlineRunner;
     private readonly Func<int, WorkerLoadSample?>? _workerLoadProbe;
+    private readonly Func<string, bool>? _confirmDiscard;
     private readonly Func<DateTimeOffset> _clock;
     private bool _importing;
     private BookState.RunScope? _analysisRun;
@@ -58,6 +59,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// shared online transport; null leaves only local matching available.
     /// <paramref name="clock"/> reads the wall clock for the elapsed segment; tests script it,
     /// the app reads the local clock, and the dock shares the same reading.
+    /// <paramref name="confirmDiscard"/> asks the user to confirm deleting an unfinished
+    /// conversion's working data; null skips the prompt, so tests and non-UI hosts never open one.
     public MainWindowViewModel(
         BookWorkflow workflow,
         TtsProviderRegistry providers,
@@ -78,7 +81,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Func<DateTimeOffset>? clock = null,
         Func<string, bool>? voiceOpenFolder = null,
         Action<string>? voiceCopyPath = null,
-        Func<CarryOverReview, CancellationToken, Task<IReadOnlyList<CarryOverSemanticMatch>>>? semanticMatcher = null)
+        Func<CarryOverReview, CancellationToken, Task<IReadOnlyList<CarryOverSemanticMatch>>>? semanticMatcher = null,
+        Func<string, bool>? confirmDiscard = null)
     {
         _workflow = workflow;
         _marshal = marshal;
@@ -86,6 +90,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         _createOnlineRunner = createOnlineRunner;
         _workerLoadProbe = workerLoadProbe;
         _semanticMatcher = semanticMatcher;
+        _confirmDiscard = confirmDiscard;
         _clock = clock ?? (() => DateTimeOffset.Now);
         _document = document;
         _llmEntryCount = Math.Max(0, llmEntryCount?.Invoke() ?? 0);

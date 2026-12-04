@@ -95,7 +95,14 @@ public partial class MainWindow : Window
                     1,
                     folder.Root);
                 return await new Workflow.CarryOverSemanticRunner(client).MatchAsync(review, cancellationToken);
-            });
+            },
+            confirmDiscard: message => MessageBox.Show(
+                this,
+                message,
+                "Discard unfinished conversion",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,
+                MessageBoxResult.No) == MessageBoxResult.Yes);
         _model.PickEpubPath = PickEpubPath;
         _model.PickCarryOverPath = PickCarryOverPath;
         _model.PickVoiceAudioPath = PickVoiceAudioPath;
