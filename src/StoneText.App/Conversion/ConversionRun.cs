@@ -1,5 +1,6 @@
 using StoneText.App.Audio;
 using StoneText.App.Speech;
+using StoneText.App.Text;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 
@@ -272,8 +273,11 @@ internal sealed partial class ConversionRun
         return _fallbacks.Switched(chunk.Role) ?? assigned;
     }
 
+    /// <summary>The one provider request shape: the frozen source text goes out in its speech
+    /// form, so the chunk keeps its exact source hash while the provider never reads a trailing
+    /// dash, comma, or ellipsis aloud.</summary>
     private static TtsSynthesisRequest RequestFor(VoiceReference voice, SynthesisChunk chunk, string destination) =>
-        new(voice, chunk.Text, destination);
+        new(voice, SpeechText.ForProvider(chunk.Text), destination);
 
     /// <summary>
     /// The frozen section of the provider that will synthesize this chunk. A chunk whose provider

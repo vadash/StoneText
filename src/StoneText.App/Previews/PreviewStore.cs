@@ -1,5 +1,6 @@
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
+using StoneText.App.Text;
 
 namespace StoneText.App.Previews;
 
@@ -71,7 +72,7 @@ internal sealed class PreviewStore(PreviewCache cache, TtsProviderRegistry provi
         try
         {
             provider.Synthesize(
-                new TtsSynthesisRequest(voice.Voice, sentence, temporary),
+                new TtsSynthesisRequest(voice.Voice, SpeechText.ForProvider(sentence), temporary),
                 TtsSynthesisSettings.Default,
                 cancellation);
             cancellation.ThrowIfCancellationRequested();
@@ -105,7 +106,7 @@ internal sealed class PreviewStore(PreviewCache cache, TtsProviderRegistry provi
         try
         {
             provider.Synthesize(
-                new TtsSynthesisRequest(voice.Voice, sentence, temporary),
+                new TtsSynthesisRequest(voice.Voice, SpeechText.ForProvider(sentence), temporary),
                 TtsSynthesisSettings.Default,
                 CancellationToken.None);
             string chain = StoneText.App.Conversion.AudioChainFilter.Build(policy, 0);

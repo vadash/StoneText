@@ -5,6 +5,7 @@ using StoneText.App.Edge;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Text;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 using Xunit;
@@ -190,7 +191,7 @@ public sealed class SynthesisRunTests
         bool lateRequestObservedCancellation = false;
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, cancellation) =>
         {
-            if (request.Text == ReadyBook.ChapterOneDialogue)
+            if (request.Text == SpeechText.ForProvider(ReadyBook.ChapterOneDialogue))
             {
                 blockedRequestSeen.TrySetResult();
                 release.Task.Wait(CancellationToken.None);
@@ -432,7 +433,7 @@ public sealed class SynthesisRunTests
         bool tokenSignalledAtReturn = false;
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, cancellation) =>
         {
-            if (request.Text == ReadyBook.ChapterOneDialogue)
+            if (request.Text == SpeechText.ForProvider(ReadyBook.ChapterOneDialogue))
             {
                 blockedSeen.TrySetResult();
                 using CancelRegistrationAuto registration = new(cancellationObserved, cancellation);

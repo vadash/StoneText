@@ -421,6 +421,37 @@ public sealed class OmniVoiceProviderTests
         Assert.Equal(TtsFailureCategory.Synthesis, failure.Category);
     }
 
+    [Fact]
+    public void Consecutive_custom_voice_draws_use_different_reference_clips()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-clip-rotation");
+        string area = Path.Combine(fixture.Root, "voices");
+        string folder = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "voice.json"), """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator"
+            }
+            """);
+        foreach (string stem in new[] { "clip-000001", "clip-000002" })
+        {
+            File.WriteAllBytes(
+                Path.Combine(folder, stem + ".wav"), ConversionTestSupport.WavFrames(240));
+            File.WriteAllText(Path.Combine(folder, stem + ".txt"), "Hello.");
+        }
+
+        using var provider = new OmniVoiceProvider(
+            fixture.Options() with { CustomVoiceAreaRoot = area });
+        var voice = new VoiceReference(OmniVoiceProvider.ProviderId, "narrator");
+
+        Assert.True(provider.TryDrawReferenceClip(voice, out string first, out _));
+        Assert.True(provider.TryDrawReferenceClip(voice, out string second, out _));
+
+        Assert.NotEqual(first, second);
+    }
+
     private static VoiceReference Voice(string voiceId) => new("omnivoice", voiceId);
 
     private static TtsSynthesisResult Chunk(OmniVoiceProvider provider, OmniVoiceFixture fixture, string name) =>

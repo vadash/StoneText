@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using StoneText.App.Conversion;
 using StoneText.App.Phonon;
@@ -43,6 +44,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     private readonly SemaphoreSlim _requests;
     private readonly Queue<ResidentWorker> _idle = new();
     private readonly List<ResidentWorker> _workers = [];
+    private readonly ConcurrentDictionary<string, string> _lastReferenceClip = new(StringComparer.Ordinal);
     private bool _disposed;
 
     public OmniVoiceProvider(OmniVoiceProviderOptions options)
@@ -209,6 +211,10 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     /// <summary>
     /// Draws one uniform-random reference clip from the voice's own pool. The pool folder is the
     /// voice id under the area root, read from disk on every draw so a save lands immediately.
+    /// The clip drawn by the previous request for the same voice is excluded, so a regeneration
+    /// after a pop (or a retried chunk) hears a different zero-shot reference; a pool with only
+    /// one usable clip returns it again. The exclusion is the immediately previous draw, so with
+    /// several concurrent workers another chunk's draw may stand between the two attempts.
     /// </summary>
     public bool TryDrawReferenceClip(VoiceReference voice, out string audioPath, out string transcript)
     {
@@ -218,11 +224,14 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
             return false;
         if (string.IsNullOrWhiteSpace(_options.CustomVoiceAreaRoot))
             return false;
-        if (!new Voice.CustomVoicePool(_options.CustomVoiceAreaRoot).TryDraw(voice, out Voice.CustomVoiceReferenceClip? clip)
+        _lastReferenceClip.TryGetValue(voice.VoiceId, out string? previous);
+        if (!new Voice.CustomVoicePool(_options.CustomVoiceAreaRoot)
+                .TryDraw(voice, out Voice.CustomVoiceReferenceClip? clip, previous)
             || clip is null)
             return false;
         audioPath = clip.AudioPath;
         transcript = clip.Transcript;
+        _lastReferenceClip[voice.VoiceId] = clip.AudioPath;
         return true;
     }
 

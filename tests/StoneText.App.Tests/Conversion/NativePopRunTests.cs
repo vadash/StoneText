@@ -4,6 +4,7 @@ using StoneText.App.Conversion;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Text;
 using StoneText.App.Workflow;
 using Xunit;
 
@@ -145,7 +146,8 @@ public sealed class NativePopRunTests
             JsonNode snapshot = ConversionTestSupport.ReadNode(ready.Tree.Snapshot)!;
             foreach (JsonNode? chunk in snapshot["chunks"]!.AsArray())
             {
-                ChunkIdsByText[chunk!["text"]!.GetValue<string>()] = chunk["chunk_id"]!.GetValue<string>();
+                ChunkIdsByText[SpeechText.ForProvider(chunk!["text"]!.GetValue<string>())] =
+                    chunk["chunk_id"]!.GetValue<string>();
             }
             foreach (string path in Directory.GetFiles(ready.Tree.Native, "chunk-*.json"))
             {

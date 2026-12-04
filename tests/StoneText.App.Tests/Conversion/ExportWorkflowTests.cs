@@ -6,6 +6,7 @@ using StoneText.App.Conversion;
 using StoneText.App.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Text;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 using Xunit;
@@ -47,10 +48,11 @@ public sealed partial class ExportWorkflowTests
         }, ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: 1, encoder: encoder);
-        heldText = SynthesisChunkPlanner
-            .Plan(ready.Workflow.ReadSnapshot().Import!.IncludedChapters, ready.Analysis, EdgeProvider.ChunkLimitCharacters)
-            .First(chunk => chunk.SpineIndex == 1)
-            .Text;
+        heldText = SpeechText.ForProvider(
+            SynthesisChunkPlanner
+                .Plan(ready.Workflow.ReadSnapshot().Import!.IncludedChapters, ready.Analysis, EdgeProvider.ChunkLimitCharacters)
+                .First(chunk => chunk.SpineIndex == 1)
+                .Text);
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
@@ -89,9 +91,10 @@ public sealed partial class ExportWorkflowTests
         });
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: 2, encoder: encoder);
-        heldText = SynthesisChunkPlanner
-            .Plan(ready.Workflow.ReadSnapshot().Import!.IncludedChapters, ready.Analysis, EdgeProvider.ChunkLimitCharacters)[0]
-            .Text;
+        heldText = SpeechText.ForProvider(
+            SynthesisChunkPlanner
+                .Plan(ready.Workflow.ReadSnapshot().Import!.IncludedChapters, ready.Analysis, EdgeProvider.ChunkLimitCharacters)[0]
+                .Text);
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 

@@ -6,6 +6,7 @@ using StoneText.App.Edge;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Text;
 using StoneText.App.Workflow;
 using Xunit;
 
@@ -373,7 +374,7 @@ public sealed partial class FallbackRunTests
 
         public string[] Roles => [.. _plan.OrderBy(item => item.Index).Select(item => item.Role)];
 
-        public string[] Texts => [.. _plan.OrderBy(item => item.Index).Select(item => item.Text)];
+        public string[] Texts => [.. _plan.OrderBy(item => item.Index).Select(item => SpeechText.ForProvider(item.Text))];
 
         /// <summary>The role key the frozen assignments give the fixture's narrator voice.</summary>
         public string NarratorRole { get; private set; } = string.Empty;

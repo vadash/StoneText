@@ -12,6 +12,40 @@ namespace StoneText.App.Tests.Voice;
 public sealed class CustomVoicePoolTests
 {
     [Fact]
+    public void Pool_draw_avoids_the_excluded_clip_and_keeps_its_only_clip()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-pool-exclude");
+        string directory = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "voice.json"), """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator"
+            }
+            """);
+        string first = Path.Combine(directory, "clip-000001.wav");
+        string second = Path.Combine(directory, "clip-000002.wav");
+        foreach ((string path, string text) in new[] { (first, "First."), (second, "Second.") })
+        {
+            File.WriteAllBytes(path, Pcm16Wav.Encode(new short[240]));
+            File.WriteAllText(Path.ChangeExtension(path, ".txt"), text);
+        }
+        var voice = new VoiceReference("omnivoice", "narrator");
+        var pool = new CustomVoicePool(area);
+
+        Assert.True(pool.TryDraw(voice, out CustomVoiceReferenceClip? clip, first));
+        Assert.Equal(second, clip!.AudioPath);
+        Assert.True(pool.TryDraw(voice, out clip, second));
+        Assert.Equal(first, clip!.AudioPath);
+
+        File.Delete(second);
+        File.Delete(Path.ChangeExtension(second, ".txt"));
+        Assert.True(pool.TryDraw(voice, out clip, first));
+        Assert.Equal(first, clip!.AudioPath);
+    }
+
+    [Fact]
     public void Pool_with_a_malformed_clip_entry_draws_nothing()
     {
         string area = WorkPaths.NewCaseDirectory("custom-voice-pool-bad-clips");
