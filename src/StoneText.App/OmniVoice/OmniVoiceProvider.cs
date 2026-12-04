@@ -326,7 +326,9 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     /// <summary>
     /// The result for a completed round: the duration is read from the file the worker wrote. A
     /// file the declared WAV format does not describe is a local output failure rather than a
-    /// synthesis one, because nothing about the text or the voice is left to retry.
+    /// synthesis one, because nothing about the text or the voice is left to retry. A well-formed
+    /// file that holds no samples is different: the provider produced no audio, so a retry can
+    /// produce a different result, and the run's retry and fallback rules may handle it.
     /// </summary>
     internal static TtsSynthesisResult Complete(TtsSynthesisRequest request, string audioPath)
     {
@@ -338,9 +340,13 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
         }
         catch (InvalidNativeAudioException ex)
         {
-            throw new TtsFailedException(
-                $"The OmniVoice worker wrote a file the declared WAV format does not describe: {ex.Message}",
-                TtsFailureKind.WorkerReported, TtsFailureCategory.LocalOutput);
+            throw ex is EmptyNativeAudioException
+                ? new TtsFailedException(
+                    $"The OmniVoice worker produced no audio: {ex.Message}",
+                    TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis)
+                : new TtsFailedException(
+                    $"The OmniVoice worker wrote a file the declared WAV format does not describe: {ex.Message}",
+                    TtsFailureKind.WorkerReported, TtsFailureCategory.LocalOutput);
         }
         return new TtsSynthesisResult(request.Voice, audioPath, NativeFormat, measured.DurationSeconds);
     }

@@ -3,13 +3,19 @@ using StoneText.App.Speech;
 
 namespace StoneText.App.Conversion;
 
+/// <summary>A well-formed native WAV of the declared shape whose data chunk holds no samples:
+/// the provider produced no audio rather than failing to write one.</summary>
+internal sealed class EmptyNativeAudioException(string message) : InvalidNativeAudioException(message);
+
 /// <summary>
 /// Strict independent validation of a provider's native PCM WAV output against the format the
 /// provider declared: the file must start with a RIFF/WAVE header whose declared size is the file,
 /// carry a PCM <c>fmt </c> chunk before a <c>data</c> chunk, and hold a whole number of frames of
 /// the declared sample rate, channel count, and sample width. The duration comes from the RIFF
 /// header's own byte counts, so a WAV chunk is never given a bitrate it does not have, and a
-/// truncated or padded file is a failure rather than acceptable audio.
+/// truncated or padded file is a failure rather than acceptable audio. A well-formed file of the
+/// declared shape whose data chunk holds no samples is the provider producing no audio, so it is
+/// reported as <see cref="EmptyNativeAudioException"/> and the provider can treat it as retryable.
 /// </summary>
 internal static class NativeWavAudio
 {
@@ -19,14 +25,24 @@ internal static class NativeWavAudio
 
     private const int HeaderBytes = 12;
 
-    public static NativeAudioInfo Measure(string path, TtsAudioFormat expected) =>
-        TryMeasure(path, expected, out string? reason)
-        ?? throw new InvalidNativeAudioException(reason ?? $"Not a native WAV file: {path}");
+    public static NativeAudioInfo Measure(string path, TtsAudioFormat expected)
+    {
+        NativeAudioInfo? measured = TryMeasure(path, expected, out string? reason, out bool empty);
+        if (measured is not null)
+            return measured;
+        string message = reason ?? $"Not a native WAV file: {path}";
+        throw empty ? new EmptyNativeAudioException(message) : new InvalidNativeAudioException(message);
+    }
 
     /// <summary>Measures the file, or returns null with a reason naming the rejected chunk or byte.</summary>
-    public static NativeAudioInfo? TryMeasure(string path, TtsAudioFormat expected, out string? reason)
+    public static NativeAudioInfo? TryMeasure(string path, TtsAudioFormat expected, out string? reason) =>
+        TryMeasure(path, expected, out reason, out _);
+
+    private static NativeAudioInfo? TryMeasure(
+        string path, TtsAudioFormat expected, out string? reason, out bool empty)
     {
         reason = null;
+        empty = false;
         if (expected.TargetBitrateBps is not null)
         {
             reason = $"The declared WAV format '{expected.Profile}' names a target bitrate, "
@@ -98,7 +114,7 @@ internal static class NativeWavAudio
                     reason = $"The 'data' chunk at byte {offset} precedes any 'fmt ' chunk.";
                     return null;
                 }
-                return MeasureData(format, chunkSize, (int)payload, expected, out reason);
+                return MeasureData(format, chunkSize, (int)payload, expected, out reason, out empty);
             }
             offset = payload + chunkSize + (chunkSize & 1);
         }
@@ -110,9 +126,11 @@ internal static class NativeWavAudio
     }
 
     private static NativeAudioInfo? MeasureData(
-        FormatChunk format, long dataSize, int dataOffset, TtsAudioFormat expected, out string? reason)
+        FormatChunk format, long dataSize, int dataOffset, TtsAudioFormat expected,
+        out string? reason, out bool empty)
     {
         reason = null;
+        empty = false;
         string measured = $"{format.SampleRateHz} Hz {format.Channels}-channel {format.BitsPerSample}-bit PCM";
         if (format.AudioFormat != PcmFormat)
         {
@@ -146,6 +164,7 @@ internal static class NativeWavAudio
         if (dataSize <= 0)
         {
             reason = $"The 'data' chunk at byte {dataOffset} holds no samples.";
+            empty = true;
             return null;
         }
         if (dataSize % blockAlign != 0)

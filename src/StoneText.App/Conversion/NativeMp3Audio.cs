@@ -3,7 +3,7 @@ using StoneText.App.Speech;
 namespace StoneText.App.Conversion;
 
 /// <summary>A native output that is not the format its provider declared.</summary>
-internal sealed class InvalidNativeAudioException(string message) : Exception(message);
+internal class InvalidNativeAudioException(string message) : Exception(message);
 
 /// <summary>
 /// Strict independent validation of a provider's native MP3 output against the format the provider

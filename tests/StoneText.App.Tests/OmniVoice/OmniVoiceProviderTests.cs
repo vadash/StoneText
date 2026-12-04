@@ -409,6 +409,18 @@ public sealed class OmniVoiceProviderTests
         Assert.Equal(TtsFailureCategory.LocalOutput, failure.Category);
     }
 
+    [Fact]
+    public void A_well_formed_wav_holding_no_samples_is_a_synthesis_failure()
+    {
+        string destination = Path.Combine(WorkPaths.NewCaseDirectory("omnivoice-empty"), "chunk.wav");
+        File.WriteAllBytes(destination, ConversionTestSupport.WavFrames(0));
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => OmniVoiceProvider.Complete(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Hello.", destination), destination));
+
+        Assert.Equal(TtsFailureCategory.Synthesis, failure.Category);
+    }
+
     private static VoiceReference Voice(string voiceId) => new("omnivoice", voiceId);
 
     private static TtsSynthesisResult Chunk(OmniVoiceProvider provider, OmniVoiceFixture fixture, string name) =>
