@@ -64,7 +64,8 @@ public sealed partial class AnalysisWorkflowTests
         string appDirectory,
         OnlineChatHandler handler,
         AppConfig? config = null,
-        Func<int?>? entryCount = null)
+        Func<int?>? entryCount = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
@@ -81,11 +82,19 @@ public sealed partial class AnalysisWorkflowTests
             document,
             llmEntryCount: entryCount ?? (() => 1),
             createOnlineRunner: () => new OnlineAnalysisRunner(
-                (cap, directory) => new OnlineWireClient(
-                    new HttpClient(handler),
-                    OnlineEntry.Load(directory),
-                    cap,
-                    directory)))
+                (cap, directory) => delay is null
+                    ? new OnlineWireClient(
+                        new HttpClient(handler),
+                        OnlineEntry.Load(directory),
+                        cap,
+                        directory)
+                    : new OnlineWireClient(
+                        new HttpClient(handler),
+                        OnlineEntry.Load(directory),
+                        cap,
+                        directory,
+                        TimeSpan.FromMinutes(4),
+                        delay: delay)))
         {
             PickEpubPath = () => epub,
         };
@@ -158,8 +167,11 @@ public sealed partial class AnalysisWorkflowTests
         ConfigDocument Document);
 
     private sealed class OnlineChatHandler(
-        Func<IReadOnlyList<OnlinePromptLine>, string> respond) : HttpMessageHandler
+        Func<IReadOnlyList<OnlinePromptLine>, string> respond,
+        int failFirst = 0) : HttpMessageHandler
     {
+        private int _attempts;
+
         internal List<string> UserPrompts { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -177,6 +189,13 @@ public sealed partial class AnalysisWorkflowTests
                 .ToArray();
             string user = messages[^1];
             UserPrompts.Add(user);
+            if (Interlocked.Increment(ref _attempts) <= failFirst)
+            {
+                return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                {
+                    Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+                };
+            }
             string content = respond(OnlinePromptLines(user));
             string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -187,42 +206,40 @@ public sealed partial class AnalysisWorkflowTests
     }
 
     [Fact]
-    public async Task Online_failure_surfaces_entry_and_block_names_on_the_book_line()
+    public async Task Online_provider_error_retries_and_completes_without_an_error_line()
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-failure");
+        const string aliceLine = "\"Hello Bob,\" said Alice.";
+        const string bobReply = "\"Hi Alice,\" said Bob.";
+        const string bobMorning = "\"Morning,\" said Bob.";
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-retry");
         string epub = OnlineBookEpub(caseDirectory);
-        string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-failure-app");
+        string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-retry-app");
         WriteOnlineEnv(appDirectory);
-        var failures = new FailingOnlineHandler();
-        string dataRoot = Path.Combine(caseDirectory, "data");
-        Directory.CreateDirectory(dataRoot);
-        var workflow = BookWorkflowFixture.Open(dataRoot);
-        workflow.Import(epub);
-        var model = new MainWindowViewModel(
-            workflow,
-            TtsProviderRegistry.Empty,
-            action => action(),
-            TestSettings.For(dataRoot),
-            new ScriptedPreviewPlayer(),
-            new ConfigDocument(TestSettings.Config(appDirectory), appDirectory),
-            llmEntryCount: () => 1,
-            createOnlineRunner: () => new OnlineAnalysisRunner(
-                (cap, directory) => new OnlineWireClient(
-                    new HttpClient(failures),
-                    OnlineEntry.Load(directory),
-                    cap,
-                    directory)))
-        {
-            PickEpubPath = () => epub,
-        };
-        model.SelectedAttributionSource = AttributionSource.Online;
+        var handler = new OnlineChatHandler(
+            lines => StageOneReply(
+                [("S1", "Alice", "female"), ("S2", "Bob", "male")],
+                (OnlineKeyFor(lines, aliceLine), "S1"),
+                (OnlineKeyFor(lines, bobReply), "S2"),
+                (OnlineKeyFor(lines, bobMorning), "S2")),
+            failFirst: 1);
+        OnlineComposition online = ComposeOnline(
+            caseDirectory,
+            epub,
+            appDirectory,
+            handler,
+            delay: (_, _) => Task.CompletedTask);
 
-        await model.AnalyzeAsync();
+        await online.ViewModel.AnalyzeAsync();
 
-        Assert.Contains("primary", model.BookFailureText, StringComparison.Ordinal);
-        Assert.Contains("stage1/block-0", model.BookFailureText, StringComparison.Ordinal);
-        Assert.Empty(model.ReviewRows);
-        Assert.Null(workflow.ReadSnapshot().Analysis);
+        Assert.True(
+            string.IsNullOrEmpty(online.ViewModel.BookFailureText),
+            online.ViewModel.BookFailureText);
+        Assert.Equal(2, online.Handler.UserPrompts.Count);
+        AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
+        Assert.Equal(2, result.Characters.Count);
+        Assert.DoesNotContain(
+            online.ViewModel.Activity.Groups.SelectMany(group => group.Rows),
+            row => row.Kind == ActivityKind.Error);
     }
 
     [Fact]
@@ -342,16 +359,4 @@ public sealed partial class AnalysisWorkflowTests
             row => row.Kind == ActivityKind.Warning);
     }
 
-    private sealed class FailingOnlineHandler : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
-            {
-                Content = new StringContent("{}", Encoding.UTF8, "application/json"),
-            });
-        }
-    }
 }

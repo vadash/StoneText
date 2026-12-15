@@ -13,13 +13,15 @@ namespace StoneText.App.Analysis.Online;
 /// the entry model and token budget, the call-site temperature over the entry default, the
 /// chat template kwargs passthrough, and the stream toggle. Calls start at the next entry in
 /// round-robin order and fail over past cooling or failed entries; each entry owns its 429
-/// cooldown, and every failure names the entries and the block.
+/// cooldown, and a failed pass waits exponentially before retrying forever, capped at 15 minutes.
 /// </summary>
 public sealed class OnlineWireClient : IDisposable
 {
     /// <summary>Connectivity setup budget; the request itself has no client-level timeout.</summary>
     public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
 
+    private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan DefaultAttemptTimeout = TimeSpan.FromMinutes(4);
     private const string EndpointSuffix = "/chat/completions";
     private static readonly ILogger Log = Serilog.Log.ForContext<OnlineWireClient>();
@@ -29,6 +31,7 @@ public sealed class OnlineWireClient : IDisposable
     private readonly RateLimitGate[] _gates;
     private readonly string _appDirectory;
     private readonly SemaphoreSlim _inFlight;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly int _cap;
     private readonly TimeSpan _attemptTimeout;
     private int _cursor = -1;
@@ -89,6 +92,7 @@ public sealed class OnlineWireClient : IDisposable
         int cap = Math.Max(1, maxConcurrency);
         _cap = cap;
         _attemptTimeout = attemptTimeout;
+        _delay = delay ?? Task.Delay;
         _inFlight = new SemaphoreSlim(_cap, _cap);
         _gates = new RateLimitGate[_entries.Count];
         for (int index = 0; index < _gates.Length; index++)
@@ -143,20 +147,24 @@ public sealed class OnlineWireClient : IDisposable
         await _inFlight.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var failed = new bool[_entries.Count];
-            int cycles = 0;
+            int failureCycles = 0;
             while (true)
             {
+                bool anyReady = false;
+                long earliestMs = long.MaxValue;
+                RateLimitGate? earliest = null;
                 for (int offset = 0; offset < _entries.Count; offset++)
                 {
                     int index = (start + offset) % _entries.Count;
-                    if (failed[index])
-                    {
-                        continue;
-                    }
                     RateLimitGate gate = _gates[index];
-                    if (gate.CooldownRemainingMs > 0)
+                    long remaining = gate.CooldownRemainingMs;
+                    if (remaining > 0)
                     {
+                        if (remaining < earliestMs)
+                        {
+                            earliestMs = remaining;
+                            earliest = gate;
+                        }
                         continue;
                     }
                     cancellationToken.ThrowIfCancellationRequested();
@@ -174,53 +182,42 @@ public sealed class OnlineWireClient : IDisposable
                     if (outcome.Kind == EntryOutcomeKind.RateLimited)
                     {
                         gate.NoteRateLimit(outcome.RetryAfterMs);
+                        long cooldown = gate.CooldownRemainingMs;
+                        if (cooldown > 0 && cooldown < earliestMs)
+                        {
+                            earliestMs = cooldown;
+                            earliest = gate;
+                        }
                         continue;
                     }
-                    failed[index] = true;
+                    anyReady = true;
                 }
 
-                bool anyLive = false;
-                bool anyReady = false;
-                long earliestMs = long.MaxValue;
-                RateLimitGate? earliest = null;
-                for (int index = 0; index < _entries.Count; index++)
+                failureCycles++;
+                TimeSpan backoff = RetryDelay(failureCycles);
+                long backoffMs = (long)backoff.TotalMilliseconds;
+                if (!anyReady && earliest is not null && earliestMs > backoffMs)
                 {
-                    if (failed[index])
-                    {
-                        continue;
-                    }
-
-                    anyLive = true;
-                    long remaining = _gates[index].CooldownRemainingMs;
-                    if (remaining <= 0)
-                    {
-                        anyReady = true;
-                        break;
-                    }
-
-                    if (remaining < earliestMs)
-                    {
-                        earliestMs = remaining;
-                        earliest = _gates[index];
-                    }
+                    Log.Information(
+                        "Online wire {OnlineEvent}: block {BlockName} is cooling on {Entries}; parking {DelayMs} ms before retry cycle {Cycle}.",
+                        "retry-wait",
+                        blockName,
+                        EntryNames(),
+                        earliestMs,
+                        failureCycles);
+                    await earliest.WaitTurnAsync(cancellationToken).ConfigureAwait(false);
                 }
-
-                if (!anyLive)
+                else
                 {
-                    throw EntryFailure(blockName);
+                    Log.Information(
+                        "Online wire {OnlineEvent}: block {BlockName} failed on {Entries}; waiting {DelayMs} ms before retry cycle {Cycle}.",
+                        "retry-wait",
+                        blockName,
+                        EntryNames(),
+                        backoffMs,
+                        failureCycles);
+                    await _delay(backoff, cancellationToken).ConfigureAwait(false);
                 }
-
-                if (anyReady)
-                {
-                    continue;
-                }
-
-                cycles++;
-                if (cycles > 2)
-                {
-                    throw CooldownFailure(blockName);
-                }
-                await earliest!.WaitTurnAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         finally
@@ -360,15 +357,16 @@ public sealed class OnlineWireClient : IDisposable
         }
     }
 
-    private Analysis.AnalysisFailedException EntryFailure(string blockName) =>
-        new(
-            $"Online analysis for block '{blockName}' failed on {EntryNames()}.",
-            Analysis.AnalysisFailureKind.WorkerReported);
-
-    private Analysis.AnalysisFailedException CooldownFailure(string blockName) =>
-        new(
-            $"Online analysis for block '{blockName}' is rate limited on {EntryNames()}; the two-cycle cooldown cap was reached.",
-            Analysis.AnalysisFailureKind.WorkerReported);
+    private static TimeSpan RetryDelay(int failureCycles)
+    {
+        long ms = (long)InitialRetryDelay.TotalMilliseconds;
+        long maxMs = (long)MaxRetryDelay.TotalMilliseconds;
+        for (int cycle = 1; cycle < failureCycles && ms < maxMs; cycle++)
+        {
+            ms = Math.Min(ms * 2, maxMs);
+        }
+        return TimeSpan.FromMilliseconds(ms);
+    }
 
     private string EntryNames() =>
         $"entr{(_entries.Count == 1 ? "y" : "ies")} "

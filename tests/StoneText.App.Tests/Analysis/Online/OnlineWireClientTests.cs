@@ -13,9 +13,9 @@ namespace StoneText.App.Tests.Analysis.Online;
 
 /// <summary>
 /// The online wire at the transport seam: OpenAI-compatible bodies, SSE aggregation, round-robin
-/// entry starts with per-entry 429 cooldowns, failover across cooling and permanently failed
-/// entries, the two-cycle cooldown cap, the concurrency cap, and failures that name the entries
-/// and the block.
+/// entry starts with per-entry 429 cooldowns, failover across cooling and failed entries,
+/// retries forever with exponential backoff capped at 15 minutes, the concurrency cap, and
+/// cancellation propagation.
 /// </summary>
 public sealed class OnlineWireClientTests
 {
@@ -257,18 +257,27 @@ public sealed class OnlineWireClientTests
     }
 
     [Fact]
-    public async Task Length_finish_exhaustion_throws_naming_entry_and_block()
+    public async Task Length_finish_reply_is_retried_until_success()
     {
-        var handler = new ScriptedHandler(new ScriptedReply(HttpStatusCode.OK, LengthBody("partial")));
+        var time = new ScriptedTime();
+        var handler = new ScriptedHandler(
+            new ScriptedReply(HttpStatusCode.OK, LengthBody("partial")),
+            new ScriptedReply(HttpStatusCode.OK, LengthBody("partial")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
         using var http = new HttpClient(handler);
-        using OnlineWireClient client = Client(http, [Entry("only")]);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("only")],
+            clock: time.Clock,
+            delay: time.Delay);
 
-        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
-            () => client.ChatAsync(Messages, "merge/vote-1", null, false, CancellationToken.None));
+        string result = await client.ChatAsync(Messages, "merge/vote-1", null, false, CancellationToken.None);
 
-        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
-        Assert.Contains("only", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("merge/vote-1", failure.Message, StringComparison.Ordinal);
+        Assert.Equal("kept", result);
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.Equal(2, time.Sleeps.Count);
+        Assert.Equal(TimeSpan.FromSeconds(1), time.Sleeps[0]);
+        Assert.Equal(TimeSpan.FromSeconds(2), time.Sleeps[1]);
     }
 
     [Fact]
@@ -303,21 +312,23 @@ public sealed class OnlineWireClientTests
     }
 
     [Fact]
-    public async Task Attempt_timeout_exhaustion_names_entry_and_block()
+    public async Task Attempt_timeout_is_retried_until_success()
     {
-        var handler = new HangFirstHandler("key-only", ContentBody("kept"));
+        var time = new ScriptedTime();
+        var handler = new HangFirstHandler("key-only", ContentBody("kept"), hangCount: 1);
         using var http = new HttpClient(handler);
         using OnlineWireClient client = Client(
             http,
             [Entry("only")],
+            clock: time.Clock,
+            delay: time.Delay,
             attemptTimeout: TimeSpan.FromMilliseconds(100));
 
-        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
-            () => client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None));
+        string result = await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
 
-        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
-        Assert.Contains("only", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("extract-0", failure.Message, StringComparison.Ordinal);
+        Assert.Equal("kept", result);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(TimeSpan.FromSeconds(1), Assert.Single(time.Sleeps));
     }
 
     [Fact]
@@ -388,31 +399,40 @@ public sealed class OnlineWireClientTests
             request => Assert.Equal("Bearer key-second", request.Authorization));
     }
 
-    [Theory]
-    [InlineData(401, 500)]
-    [InlineData(500, 401)]
-    public async Task Permanently_failed_entries_fail_without_spinning(int firstStatus, int secondStatus)
+    [Fact]
+    public async Task Failed_entries_are_retried_each_cycle_with_backoff()
     {
         var time = new ScriptedTime();
+        using var cancellation = new CancellationTokenSource();
+        Func<TimeSpan, CancellationToken, Task> delay = (wait, token) =>
+        {
+            time.Advance(wait);
+            if (time.Sleeps.Count == 2)
+            {
+                cancellation.Cancel();
+            }
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
         var handler = new ScriptedHandler(
-            new ScriptedReply((HttpStatusCode)firstStatus, ErrorBody("nope", "auth")),
-            new ScriptedReply((HttpStatusCode)secondStatus, ErrorBody("nope", "server")));
+            new ScriptedReply(HttpStatusCode.Unauthorized, ErrorBody("nope", "auth")),
+            new ScriptedReply(HttpStatusCode.InternalServerError, ErrorBody("nope", "server")),
+            new ScriptedReply(HttpStatusCode.Unauthorized, ErrorBody("nope", "auth")),
+            new ScriptedReply(HttpStatusCode.InternalServerError, ErrorBody("nope", "server")));
         using var http = new HttpClient(handler);
         using OnlineWireClient client = Client(
             http,
             [Entry("first"), Entry("second")],
             clock: time.Clock,
-            delay: time.Delay);
+            delay: delay);
 
-        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
-            () => client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.ChatAsync(Messages, "extract-0", null, false, cancellation.Token));
 
-        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
-        Assert.Contains("first", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("second", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("extract-0", failure.Message, StringComparison.Ordinal);
-        Assert.Equal(2, handler.Requests.Count);
-        Assert.Empty(time.Sleeps);
+        Assert.Equal(4, handler.Requests.Count);
+        Assert.Equal(2, time.Sleeps.Count);
+        Assert.Equal(TimeSpan.FromSeconds(1), time.Sleeps[0]);
+        Assert.Equal(TimeSpan.FromSeconds(2), time.Sleeps[1]);
     }
 
     [Theory]
@@ -436,7 +456,7 @@ public sealed class OnlineWireClientTests
 
         Assert.Equal("kept", result);
         Assert.Equal(3, handler.Requests.Count);
-        Assert.Equal([TimeSpan.FromMilliseconds(2000)], time.Sleeps);
+        Assert.Equal([TimeSpan.FromMilliseconds(1000)], time.Sleeps);
     }
 
     [Fact]
@@ -466,54 +486,114 @@ public sealed class OnlineWireClientTests
     }
 
     [Fact]
-    public async Task Two_cooldown_cycles_then_visible_rate_limit_failure()
+    public async Task Rate_limit_cycles_keep_retrying_past_the_old_cap()
     {
         var time = new ScriptedTime();
-        var handler = new ScriptedHandler(
-            RateLimited(1000),
-            RateLimited(1000),
-            RateLimited(1000),
-            RateLimited(1000),
-            RateLimited(1000),
-            RateLimited(1000));
+        using var cancellation = new CancellationTokenSource();
+        Func<TimeSpan, CancellationToken, Task> delay = (wait, token) =>
+        {
+            time.Advance(wait);
+            if (time.Sleeps.Count == 5)
+            {
+                cancellation.Cancel();
+            }
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
+        ScriptedReply[] limited = Enumerable.Range(0, 20)
+            .Select(_ => RateLimited(1000))
+            .ToArray();
+        var handler = new ScriptedHandler(limited);
         using var http = new HttpClient(handler);
         using OnlineWireClient client = Client(
             http,
-            [Entry("first"), Entry("second")],
+            [
+                Entry("first", url: "https://first.example.com/v1"),
+                Entry("second", url: "https://second.example.com/v1"),
+            ],
             clock: time.Clock,
-            delay: time.Delay);
+            delay: delay);
 
-        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
-            () => client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.ChatAsync(Messages, "extract-0", null, false, cancellation.Token));
 
-        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
-        Assert.Contains("first", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("second", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("extract-0", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("rate limit", failure.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(6, handler.Requests.Count);
-        Assert.Equal(2, time.Sleeps.Count);
-        Assert.All(
-            time.Sleeps,
-            sleep => Assert.Equal(TimeSpan.FromMilliseconds(2000), sleep));
+        Assert.Equal(10, handler.Requests.Count);
+        Assert.Equal(5, time.Sleeps.Count);
+        Assert.Equal(TimeSpan.FromSeconds(2), time.Sleeps[0]);
+        Assert.Equal(TimeSpan.FromSeconds(2), time.Sleeps[1]);
+        Assert.Equal(TimeSpan.FromSeconds(4), time.Sleeps[2]);
+        Assert.Equal(TimeSpan.FromSeconds(8), time.Sleeps[3]);
+        Assert.Equal(TimeSpan.FromSeconds(16), time.Sleeps[4]);
     }
 
     [Fact]
-    public async Task Exhausted_entries_throw_naming_entries_and_block()
+    public async Task Failed_entry_is_retried_forever_with_backoff_capped_at_15_minutes()
     {
+        var time = new ScriptedTime();
+        using var cancellation = new CancellationTokenSource();
+        Func<TimeSpan, CancellationToken, Task> delay = (wait, token) =>
+        {
+            time.Advance(wait);
+            if (time.Sleeps.Count == 12)
+            {
+                cancellation.Cancel();
+            }
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
+        ScriptedReply[] failures = Enumerable.Range(0, 12)
+            .Select(_ => new ScriptedReply(HttpStatusCode.InternalServerError, ErrorBody("boom", "server")))
+            .ToArray();
+        var handler = new ScriptedHandler(failures);
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("only")],
+            clock: time.Clock,
+            delay: delay);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.ChatAsync(Messages, "extract-0", null, false, cancellation.Token));
+
+        Assert.Equal(12, handler.Requests.Count);
+        TimeSpan[] expectedSleeps =
+        [
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromSeconds(2),
+            TimeSpan.FromSeconds(4),
+            TimeSpan.FromSeconds(8),
+            TimeSpan.FromSeconds(16),
+            TimeSpan.FromSeconds(32),
+            TimeSpan.FromSeconds(64),
+            TimeSpan.FromSeconds(128),
+            TimeSpan.FromSeconds(256),
+            TimeSpan.FromSeconds(512),
+            TimeSpan.FromSeconds(900),
+            TimeSpan.FromSeconds(900),
+        ];
+        Assert.Equal(expectedSleeps, time.Sleeps);
+    }
+
+    [Fact]
+    public async Task Exhausting_every_entry_waits_then_retries_until_success()
+    {
+        var time = new ScriptedTime();
         var handler = new ScriptedHandler(
             new ScriptedReply(HttpStatusCode.InternalServerError, ErrorBody("boom", "server")),
-            new ScriptedReply(HttpStatusCode.BadGateway, ErrorBody("down", "server")));
+            new ScriptedReply(HttpStatusCode.BadGateway, ErrorBody("down", "server")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
         using var http = new HttpClient(handler);
-        using OnlineWireClient client = Client(http, [Entry("entry-a"), Entry("entry-b")]);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("entry-a"), Entry("entry-b")],
+            clock: time.Clock,
+            delay: time.Delay);
 
-        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
-            () => client.ChatAsync(Messages, "assign-2", null, false, CancellationToken.None));
+        string result = await client.ChatAsync(Messages, "assign-2", null, false, CancellationToken.None);
 
-        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
-        Assert.Contains("entry-a", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("entry-b", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("assign-2", failure.Message, StringComparison.Ordinal);
+        Assert.Equal("kept", result);
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.Equal(TimeSpan.FromSeconds(1), Assert.Single(time.Sleeps));
     }
 
     [Fact]
@@ -638,10 +718,15 @@ public sealed class OnlineWireClientTests
 
         internal Func<DateTimeOffset> Clock => () => Now;
 
-        internal Func<TimeSpan, CancellationToken, Task> Delay => (wait, _) =>
+        internal void Advance(TimeSpan wait)
         {
             Now += wait;
             Sleeps.Add(wait);
+        }
+
+        internal Func<TimeSpan, CancellationToken, Task> Delay => (wait, _) =>
+        {
+            Advance(wait);
             return Task.CompletedTask;
         };
     }
@@ -706,8 +791,11 @@ public sealed class OnlineWireClientTests
         }
     }
 
-    private sealed class HangFirstHandler(string hangKey, string content) : HttpMessageHandler
+    private sealed class HangFirstHandler(string hangKey, string content, int hangCount = int.MaxValue)
+        : HttpMessageHandler
     {
+        private int _hangsLeft = hangCount;
+
         internal List<RecordedRequest> Requests { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -722,7 +810,8 @@ public sealed class OnlineWireClientTests
                 request.RequestUri!.ToString(),
                 request.Headers.Authorization?.ToString(),
                 body));
-            if (request.Headers.Authorization?.Parameter == hangKey)
+            if (request.Headers.Authorization?.Parameter == hangKey
+                && Interlocked.Decrement(ref _hangsLeft) >= 0)
             {
                 await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
             }

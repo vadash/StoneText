@@ -16,9 +16,10 @@ public sealed record OnlineAnalysisOptions(
 /// least one assignment become review rows, N-coded narrator sentences are dropped, and
 /// unattributed keyed utterances become unknown spans. A reply that fails parsing or the coverage
 /// gate is retried once with the same prompt;
-/// a block that still fails becomes unknown spans and is recorded on the result, while entry or
-/// wire failures surface naming the entry and the block. Deterministic exact-name folding then
-/// feeds grounded Stage 2 linking, and the final Review projection elects names and aliases.
+/// a block that still fails becomes unknown spans and is recorded on the result. Wire failures
+/// retry forever with exponential backoff capped at 15 minutes until an entry answers or the run
+/// is cancelled. Deterministic exact-name folding then feeds grounded Stage 2 linking, and the
+/// final Review projection elects names and aliases.
 /// </summary>
 public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> createClient)
 {
