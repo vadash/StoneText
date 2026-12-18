@@ -390,3 +390,70 @@ public sealed class OpusPartEncoderTests
 
     private sealed record ProbedInput(string Codec, int SampleRate, int Channels);
 }
+
+/// <summary>
+/// The filter graph and argument vector BundledOpusPartEncoder builds without spawning FFmpeg:
+/// a positive seam gap pads its own source inside the graph, so the argument vector carries no
+/// lavfi silence input.
+/// </summary>
+public sealed class BundledOpusPartEncoderGraphTests
+{
+    private static readonly string[] Sources =
+        [@"C:\work\native\chunk-000000.mp3", @"C:\work\native\chunk-000001.mp3"];
+
+    [Fact]
+    public void A_positive_gap_pads_its_source_in_the_graph_and_adds_no_lavfi_input()
+    {
+        string directory = WorkPaths.NewCaseDirectory("opus-graph-gap");
+        string graphPath = Path.Combine(directory, "part.filtergraph");
+        var request = new PartEncodingRequest(
+            Path.Combine(directory, "000100.opus"),
+            Sources,
+            directory,
+            48000,
+            7,
+            "000100",
+            1)
+        {
+            GapAfterSourceMs = [200, 0],
+        };
+
+        BundledOpusPartEncoder.WriteFilterGraph(graphPath, request);
+        string[] lines = File.ReadAllLines(graphPath);
+        List<string> arguments = BundledOpusPartEncoder.EncodeArguments(request, graphPath);
+
+        Assert.Equal(3, lines.Length);
+        Assert.StartsWith("[0:a]", lines[0], StringComparison.Ordinal);
+        Assert.Contains(",apad=pad_dur=0.2[in0];", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("[1:a]", lines[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("apad", lines[1], StringComparison.Ordinal);
+        Assert.Equal("[in0][in1]concat=n=2:v=0:a=1[out]", lines[2]);
+        Assert.DoesNotContain(arguments, argument => argument.Contains("lavfi", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(arguments, argument => argument.Contains("anullsrc", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(2, arguments.Count(argument => argument == "-i"));
+    }
+
+    [Fact]
+    public void A_part_with_no_positive_gap_adds_no_apad_filter()
+    {
+        string directory = WorkPaths.NewCaseDirectory("opus-graph-no-gap");
+        string graphPath = Path.Combine(directory, "part.filtergraph");
+        var request = new PartEncodingRequest(
+            Path.Combine(directory, "000100.opus"),
+            Sources,
+            directory,
+            48000,
+            7,
+            "000100",
+            1)
+        {
+            GapAfterSourceMs = [0, 0],
+        };
+
+        BundledOpusPartEncoder.WriteFilterGraph(graphPath, request);
+        string graph = File.ReadAllText(graphPath);
+
+        Assert.DoesNotContain("apad", graph, StringComparison.Ordinal);
+        Assert.Contains("[in0][in1]concat=n=2:v=0:a=1[out]", graph, StringComparison.Ordinal);
+    }
+}

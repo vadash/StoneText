@@ -1,4 +1,3 @@
-using System.Globalization;
 using StoneText.App.Audio;
 using StoneText.App.Conversion;
 using Xunit;
@@ -8,11 +7,11 @@ namespace StoneText.App.Tests.Conversion;
 /// <summary>
 /// The export spawn budget: every planned part must fit inside one Windows process command line.
 /// CreateProcessW caps lpCommandLine at 32,767 characters, and ToolProcess hands the joined,
-/// quoted argument vector to WinProcess.StartSuspended unchanged. The live conversion 03e06bd2
-/// fails exactly here: its chapter 217 (spine 65) is 174 chunks and 13,993 characters, so the
-/// fixed 54,000-character rule plans it as one part, and 174 input paths plus 150 seam gaps build
-/// a 35,201-character line. This fixture reproduces the same part shape and the same portable
-/// install path length, then measures the exact vector RunEncode builds for each planned part.
+/// quoted argument vector to WinProcess.StartSuspended unchanged. A chapter whose source paths
+/// alone push the assembled vector past the planner's budget must split until each part fits.
+/// This fixture uses 240 chunks across 13,993 characters under the portable install path length,
+/// builds the export's PartEncodingRequest from each planned part, and measures the exact quoted
+/// BundledOpusPartEncoder.EncodeArguments vector with ToolProcess.QuoteArgument.
 /// </summary>
 public sealed class ChapterPartSpawnBudgetTests
 {
@@ -32,7 +31,7 @@ public sealed class ChapterPartSpawnBudgetTests
     [Fact]
     public void Every_planned_part_fits_one_Windows_command_line()
     {
-        SynthesisChunk[] chunks = ChapterPartPlannerTests.ChunksAcross(65, 174, 13_993);
+        SynthesisChunk[] chunks = ChapterPartPlannerTests.ChunksAcross(65, 240, 13_993);
         for (int index = 0; index < chunks.Length; index++)
         {
             chunks[index] = chunks[index] with
@@ -56,64 +55,35 @@ public sealed class ChapterPartSpawnBudgetTests
     }
 
     /// <summary>
-    /// The length ToolProcess would hand to CreateProcess for this part: the argument vector
-    /// BundledOpusPartEncoder.RunEncode passes to ToolProcess.Run, each argument quoted by
-    /// ToolProcess.QuoteArgument and joined with single spaces. Sources, the temporary output, and
-    /// the filter graph use the export run's layout under the fixture's portable data root.
+    /// The length ToolProcess hands to CreateProcess for this part: the argument vector
+    /// BundledOpusPartEncoder.EncodeArguments builds from the export's request shape, each
+    /// argument quoted by ToolProcess.QuoteArgument and joined with single spaces. Sources, the
+    /// temporary output, and the filter graph use the export run's layout under the fixture's
+    /// portable data root.
     /// </summary>
     private static int CommandLineLength(PlannedPart part, OutputPolicy policy)
     {
         string workDirectory = Path.Combine(DataRoot, "work", ConversionId);
+        string nativeDirectory = Path.Combine(workDirectory, "native");
+        string tempDirectory = Path.Combine(workDirectory, "tmp");
         string destination = Path.Combine(DataRoot, "books", BookFolder, part.FileName);
         string temporary = destination + "." + FixedGuid + ".tmp";
-        string graphPath = Path.Combine(workDirectory, "tmp", $"part-{part.FileStem}-{FixedGuid}.filtergraph");
-        List<string> arguments =
-        [
-            "-hide_banner",
-            "-nostdin",
-            "-v", "error",
-            "-y",
-            .. part.Chunks.SelectMany(chunk => new[] { "-i", NativeAudioPath(workDirectory, chunk) }),
-            .. GapArguments(part.Chunks, policy),
-            "-/filter_complex", graphPath,
-            "-map", "[out]",
-            "-map_metadata", "-1",
-            "-c:a", "libopus",
-            "-b:a", policy.NominalBitrateBps.ToString(CultureInfo.InvariantCulture),
-            "-vbr", "on",
-            "-ac", "1",
-            "-compression_level", policy.CompressionLevel.ToString(CultureInfo.InvariantCulture),
-            "-application", "audio",
-            "-metadata", "title=" + part.FileStem,
-            "-metadata", "track=" + part.TrackNumber.ToString(CultureInfo.InvariantCulture),
-            "-f", "ogg",
+        int[] gaps = [.. part.Chunks.Select(chunk => policy.GapAfterMs(chunk.Seam))];
+        double gapSeconds = gaps.Length == 0 ? 0 : gaps.Max() / 1000.0;
+        var request = new PartEncodingRequest(
             temporary,
-        ];
-        return string.Join(' ', arguments.Select(ToolProcess.QuoteArgument)).Length;
-    }
-
-    /// <summary>
-    /// The committed native audio path the export resolves for one chunk. The provider container
-    /// is a fixed extension here because only the path length is measured and every native format
-    /// uses a three-letter extension.
-    /// </summary>
-    private static string NativeAudioPath(string workDirectory, SynthesisChunk chunk) =>
-        Path.GetFullPath(Path.Combine(workDirectory, "native", chunk.ChunkId + ".wav"));
-
-    /// <summary>One lavfi silence input per positive seam gap, exactly as RunEncode appends them.</summary>
-    private static IEnumerable<string> GapArguments(IReadOnlyList<SynthesisChunk> chunks, OutputPolicy policy)
-    {
-        foreach (SynthesisChunk chunk in chunks)
+            [.. part.Chunks.Select(chunk => Path.GetFullPath(Path.Combine(nativeDirectory, chunk.ChunkId + ".mp3")))],
+            tempDirectory,
+            policy.NominalBitrateBps,
+            policy.CompressionLevel,
+            part.FileStem,
+            part.TrackNumber)
         {
-            int gap = policy.GapAfterMs(chunk.Seam);
-            if (gap <= 0)
-                continue;
-            yield return "-f";
-            yield return "lavfi";
-            yield return "-t";
-            yield return (gap / 1000.0).ToString(CultureInfo.InvariantCulture);
-            yield return "-i";
-            yield return "anullsrc=channel_layout=mono:sample_rate=24000";
-        }
+            GapAfterSourceMs = gaps,
+            ChainFilter = AudioChainFilter.Build(policy, gapSeconds),
+        };
+        string graphPath = BundledOpusPartEncoder.FilterGraphPath(tempDirectory, temporary, FixedGuid);
+        List<string> arguments = BundledOpusPartEncoder.EncodeArguments(request, graphPath);
+        return string.Join(' ', arguments.Select(ToolProcess.QuoteArgument)).Length;
     }
 }

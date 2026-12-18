@@ -61,7 +61,7 @@ public sealed class ChapterPartPlannerTests
     [Fact]
     public void A_chapter_whose_command_line_would_overflow_splits_until_every_part_fits_the_budget()
     {
-        SynthesisChunk[] chunks = ChunksAcross(65, 174, 13_993);
+        SynthesisChunk[] chunks = ChunksAcross(65, 240, 13_993);
         for (int index = 0; index < chunks.Length; index++)
         {
             chunks[index] = chunks[index] with
@@ -73,11 +73,11 @@ public sealed class ChapterPartPlannerTests
 
         PartPlan plan = ChapterPartPlanner.Plan(snapshot);
 
-        Assert.Equal([87, 87], plan.Parts.Select(part => part.Chunks.Count).ToArray());
+        Assert.Equal([120, 120], plan.Parts.Select(part => part.Chunks.Count).ToArray());
         Assert.Equal(["000100.opus", "000101.opus"], plan.Parts.Select(part => part.FileName).ToArray());
         Assert.Equal([1, 2], plan.Parts.Select(part => part.TrackNumber).ToArray());
         Assert.All(plan.Parts, part => Assert.Equal(2, part.PartCount));
-        Assert.Equal(Enumerable.Range(0, 174), plan.Parts.SelectMany(part => part.Chunks).Select(chunk => chunk.Index));
+        Assert.Equal(Enumerable.Range(0, 240), plan.Parts.SelectMany(part => part.Chunks).Select(chunk => chunk.Index));
         Assert.All(plan.Parts, part =>
             Assert.True(
                 ChapterPartPlanner.EstimatedCommandLineLength(snapshot, part) < ChapterPartPlanner.PlanningCommandLineBudget,
@@ -88,7 +88,7 @@ public sealed class ChapterPartPlannerTests
     public void Only_the_over_budget_chapter_gains_parts_and_the_other_keeps_its_identity()
     {
         SynthesisChunk[] opening = ChunksAcross(0, 30, ChapterPartPlanner.PlanningCharactersPerPart);
-        SynthesisChunk[] closing = ChunksAcross(1, 174, 13_993);
+        SynthesisChunk[] closing = ChunksAcross(1, 240, 13_993);
         for (int index = 0; index < closing.Length; index++)
         {
             closing[index] = closing[index] with

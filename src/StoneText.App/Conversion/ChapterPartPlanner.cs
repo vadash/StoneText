@@ -255,9 +255,9 @@ internal static class ChapterPartPlanner
     }
 
     /// <summary>
-    /// The one estimate: the absolute native path of every chunk in the run, one lavfi silence
-    /// input per positive seam gap, the filter-graph script, and the fixed encode options, exactly
-    /// as the encoder builds them for a part with this stem and track number.
+    /// The one estimate: the absolute native path of every chunk in the run, the positive seam
+    /// gaps the graph pads into its source streams, the filter-graph script, and the fixed encode
+    /// options, exactly as the encoder builds them for a part with this stem and track number.
     /// </summary>
     private static int Estimate(SynthesisChunk[] chunks, PartBudget budget)
     {

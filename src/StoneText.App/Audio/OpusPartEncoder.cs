@@ -59,9 +59,10 @@ internal interface IOpusPartEncoder : IDisposable
 /// native chunk is its own FFmpeg input, and one filter graph gives each input its own
 /// normalization link (float planar, 24 kHz, mono) before a single concat joins those links into
 /// one stream, so no byte-level joining and no intermediate audio file is needed. A requested
-/// gap is one lavfi silence input of that exact length, normalized the same way and concatenated
-/// after its chunk. A requested audio chain then runs on that concatenated stream at 24 kHz, so
-/// the whole part is one encode and the chain costs no second pass. The graph
+/// gap pads its source's normalized stream with silence of that exact length inside the graph
+/// before the concat, so no extra FFmpeg input is needed. A requested audio chain then runs on
+/// that concatenated stream at 24 kHz, so the whole part is one encode and the chain costs no
+/// second pass. The graph
 /// travels in a script file because the concat demuxer adopted the first file's stream
 /// parameters and then reported success while dropping samples from the rest (#61). libopus
 /// encodes that one output stream once: mono, VBR on, the frozen nominal bitrate and compression
@@ -137,21 +138,18 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     {
         const string normalize = "aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono";
         int sourceCount = request.SourceAudioPaths.Count;
-        var labels = new List<string>(sourceCount * 2);
-        var lines = new List<string>(sourceCount * 2 + 1);
-        int gapInput = sourceCount;
+        var labels = new List<string>(sourceCount);
+        var lines = new List<string>(sourceCount + 1);
         for (int index = 0; index < sourceCount; index++)
         {
-            lines.Add($"[{index}:a]{normalize}[in{index}];");
+            string chain = HasGap(request, index)
+                ? normalize + ",apad=pad_dur="
+                    + (request.GapAfterSourceMs[index] / 1000.0).ToString(CultureInfo.InvariantCulture)
+                : normalize;
+            lines.Add($"[{index}:a]{chain}[in{index}];");
             labels.Add($"[in{index}]");
-            if (HasGap(request, index))
-            {
-                lines.Add($"[{gapInput}:a]{normalize}[gap{gapInput}];");
-                labels.Add($"[gap{gapInput}]");
-                gapInput++;
-            }
         }
-        string concat = $"{string.Join("", labels)}concat=n={labels.Count}:v=0:a=1";
+        string concat = $"{string.Join("", labels)}concat=n={sourceCount}:v=0:a=1";
         lines.Add(request.ChainFilter.Length == 0
             ? concat + "[out]"
             : concat + "[cat];[cat]" + request.ChainFilter + "[out]");
@@ -160,21 +158,6 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
 
     private static bool HasGap(PartEncodingRequest request, int index) =>
         index < request.GapAfterSourceMs.Count && request.GapAfterSourceMs[index] > 0;
-
-    private static IEnumerable<string> GapInputs(PartEncodingRequest request)
-    {
-        for (int index = 0; index < request.SourceAudioPaths.Count; index++)
-        {
-            if (!HasGap(request, index))
-                continue;
-            yield return "-f";
-            yield return "lavfi";
-            yield return "-t";
-            yield return (request.GapAfterSourceMs[index] / 1000.0).ToString(CultureInfo.InvariantCulture);
-            yield return "-i";
-            yield return "anullsrc=channel_layout=mono:sample_rate=24000";
-        }
-    }
 
     /// <summary>
     /// The filter-graph script path of one encode: the part stem keeps concurrent encodes of
@@ -185,9 +168,8 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
 
     /// <summary>
     /// The exact FFmpeg argument vector one part encode hands the process, in order: the fixed
-    /// head, every ordered source, its seam silence, the filter-graph script, and the output
-    /// settings. The export planner measures this same vector, so a split decision mirrors what
-    /// will actually spawn.
+    /// head, every ordered source, the filter-graph script, and the output settings. The export
+    /// planner measures this same vector, so a split decision mirrors what will actually spawn.
     /// </summary>
     internal static List<string> EncodeArguments(PartEncodingRequest request, string graphPath) =>
     [
@@ -195,7 +177,6 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         "-nostdin",
         "-y",
         .. request.SourceAudioPaths.SelectMany(source => new[] { "-i", Path.GetFullPath(source) }),
-        .. GapInputs(request),
         "-/filter_complex", Path.GetFullPath(graphPath),
         "-map", "[out]",
         "-map_metadata", "-1",
