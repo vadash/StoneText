@@ -142,10 +142,17 @@ internal sealed class VoiceLifecycle
     /// </summary>
     public VoicePackageSaveResult SaveVoicePackage(VoicePackageEdit edit, bool overwriteExternalChanges = false)
     {
-        VoicePackageSaveResult result = EditorFor(edit.Provider).Save(edit, overwriteExternalChanges);
+        VoicePackageSaveResult result = SaveVoicePackageOnly(edit, overwriteExternalChanges);
         SeedSavedVoiceNote(result, edit.Note);
         return result;
     }
+
+    /// <summary>
+    /// Writes the package without touching the shared configuration, so a caller can run this
+    /// filesystem work off the UI thread and seed the note on the UI thread afterwards.
+    /// </summary>
+    public VoicePackageSaveResult SaveVoicePackageOnly(VoicePackageEdit edit, bool overwriteExternalChanges = false) =>
+        EditorFor(edit.Provider).Save(edit, overwriteExternalChanges);
 
     private VoicePackageEditor EditorFor(string provider) =>
         provider == Phonon.PhononProvider.ProviderId ? PhononVoiceEditor : SavedVoiceEditor;

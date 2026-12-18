@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Windows.Input;
 using StoneText.App.Analysis;
 using StoneText.App.Conversion;
@@ -101,8 +102,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             progress => _workflow.StartConversionAsync(CancellationToken.None, progress),
             () =>
             {
-                // The workflow freezes the checkpoint synchronously before its first await, so the
-                // in-flight state is readable now rather than at the next progress report.
+                // The workflow marks its run in flight synchronously before its first await, so
+                // the lock is readable now rather than at the next progress report.
                 SyncConversionStatus();
                 Casting.RefreshRoles();
                 CommandManager.InvalidateRequerySuggested();
@@ -124,12 +125,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             progress => _workflow.ResumeConversionAsync(CancellationToken.None, progress),
             () =>
             {
-                // Restoring the snapshot and validating the committed chunks happen synchronously
-                // before the first synthesis await, so the recovered book is readable now.
-                PopulateRecoveredBook();
+                // The run is in flight; the restored book is published once recovery preparation
+                // lands through the first progress report or the settlement sync.
                 SyncConversionStatus();
                 CommandManager.InvalidateRequerySuggested();
-            }).ConfigureAwait(true);
+            },
+            recoveredBook: true).ConfigureAwait(true);
     }
 
     /// <summary>
@@ -144,15 +145,40 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// </param>
     private async Task RunConversionAttemptAsync(
         Func<System.Progress<ConversionProgress>, Task> start,
-        Action afterStart)
+        Action afterStart,
+        bool recoveredBook = false)
     {
+        bool recoveredPopulated = false;
+        void SyncStatus()
+        {
+            if (!recoveredBook)
+            {
+                SyncConversionStatus();
+                return;
+            }
+            lock (_conversionStatusGate)
+            {
+                if (!recoveredPopulated)
+                {
+                    recoveredPopulated = true;
+                    PopulateRecoveredBook();
+                }
+                SyncConversionStatusCore();
+            }
+        }
+
         try
         {
             // Progress<T> captures the dispatcher's context at construction: workflow progress
-            // updates land on the UI thread without extra marshalling. The callback only mirrors
-            // the workflow's status; the casting screen is rebuilt on the calling context, never
-            // from a report.
-            var progress = new System.Progress<ConversionProgress>(_ => SyncConversionStatus());
+            // updates land on the UI thread without extra marshalling. The throttle drops chunk
+            // ticks inside one interval while always publishing the first report, a stage or total
+            // change, and every part fact; the settlement sync always runs after the run ends.
+            var throttle = new ConversionProgressThrottle(ConversionProgressInterval);
+            var progress = new System.Progress<ConversionProgress>(report =>
+            {
+                if (throttle.ShouldPublish(report))
+                    SyncStatus();
+            });
             Task run = start(progress);
             afterStart();
             await run.ConfigureAwait(true);
@@ -161,7 +187,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         {
             _marshal(() =>
             {
-                SyncConversionStatus();
+                SyncStatus();
                 if (!SuppressConversionFailures && ConversionFailureText.Length > 0)
                     ConversionFailed?.Invoke(ConversionFailureText);
             });
@@ -174,7 +200,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         {
             _marshal(() =>
             {
-                SyncConversionStatus();
+                SyncStatus();
                 if (!SuppressConversionFailures)
                     ConversionFailed?.Invoke(ConversionFailureText);
             });
@@ -183,7 +209,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         {
             _marshal(() =>
             {
-                SyncConversionStatus();
+                SyncStatus();
                 SyncRecoveryOffer();
                 Casting.RefreshRoles();
                 CommandManager.InvalidateRequerySuggested();
@@ -282,32 +308,39 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     private int _activityPartsNoted;
 
+    // Chunk commits arrive continuously; each visible sync is bounded to this interval, while
+    // stage changes, part facts, and the settlement always publish.
+    private static readonly TimeSpan ConversionProgressInterval = TimeSpan.FromMilliseconds(150);
+
     private void SyncConversionStatus()
     {
         lock (_conversionStatusGate)
+            SyncConversionStatusCore();
+    }
+
+    private void SyncConversionStatusCore()
+    {
+        BookSnapshot book = _workflow.ReadSnapshot();
+        ConversionStatus status = book.Conversion;
+        // A completed conversion no longer has a book: its import, analysis, and cast are gone
+        // with the working data, so the surfaces clear instead of showing the finished book.
+        if (status.Phase == ConversionPhase.Completed)
         {
-            BookSnapshot book = _workflow.ReadSnapshot();
-            ConversionStatus status = book.Conversion;
-            // A completed conversion no longer has a book: its import, analysis, and cast are gone
-            // with the working data, so the surfaces clear instead of showing the finished book.
-            if (status.Phase == ConversionPhase.Completed)
-            {
-                Rows.Clear();
-                ReviewRows.Clear();
-                Casting.ResetForNewImport();
-            }
-            // The cleanup-pending settlement already ends the run with its one Warning row. The page
-            // line keeps the detailed reason, which may name a path, so it must not become an Error row.
-            SetConversionFailureText(status.FailureText, note: status.Phase != ConversionPhase.CleanupPending);
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsConverting)));
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
-            SyncShellStatus();
-            ConversionStatus captured = status;
-            _marshal(() => NoteConversionActivity(captured));
+            Rows.Clear();
+            ReviewRows.Clear();
+            Casting.ResetForNewImport();
         }
+        // The cleanup-pending settlement already ends the run with its one Warning row. The page
+        // line keeps the detailed reason, which may name a path, so it must not become an Error row.
+        SetConversionFailureText(status.FailureText, note: status.Phase != ConversionPhase.CleanupPending);
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsConverting)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
+        SyncShellStatus();
+        ConversionStatus captured = status;
+        _marshal(() => NoteConversionActivity(captured));
     }
 
     /// <summary>
@@ -349,6 +382,47 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Activity.StateText = status.LiveText;
         if (live && Activity.CurrentRun?.Scope == StoneText.App.Activity.ActivityScope.Conversion)
             Activity.SetProgress(ConversionPercent(status), status.LiveStageLabel);
+    }
+
+    /// <summary>
+    /// Coalesces the conversion's per-chunk progress reports: the first report, a stage change, a
+    /// part or total change, and one report per interval publish; the settlement sync catches the
+    /// rest. Safe when inline progress reports arrive from more than one thread.
+    /// </summary>
+    private sealed class ConversionProgressThrottle(TimeSpan interval)
+    {
+        private readonly object _gate = new();
+        private readonly long _intervalTicks = (long)(interval.TotalSeconds * Stopwatch.Frequency);
+        private bool _published;
+        private long _lastTicks;
+        private string? _stage;
+        private int _completedParts;
+        private int _totalChunks;
+        private int _totalParts;
+
+        internal bool ShouldPublish(ConversionProgress progress)
+        {
+            long now = Stopwatch.GetTimestamp();
+            lock (_gate)
+            {
+                if (_published
+                    && progress.Stage == _stage
+                    && progress.CompletedParts == _completedParts
+                    && progress.TotalChunks == _totalChunks
+                    && progress.TotalParts == _totalParts
+                    && now - _lastTicks < _intervalTicks)
+                {
+                    return false;
+                }
+                _published = true;
+                _lastTicks = now;
+                _stage = progress.Stage;
+                _completedParts = progress.CompletedParts;
+                _totalChunks = progress.TotalChunks;
+                _totalParts = progress.TotalParts;
+                return true;
+            }
+        }
     }
 
     /// <summary>

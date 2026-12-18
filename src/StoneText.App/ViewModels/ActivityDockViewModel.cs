@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -13,30 +14,50 @@ namespace StoneText.App.ViewModels;
 /// One rendered activity row: the entry's own timestamp, message, optional detail, and kind.
 /// The badge carries the problem word the row's style keys on: Error, Warning, or empty.
 /// </summary>
-internal sealed class ActivityRowViewModel(ActivityEntry entry)
+internal sealed class ActivityRowViewModel(ActivityEntry entry) : INotifyPropertyChanged
 {
+    private ActivityEntry _entry = entry;
+
     /// <summary>The entry's own timestamp, rendered on the log's own clock.</summary>
-    public string TimeText => entry.At.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+    public string TimeText => _entry.At.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
     /// <summary>The one user-facing fact, with the problem kind named where one applies.</summary>
-    public string Message => entry.Kind switch
+    public string Message => _entry.Kind switch
     {
-        ActivityKind.Warning => $"Warning: {entry.Text}",
-        ActivityKind.Error => $"Error: {entry.Text}",
-        _ => entry.Text,
+        ActivityKind.Warning => $"Warning: {_entry.Text}",
+        ActivityKind.Error => $"Error: {_entry.Text}",
+        _ => _entry.Text,
     };
 
     /// <summary>The optional second line, or null when the fact fits one row.</summary>
-    public string? Detail => entry.Detail;
+    public string? Detail => _entry.Detail;
 
     /// <summary>The severity, which decides the row's style.</summary>
-    public ActivityKind Kind => entry.Kind;
+    public ActivityKind Kind => _entry.Kind;
 
     /// <summary>True for the kinds the Problems filter keeps.</summary>
-    public bool IsProblem => entry.Kind is ActivityKind.Warning or ActivityKind.Error;
+    public bool IsProblem => _entry.Kind is ActivityKind.Warning or ActivityKind.Error;
 
     /// <summary>Error, Warning, or empty, naming the problem word for the row's style.</summary>
     public string Badge => IsProblem ? Kind.ToString() : "";
+
+    internal bool IsProgress => _entry.Kind == ActivityKind.Progress;
+
+    /// <summary>
+    /// Restates a progress row's stage text without rebuilding the dock's group and line views.
+    /// </summary>
+    internal void UpdateProgressText(string text)
+    {
+        if (_entry.Text == text)
+            return;
+        _entry = _entry with { Text = text };
+        Raise(nameof(Message));
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void Raise(string property) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
 }
 /// <summary>
 /// One rendered activity group: a run's title and start with its rows, or a divider naming the
@@ -52,6 +73,9 @@ internal sealed class ActivityGroupViewModel(ActivityGroup group)
 
     /// <summary>True for a new-book separator.</summary>
     public bool IsDivider => group.IsDivider;
+
+    /// <summary>The log run this group renders, or null on a divider.</summary>
+    internal ActivityRun? Run => group.Run;
 
     /// <summary>The group's rows in log order.</summary>
     public ObservableCollection<ActivityRowViewModel> Rows { get; } =
@@ -71,7 +95,7 @@ internal enum ActivityLineKind
 /// run's title and start, or one entry. The list binds one item type, so these are the three
 /// shapes of the same line.
 /// </summary>
-internal sealed class ActivityLineViewModel
+internal sealed class ActivityLineViewModel : INotifyPropertyChanged
 {
     private ActivityLineViewModel(
         ActivityLineKind kind,
@@ -83,6 +107,8 @@ internal sealed class ActivityLineViewModel
         Title = title;
         StartedText = startedText;
         Row = row;
+        if (row is not null)
+            row.PropertyChanged += OnRowChanged;
     }
 
     /// <summary>Which of the three shapes this line is.</summary>
@@ -132,6 +158,14 @@ internal sealed class ActivityLineViewModel
 
     internal static ActivityLineViewModel ForEntry(ActivityRowViewModel row) =>
         new(ActivityLineKind.Entry, "", null, row);
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void OnRowChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ActivityRowViewModel.Message))
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Message)));
+    }
 }
 
 /// <summary>
@@ -432,8 +466,15 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
         {
             if (_currentRun is null)
                 _currentRun = _log.BeginRun(ActivityScope.App, "App");
-            _log.SetProgress(_currentRun, percent, stage);
-            Rebuild();
+            if (_log.SetProgress(_currentRun, percent, stage))
+            {
+                Rebuild();
+                return;
+            }
+            if (!_problemsOnly)
+                UpdateProgressRow(_currentRun, stage);
+            Raise(nameof(ProgressPercent));
+            Raise(nameof(HasProgress));
         });
     }
 
@@ -559,6 +600,28 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
         lock (_gate)
             mutation();
     });
+
+    /// <summary>
+    /// Restates the one visible progress row of the current run; a full rebuild is the fallback
+    /// only when the rendered views no longer hold that row.
+    /// </summary>
+    private void UpdateProgressRow(ActivityRun run, string stage)
+    {
+        for (int index = Groups.Count - 1; index >= 0; index--)
+        {
+            ActivityGroupViewModel group = Groups[index];
+            if (group.Run != run)
+                continue;
+            ActivityRowViewModel? row = group.Rows.LastOrDefault(candidate => candidate.IsProgress);
+            if (row is not null)
+            {
+                row.UpdateProgressText(stage);
+                return;
+            }
+            break;
+        }
+        Rebuild();
+    }
 
     private void Rebuild()
     {

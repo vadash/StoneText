@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using StoneText.App.Conversion;
@@ -31,8 +32,11 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
     private readonly Action<string> _copyPath;
     private readonly ObservableCollection<SavedVoiceSummaryViewModel> _voices = [];
     private SavedVoiceViewModel? _selected;
-    private Action? _pendingAction;
+    private Func<Task>? _pendingAction;
     private string _pendingText = "";
+    private Task _activeWork = Task.CompletedTask;
+    private int _listRequest;
+    private int _selectionRequest;
     private bool _isCreationMode;
     private bool _isConflictVisible;
     private string _conflictText = "";
@@ -63,22 +67,26 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
             _audition.StateChanged += SyncPreviewState;
             _audition.Failed += message => FailureText = message;
         }
-        RefreshCommand = new RelayCommand(RequestRefresh);
+        RefreshCommand = new RelayCommand(() => Run(RequestRefreshAsync));
         CreateCommand = new RelayCommand(RequestCreate);
-        BackCommand = new RelayCommand(RequestBack);
-        SaveCommand = new RelayCommand(() => _ = SaveAsync(), () => _selected is not null && !_isSaving);
-        DiscardCommand = new RelayCommand(Discard, () => _selected?.IsDirty == true);
-        UnsavedSaveCommand = new RelayCommand(() => _ = SaveAsync(), () => _pendingAction is not null);
-        UnsavedDiscardCommand = new RelayCommand(DiscardPending, () => _pendingAction is not null);
+        BackCommand = new RelayCommand(() => Run(RequestBackAsync));
+        SaveCommand = new RelayCommand(() => Run(SaveAsync), () => _selected is not null && !_isSaving);
+        DiscardCommand = new RelayCommand(() => Run(DiscardAsync), () => _selected?.IsDirty == true);
+        UnsavedSaveCommand = new RelayCommand(() => Run(SaveAsync), () => _pendingAction is not null);
+        UnsavedDiscardCommand = new RelayCommand(() => Run(DiscardPendingAsync), () => _pendingAction is not null);
         UnsavedCancelCommand = new RelayCommand(CancelPending, () => _pendingAction is not null);
-        ConflictReloadCommand = new RelayCommand(() => _ = ReloadAsync(), () => _isConflictVisible);
-        ConflictOverwriteCommand = new RelayCommand(() => _ = OverwriteAsync(), () => _isConflictVisible);
+        ConflictReloadCommand = new RelayCommand(() => Run(ReloadAsync), () => _isConflictVisible);
+        ConflictOverwriteCommand = new RelayCommand(() => Run(OverwriteAsync), () => _isConflictVisible);
         OpenVoicesFolderCommand = new RelayCommand(OpenVoicesFolder);
         OpenVoiceFolderCommand = new RelayCommand(OpenVoiceFolder, () => _selected is not null);
         CopyVoicePathCommand = new RelayCommand(CopyVoicePath, () => _selected is not null);
         PreviewVoiceCommand = new RelayCommand(() => _ = TogglePreviewAsync(), () => CurrentPreviewReference is not null);
         SelectVoiceCommand = new RelayCommand(
-            parameter => { if (parameter is SavedVoiceSummaryViewModel row) SelectVoice(row.Provider, row.VoiceId); },
+            parameter =>
+            {
+                if (parameter is SavedVoiceSummaryViewModel row)
+                    Run(() => SelectVoiceAsync(row.Provider, row.VoiceId));
+            },
             parameter => parameter is SavedVoiceSummaryViewModel);
         PlaySavedClipCommand = new RelayCommand(
             parameter => { if (parameter is string stem) PlayClip(stem); },
@@ -91,6 +99,9 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public event Action? SavedPreviewStarted;
+
+    /// <summary>The newest queued operation; tests await it after a command runs asynchronously.</summary>
+    internal Task ActiveWork => _activeWork;
 
     /// <summary>Clears the creation highlight before a saved preview starts; set by the shell.</summary>
     public Action? StopCreationPreview { get; set; }
@@ -304,15 +315,22 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         await _audition.PlayAsync(reference).ConfigureAwait(true);
     }
 
-    /// <summary>Reloads every immediate folder of both provider areas; damaged folders stay listed with reasons.</summary>
-    public void RefreshList()
+    /// <summary>Reloads every immediate folder of both provider areas off the UI thread; damaged folders stay listed with reasons.</summary>
+    public async Task RefreshListAsync()
     {
-        IReadOnlyList<VoicePackageSummary> summaries = _lifecycle.ListSavedVoices();
+        int request = Interlocked.Increment(ref _listRequest);
+        IReadOnlyList<VoicePackageSummary> summaries =
+            await Task.Run(() => _lifecycle.ListSavedVoices()).ConfigureAwait(true);
+        if (request != Volatile.Read(ref _listRequest))
+            return;
         _voices.Clear();
         foreach (VoicePackageSummary summary in summaries)
             _voices.Add(new SavedVoiceSummaryViewModel(summary));
         Raise(nameof(Voices));
     }
+
+    /// <summary>Schedules a list refresh from a command or shell notification.</summary>
+    public void RefreshList() => Run(RefreshListAsync);
 
     /// <summary>Enters Voice: refreshes the list and leaves creation, keeping any open detail.</summary>
     public void EnterVoice()
@@ -323,11 +341,12 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
     }
 
     /// <summary>Opens one OmniVoice saved voice for staged editing; a dirty detail stages a pending select.</summary>
-    public void SelectVoice(string voiceId) => SelectVoice(OmniVoice.OmniVoiceProvider.ProviderId, voiceId);
+    public Task SelectVoiceAsync(string voiceId) =>
+        SelectVoiceAsync(OmniVoice.OmniVoiceProvider.ProviderId, voiceId);
 
     /// <summary>Opens one saved voice of the given provider; the folder name is the selection key,
     /// the provider picks the area editor that loads it.</summary>
-    public void SelectVoice(string provider, string voiceId)
+    public async Task SelectVoiceAsync(string provider, string voiceId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(voiceId);
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
@@ -337,12 +356,13 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         {
             StagePending(
                 $"Unsaved edits to '{_selected?.VoiceId ?? voiceId}' are waiting.",
-                () => SelectVoice(provider, voiceId));
+                () => SelectVoiceAsync(provider, voiceId));
             return;
         }
         StopPlayback();
         IsCreationMode = false;
-        LoadVoice(provider, voiceId);
+        int request = Interlocked.Increment(ref _selectionRequest);
+        await LoadVoiceAsync(provider, voiceId, request).ConfigureAwait(true);
     }
 
     /// <summary>Switches to the creation surface; a dirty detail stages a pending create.</summary>
@@ -352,52 +372,54 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
             return;
         if (IsDirty)
         {
-            StagePending("Unsaved voice edits are waiting.", RequestCreate);
+            StagePending("Unsaved voice edits are waiting.", () =>
+            {
+                RequestCreateCore();
+                return Task.CompletedTask;
+            });
             return;
         }
-        StopPlayback();
-        SelectedVoice = null;
-        IsCreationMode = true;
+        RequestCreateCore();
     }
 
     /// <summary>Returns to the list; a dirty detail stages a pending back.</summary>
-    public void RequestBack()
+    private async Task RequestBackAsync()
     {
         if (IsCreationMode)
         {
             StopPlayback();
             StopCreationPreview?.Invoke();
             IsCreationMode = false;
-            RefreshList();
+            await RefreshListAsync().ConfigureAwait(true);
             return;
         }
         if (_selected is null)
             return;
         if (IsDirty)
         {
-            StagePending($"Unsaved edits to '{_selected.VoiceId}' are waiting.", RequestBack);
+            StagePending($"Unsaved edits to '{_selected.VoiceId}' are waiting.", RequestBackAsync);
             return;
         }
         StopPlayback();
         SelectedVoice = null;
-        RefreshList();
+        await RefreshListAsync().ConfigureAwait(true);
     }
 
     /// <summary>Reloads the list; a dirty detail stages a pending refresh.</summary>
-    public void RequestRefresh()
+    private async Task RequestRefreshAsync()
     {
         if (IsDirty)
         {
-            StagePending("Unsaved voice edits are waiting.", () =>
+            StagePending("Unsaved voice edits are waiting.", async () =>
             {
-                RefreshList();
-                ReloadSelected();
+                await RefreshListAsync().ConfigureAwait(true);
+                await ReloadSelectedAsync().ConfigureAwait(true);
             });
             return;
         }
         StopPlayback();
-        RefreshList();
-        ReloadSelected();
+        await RefreshListAsync().ConfigureAwait(true);
+        await ReloadSelectedAsync().ConfigureAwait(true);
     }
 
     /// <summary>
@@ -413,6 +435,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
             {
                 StopPlayback();
                 leave();
+                return Task.CompletedTask;
             });
             return false;
         }
@@ -429,7 +452,10 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         try
         {
-            VoicePackageSaveResult result = _lifecycle.SaveVoicePackage(_selected.Edit);
+            VoicePackageEdit edit = _selected.Edit;
+            VoicePackageSaveResult result =
+                await Task.Run(() => _lifecycle.SaveVoicePackageOnly(edit)).ConfigureAwait(true);
+            _lifecycle.SeedSavedVoiceNote(result, edit.Note);
             await AfterSaveAsync(result).ConfigureAwait(true);
         }
         catch (VoicePackageConflictException failure)
@@ -453,7 +479,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
     }
 
     /// <summary>Discards staged edits by reloading the current voice from disk.</summary>
-    public void Discard()
+    private async Task DiscardAsync()
     {
         if (_selected is null)
             return;
@@ -461,10 +487,10 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         IsConflictVisible = false;
         ConflictText = "";
         FailureText = "";
-        ReloadSelected();
-        _selected.MarkClean();
+        await ReloadSelectedAsync().ConfigureAwait(true);
+        _selected?.MarkClean();
         RaiseDetailDirty();
-        RunPending();
+        await RunPendingAsync().ConfigureAwait(true);
     }
 
     /// <summary>Stops saved playback and the shared Phonon preview, and clears the highlight; safe to call twice.</summary>
@@ -525,7 +551,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
 
     private bool IsDirty => _selected?.IsDirty == true;
 
-    private void DiscardPending()
+    private async Task DiscardPendingAsync()
     {
         if (_selected is null)
         {
@@ -536,10 +562,10 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         IsConflictVisible = false;
         ConflictText = "";
         FailureText = "";
-        ReloadSelected();
-        _selected.MarkClean();
+        await ReloadSelectedAsync().ConfigureAwait(true);
+        _selected?.MarkClean();
         RaiseDetailDirty();
-        RunPending();
+        await RunPendingAsync().ConfigureAwait(true);
     }
 
     private void CancelPending()
@@ -556,14 +582,13 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         if (_selected is null)
             return;
         StopPlayback();
-        ReloadSelected();
-        _selected.MarkClean();
+        await ReloadSelectedAsync().ConfigureAwait(true);
+        _selected?.MarkClean();
         IsConflictVisible = false;
         ConflictText = "";
         FailureText = "";
         RaiseDetailDirty();
-        RunPending();
-        await Task.CompletedTask.ConfigureAwait(true);
+        await RunPendingAsync().ConfigureAwait(true);
     }
 
     private async Task OverwriteAsync()
@@ -574,7 +599,11 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         try
         {
-            VoicePackageSaveResult result = _lifecycle.SaveVoicePackage(_selected.Edit, overwriteExternalChanges: true);
+            VoicePackageEdit edit = _selected.Edit;
+            VoicePackageSaveResult result =
+                await Task.Run(() => _lifecycle.SaveVoicePackageOnly(edit, overwriteExternalChanges: true))
+                    .ConfigureAwait(true);
+            _lifecycle.SeedSavedVoiceNote(result, edit.Note);
             IsConflictVisible = false;
             ConflictText = "";
             await AfterSaveAsync(result).ConfigureAwait(true);
@@ -605,8 +634,8 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         FailureText = "";
         IsConflictVisible = false;
         ConflictText = "";
-        RefreshList();
-        ReloadSelected();
+        await RefreshListAsync().ConfigureAwait(true);
+        await ReloadSelectedAsync().ConfigureAwait(true);
         try
         {
             await _refreshCatalogAsync().ConfigureAwait(true);
@@ -614,20 +643,23 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         catch (Exception failure)
         {
             FailureText = $"Voice saved to '{result.PackageDirectory}' but the casting catalog did not refresh: {failure.Message}";
-            RunPending();
+            await RunPendingAsync().ConfigureAwait(true);
             return;
         }
-        StatusText = _selected.IsPhonon
+        StatusText = _selected!.IsPhonon
             ? $"Saved {_selected.VoiceId}."
             : $"Saved {_selected.VoiceId}: {_selected.UsableClips} of {_selected.TotalClips} clips usable.";
-        RunPending();
+        await RunPendingAsync().ConfigureAwait(true);
     }
 
-    private void LoadVoice(string provider, string voiceId)
+    private async Task LoadVoiceAsync(string provider, string voiceId, int selectionRequest)
     {
         try
         {
-            VoicePackageEdit edit = _lifecycle.LoadSavedVoice(provider, voiceId);
+            VoicePackageEdit edit =
+                await Task.Run(() => _lifecycle.LoadSavedVoice(provider, voiceId)).ConfigureAwait(true);
+            if (selectionRequest != Volatile.Read(ref _selectionRequest))
+                return;
             if (_selected is not null && _selected.VoiceId == voiceId && _selected.Provider == provider)
             {
                 _selected.Reload(edit);
@@ -653,15 +685,17 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         }
     }
 
-    private void ReloadSelected()
+    private async Task ReloadSelectedAsync()
     {
         if (_selected is null)
             return;
+        SavedVoiceViewModel selected = _selected;
         try
         {
-            VoicePackageEdit fresh = _lifecycle.LoadSavedVoice(_selected.Provider, _selected.VoiceId);
+            VoicePackageEdit fresh = await Task.Run(
+                () => _lifecycle.LoadSavedVoice(selected.Provider, selected.VoiceId)).ConfigureAwait(true);
             StopPlaybackForReload();
-            _selected.Reload(fresh);
+            selected.Reload(fresh);
             RaiseDetailDirty();
         }
         catch (VoicePackageSaveException failure)
@@ -759,7 +793,39 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         }
     }
 
-    private void StagePending(string text, Action action)
+    private void RequestCreateCore()
+    {
+        if (IsCreationMode)
+            return;
+        StopPlayback();
+        SelectedVoice = null;
+        IsCreationMode = true;
+    }
+
+    /// <summary>
+    /// Queues one command's work after the previous operation, so an async save, refresh, or
+    /// selection never interleaves its filesystem reads with the UI publication of another.
+    /// </summary>
+    private Task Run(Func<Task> work)
+    {
+        Task current = AwaitAfterAsync(_activeWork, work);
+        _activeWork = current;
+        return current;
+    }
+
+    private static async Task AwaitAfterAsync(Task previous, Func<Task> work)
+    {
+        try
+        {
+            await previous.ConfigureAwait(true);
+        }
+        catch (Exception)
+        {
+        }
+        await work().ConfigureAwait(true);
+    }
+
+    private void StagePending(string text, Func<Task> action)
     {
         _pendingText = text;
         _pendingAction = action;
@@ -768,15 +834,16 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
     }
 
-    private void RunPending()
+    private async Task RunPendingAsync()
     {
-        Action? pending = _pendingAction;
+        Func<Task>? pending = _pendingAction;
         _pendingAction = null;
         _pendingText = "";
         Raise(nameof(IsUnsavedPromptVisible));
         Raise(nameof(UnsavedPromptText));
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
-        pending?.Invoke();
+        if (pending is not null)
+            await pending().ConfigureAwait(true);
     }
 
     private void RaiseDetailDirty()

@@ -49,27 +49,29 @@ public sealed class VoiceNavigationTests
     }
 
     [Fact]
-    public void Entering_voice_refreshes_the_saved_list()
+    public async Task Entering_voice_refreshes_the_saved_list()
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot());
         var model = Model(workflow);
         WriteNarrator(model);
 
         model.ShowVoiceCommand.Execute(null);
+        await model.VoiceLibrary.ActiveWork;
 
         Assert.True(model.IsVoiceActive);
         Assert.NotEmpty(model.VoiceLibrary.Voices);
     }
 
     [Fact]
-    public void Leaving_voice_with_dirty_edits_is_guarded_then_runs_after_discard()
+    public async Task Leaving_voice_with_dirty_edits_is_guarded_then_runs_after_discard()
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot());
         var player = new ScriptedPreviewPlayer();
         var model = Model(workflow, player);
         WriteNarrator(model);
         model.ShowVoiceCommand.Execute(null);
-        model.VoiceLibrary.SelectVoice("narrator");
+        await model.VoiceLibrary.ActiveWork;
+        await model.VoiceLibrary.SelectVoiceAsync("narrator");
         Assert.NotNull(model.VoiceLibrary.SelectedVoice);
         model.VoiceLibrary.SelectedVoice!.Name = "Dirty";
 
@@ -79,19 +81,21 @@ public sealed class VoiceNavigationTests
         Assert.True(model.VoiceLibrary.IsUnsavedPromptVisible);
 
         model.VoiceLibrary.UnsavedDiscardCommand.Execute(null);
+        await model.VoiceLibrary.ActiveWork;
 
         Assert.Equal(AppScreen.Book, model.ActiveScreen);
     }
 
     [Fact]
-    public void Leaving_voice_stops_both_previews()
+    public async Task Leaving_voice_stops_both_previews()
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot());
         var player = new ScriptedPreviewPlayer();
         var model = Model(workflow, player);
         WriteNarrator(model);
         model.ShowVoiceCommand.Execute(null);
-        model.VoiceLibrary.SelectVoice("narrator");
+        await model.VoiceLibrary.ActiveWork;
+        await model.VoiceLibrary.SelectVoiceAsync("narrator");
         model.VoiceLibrary.PlaySavedClipCommand.Execute("clip-000001");
         Assert.Single(player.OpenedPaths);
         int closesBeforeLeave = player.CloseCount;
@@ -103,12 +107,13 @@ public sealed class VoiceNavigationTests
     }
 
     [Fact]
-    public void Creation_and_editor_saves_refresh_the_saved_list()
+    public async Task Creation_and_editor_saves_refresh_the_saved_list()
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot());
         var model = Model(workflow);
         WriteNarrator(model);
         model.ShowVoiceCommand.Execute(null);
+        await model.VoiceLibrary.ActiveWork;
         int before = model.VoiceLibrary.Voices.Count;
 
         string other = Path.Combine(model.VoiceLibrary.AreaRoot, "fresh");
@@ -120,12 +125,13 @@ public sealed class VoiceNavigationTests
         File.WriteAllText(Path.Combine(other, "clip-000001.txt"), "Hi.");
 
         model.VoiceLibrary.RefreshCommand.Execute(null);
+        await model.VoiceLibrary.ActiveWork;
 
         Assert.Equal(before + 1, model.VoiceLibrary.Voices.Count);
     }
 
     [Fact]
-    public void Entering_voice_lists_both_provider_areas()
+    public async Task Entering_voice_lists_both_provider_areas()
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot());
         var model = Model(workflow);
@@ -138,6 +144,7 @@ public sealed class VoiceNavigationTests
             "{\"schema_version\": 2, \"provider\": \"phonon\", \"name\": \"Cherie\", \"accent\": \"FR\"}");
 
         model.ShowVoiceCommand.Execute(null);
+        await model.VoiceLibrary.ActiveWork;
 
         Assert.Equal(2, model.VoiceLibrary.Voices.Count);
         Assert.Equal(

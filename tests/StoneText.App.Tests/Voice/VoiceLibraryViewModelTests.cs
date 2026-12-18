@@ -68,7 +68,7 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     [Fact]
-    public void Worked_example_lists_identifies_rows_and_saves_end_to_end()
+    public async Task Worked_example_lists_identifies_rows_and_saves_end_to_end()
     {
         string dataRoot = NewDataRoot();
         var (lifecycle, library, _, refreshed, _) = CreateLibrary(dataRoot);
@@ -76,14 +76,14 @@ public sealed class VoiceLibraryViewModelTests
         string folder = Path.Combine(lifecycle.AreaRoot, "narrator");
         byte[] wavBefore = File.ReadAllBytes(Path.Combine(folder, "clip-000002.wav"));
 
-        library.RefreshList();
+        await library.RefreshListAsync();
 
         var listed = Assert.Single(library.Voices);
         Assert.Equal("narrator", listed.VoiceId);
         Assert.Equal("Narrator", listed.DisplayName);
         Assert.Equal(2, listed.TotalClips);
 
-        library.SelectVoice("narrator");
+        await library.SelectVoiceAsync("narrator");
         SavedVoiceViewModel detail = Selected(library);
         Assert.Equal("narrator", detail.VoiceId);
         Assert.Equal(["clip-000002", "clip-000007"], detail.Clips.Select(clip => clip.Stem));
@@ -94,7 +94,7 @@ public sealed class VoiceLibraryViewModelTests
         detail.Clips[0].Transcript = "Hello there.";
         detail.Clips[1].RemoveCommand.Execute(null);
 
-        library.SaveCommand.Execute(null);
+        await library.SaveAsync();
 
         using var saved = System.Text.Json.JsonDocument.Parse(
             File.ReadAllBytes(Path.Combine(folder, "voice.json")));
@@ -115,16 +115,17 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     [Fact]
-    public void SelectVoiceCommand_opens_detail_for_listed_voice()
+    public async Task SelectVoiceCommand_opens_detail_for_listed_voice()
     {
         string dataRoot = NewDataRoot();
         var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(lifecycle.AreaRoot);
-        library.RefreshList();
+        await library.RefreshListAsync();
         SavedVoiceSummaryViewModel row = library.Voices.Single(voice => voice.VoiceId == "narrator");
 
         Assert.True(library.SelectVoiceCommand.CanExecute(row));
         library.SelectVoiceCommand.Execute(row);
+        await library.ActiveWork;
 
         SavedVoiceViewModel detail = Selected(library);
         Assert.Equal("narrator", detail.VoiceId);
@@ -133,13 +134,13 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     [Fact]
-    public void Metadata_edits_are_staged_with_dirty_and_save()
+    public async Task Metadata_edits_are_staged_with_dirty_and_save()
     {
         string dataRoot = NewDataRoot();
         var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(lifecycle.AreaRoot);
-        library.RefreshList();
-        library.SelectVoice("narrator");
+        await library.RefreshListAsync();
+        await library.SelectVoiceAsync("narrator");
         SavedVoiceViewModel detail = Selected(library);
 
         Assert.False(detail.IsDirty);
@@ -151,20 +152,20 @@ public sealed class VoiceLibraryViewModelTests
         Assert.False(library.IsUnsavedPromptVisible);
         detail.Clips[1].Transcript = "Repaired.";
 
-        library.SaveCommand.Execute(null);
+        await library.SaveAsync();
 
         Assert.False(detail.IsDirty);
         Assert.Equal("Renamed", lifecycle.SavedVoiceEditor.Load("narrator").Name);
     }
 
     [Fact]
-    public void Transcript_remove_undo_and_last_usable_block()
+    public async Task Transcript_remove_undo_and_last_usable_block()
     {
         string dataRoot = NewDataRoot();
         var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(lifecycle.AreaRoot);
-        library.RefreshList();
-        library.SelectVoice("narrator");
+        await library.RefreshListAsync();
+        await library.SelectVoiceAsync("narrator");
         SavedVoiceViewModel detail = Selected(library);
 
         detail.Clips[1].RemoveCommand.Execute(null);
@@ -182,7 +183,7 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     [Fact]
-    public void Damaged_folders_stay_visible_with_reasons()
+    public async Task Damaged_folders_stay_visible_with_reasons()
     {
         string dataRoot = NewDataRoot();
         var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
@@ -191,7 +192,7 @@ public sealed class VoiceLibraryViewModelTests
         File.WriteAllText(Path.Combine(folder, "voice.json"), "{oops");
         File.WriteAllBytes(Path.Combine(folder, "clip-000001.wav"), Pcm16Wav.Encode(new short[4800]));
         File.WriteAllText(Path.Combine(folder, "clip-000001.txt"), "Hi.");
-        library.RefreshList();
+        await library.RefreshListAsync();
 
         var row = Assert.Single(library.Voices);
         Assert.Equal("broken", row.VoiceId);
@@ -199,24 +200,25 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     [Fact]
-    public void Conflict_shows_reload_overwrite_bar()
+    public async Task Conflict_shows_reload_overwrite_bar()
     {
         string dataRoot = NewDataRoot();
         var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(lifecycle.AreaRoot);
-        library.RefreshList();
-        library.SelectVoice("narrator");
+        await library.RefreshListAsync();
+        await library.SelectVoiceAsync("narrator");
         SavedVoiceViewModel detail = Selected(library);
         detail.Clips[0].Transcript = "Hello there.";
         detail.Clips[1].RemoveCommand.Execute(null);
         File.WriteAllText(Path.Combine(lifecycle.AreaRoot, "narrator", "clip-000002.txt"), "Outside.");
 
-        library.SaveCommand.Execute(null);
+        await library.SaveAsync();
 
         Assert.True(library.IsConflictVisible);
         Assert.False(string.IsNullOrWhiteSpace(library.ConflictText));
 
         library.ConflictReloadCommand.Execute(null);
+        await library.ActiveWork;
         Assert.False(library.IsConflictVisible);
         detail = Selected(library);
         Assert.False(detail.IsDirty);
@@ -224,75 +226,83 @@ public sealed class VoiceLibraryViewModelTests
         detail.Clips[0].Transcript = "Hello there.";
         detail.Clips[1].RemoveCommand.Execute(null);
         File.WriteAllText(Path.Combine(lifecycle.AreaRoot, "narrator", "clip-000007.txt"), "Outside again.");
-        library.SaveCommand.Execute(null);
+        await library.SaveAsync();
         Assert.True(library.IsConflictVisible);
         library.ConflictOverwriteCommand.Execute(null);
+        await library.ActiveWork;
         Assert.False(library.IsConflictVisible);
         Assert.Equal("Hello there.",
             File.ReadAllText(Path.Combine(lifecycle.AreaRoot, "narrator", "clip-000002.txt")));
     }
 
     [Fact]
-    public void Unsaved_selection_refresh_back_create_and_leave_run_after_save_or_discard()
+    public async Task Unsaved_selection_refresh_back_create_and_leave_run_after_save_or_discard()
     {
         string dataRoot = NewDataRoot();
         var (_, library, _, _, _) = CreateLibrary(dataRoot);
         WriteNarratorAndOther(library);
-        library.RefreshList();
-        library.SelectVoice("narrator");
+        await library.RefreshListAsync();
+        await library.SelectVoiceAsync("narrator");
         SavedVoiceViewModel detail = Selected(library);
         detail.Name = "Dirty";
 
-        library.SelectVoice("other");
+        await library.SelectVoiceAsync("other");
         Assert.True(library.IsUnsavedPromptVisible);
         Assert.Equal("narrator", Selected(library).VoiceId);
 
         library.UnsavedDiscardCommand.Execute(null);
+        await library.ActiveWork;
         Assert.False(library.IsUnsavedPromptVisible);
         Assert.Equal("other", Selected(library).VoiceId);
 
         Selected(library).Name = "Dirty again";
         library.RefreshCommand.Execute(null);
+        await library.ActiveWork;
         Assert.True(library.IsUnsavedPromptVisible);
         library.UnsavedCancelCommand.Execute(null);
         Assert.False(library.IsUnsavedPromptVisible);
         Assert.Equal("other", Selected(library).VoiceId);
 
         Selected(library).Name = "Dirty for save";
-        library.SelectVoice("narrator");
+        await library.SelectVoiceAsync("narrator");
         Assert.True(library.IsUnsavedPromptVisible);
         library.UnsavedSaveCommand.Execute(null);
+        await library.ActiveWork;
         Assert.False(library.IsUnsavedPromptVisible);
         Assert.Equal("narrator", Selected(library).VoiceId);
 
         Selected(library).Name = "Dirty back";
         library.BackCommand.Execute(null);
+        await library.ActiveWork;
         Assert.True(library.IsUnsavedPromptVisible);
         Assert.NotNull(library.SelectedVoice);
         library.UnsavedDiscardCommand.Execute(null);
+        await library.ActiveWork;
         Assert.Null(library.SelectedVoice);
 
-        library.SelectVoice("narrator");
+        await library.SelectVoiceAsync("narrator");
         Selected(library).Name = "Dirty create";
         library.CreateCommand.Execute(null);
         Assert.True(library.IsUnsavedPromptVisible);
         Assert.False(library.IsCreationMode);
         library.UnsavedDiscardCommand.Execute(null);
+        await library.ActiveWork;
         Assert.True(library.IsCreationMode);
         Assert.Null(library.SelectedVoice);
         library.BackCommand.Execute(null);
+        await library.ActiveWork;
         Assert.False(library.IsCreationMode);
         library.StopPlayback();
     }
 
     [Fact]
-    public void Leave_with_dirty_shows_prompt_and_runs_after_discard()
+    public async Task Leave_with_dirty_shows_prompt_and_runs_after_discard()
     {
         string dataRoot = NewDataRoot();
         var (_, library, _, _, _) = CreateLibrary(dataRoot);
         WriteNarratorAndOther(library);
-        library.RefreshList();
-        library.SelectVoice("narrator");
+        await library.RefreshListAsync();
+        await library.SelectVoiceAsync("narrator");
         Selected(library).Name = "Dirty";
 
         bool left = false;
@@ -301,12 +311,13 @@ public sealed class VoiceLibraryViewModelTests
         Assert.False(left);
 
         library.UnsavedDiscardCommand.Execute(null);
+        await library.ActiveWork;
         Assert.True(left);
         Assert.False(library.IsUnsavedPromptVisible);
     }
 
     [Fact]
-    public void Folder_delegates_open_and_copy_with_in_window_failure()
+    public async Task Folder_delegates_open_and_copy_with_in_window_failure()
     {
         string dataRoot = NewDataRoot();
         var opened = new List<string>();
@@ -316,12 +327,12 @@ public sealed class VoiceLibraryViewModelTests
             openFolder: path => { opened.Add(path); return true; },
             copyPath: path => copied.Add(path));
         WriteNarratorAndOther(library);
-        library.RefreshList();
+        await library.RefreshListAsync();
 
         library.OpenVoicesFolderCommand.Execute(null);
         Assert.Single(opened);
 
-        library.SelectVoice("narrator");
+        await library.SelectVoiceAsync("narrator");
         library.OpenVoiceFolderCommand.Execute(null);
         Assert.Equal(2, opened.Count);
         library.CopyVoicePathCommand.Execute(null);
@@ -332,24 +343,24 @@ public sealed class VoiceLibraryViewModelTests
             openFolder: _ => false,
             copyPath: _ => throw new IOException("clipboard busy"));
         WriteNarratorAndOther(failing);
-        failing.RefreshList();
+        await failing.RefreshListAsync();
         failing.OpenVoicesFolderCommand.Execute(null);
         Assert.True(failing.HasFailure);
-        failing.SelectVoice("narrator");
+        await failing.SelectVoiceAsync("narrator");
         failing.CopyVoicePathCommand.Execute(null);
         Assert.True(failing.HasFailure);
     }
 
     [Fact]
-    public void Only_one_preview_plays_and_loading_never_autoplays()
+    public async Task Only_one_preview_plays_and_loading_never_autoplays()
     {
         string dataRoot = NewDataRoot();
         var (_, library, player, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(GetArea(library));
-        library.RefreshList();
+        await library.RefreshListAsync();
         Assert.Empty(player.OpenedPaths);
 
-        library.SelectVoice("narrator");
+        await library.SelectVoiceAsync("narrator");
         Assert.Empty(player.OpenedPaths);
 
         bool creationStopped = false;
@@ -369,12 +380,12 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     [Fact]
-    public void Back_from_creation_stops_creation_playback_and_clears_its_highlight()
+    public async Task Back_from_creation_stops_creation_playback_and_clears_its_highlight()
     {
         string dataRoot = NewDataRoot();
         var (_, library, player, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(GetArea(library));
-        library.RefreshList();
+        await library.RefreshListAsync();
         library.RequestCreate();
         Assert.True(library.IsCreationMode);
 
@@ -383,6 +394,7 @@ public sealed class VoiceLibraryViewModelTests
         int closes = player.CloseCount;
 
         library.BackCommand.Execute(null);
+        await library.ActiveWork;
 
         Assert.False(library.IsCreationMode);
         Assert.True(creationCleared);
@@ -401,19 +413,19 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     [Fact]
-    public void Save_reloads_the_detail_removed_clips_stay_gone_and_pending_still_runs()
+    public async Task Save_reloads_the_detail_removed_clips_stay_gone_and_pending_still_runs()
     {
         string dataRoot = NewDataRoot();
         var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         WriteNarratorAndOther(library);
-        library.RefreshList();
-        library.SelectVoice("narrator");
+        await library.RefreshListAsync();
+        await library.SelectVoiceAsync("narrator");
         SavedVoiceViewModel detail = Selected(library);
 
         detail.Clips[1].RemoveCommand.Execute(null);
         Assert.True(detail.Clips[1].IsRemoved);
 
-        library.SaveCommand.Execute(null);
+        await library.SaveAsync();
 
         SavedVoiceViewModel afterSave = Selected(library);
         Assert.Same(detail, afterSave);
@@ -431,9 +443,10 @@ public sealed class VoiceLibraryViewModelTests
             StringComparison.Ordinal);
 
         afterSave.Name = "Renamed";
-        library.SelectVoice("other");
+        await library.SelectVoiceAsync("other");
         Assert.True(library.IsUnsavedPromptVisible);
         library.UnsavedSaveCommand.Execute(null);
+        await library.ActiveWork;
         Assert.False(library.IsUnsavedPromptVisible);
         Assert.Equal("other", Selected(library).VoiceId);
         Assert.False(Selected(library).IsDirty);
@@ -485,14 +498,14 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     [Fact]
-    public void List_combines_both_providers_with_the_phonon_title_and_accent_line()
+    public async Task List_combines_both_providers_with_the_phonon_title_and_accent_line()
     {
         string dataRoot = NewDataRoot();
         var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
         WriteWorkedNarrator(lifecycle.AreaRoot);
         WritePhononVoice(lifecycle.PhononAreaRoot);
 
-        library.RefreshList();
+        await library.RefreshListAsync();
 
         Assert.Equal(2, library.Voices.Count);
         SavedVoiceSummaryViewModel omni = library.Voices.Single(row => row.Provider == "omnivoice");
@@ -505,7 +518,7 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     [Fact]
-    public void Phonon_detail_saves_the_json_and_seeds_the_note_under_the_internal_id()
+    public async Task Phonon_detail_saves_the_json_and_seeds_the_note_under_the_internal_id()
     {
         string dataRoot = NewDataRoot();
         var (lifecycle, library, _, _, document) = CreateLibrary(dataRoot);
@@ -513,8 +526,8 @@ public sealed class VoiceLibraryViewModelTests
         byte[] tensorBefore = File.ReadAllBytes(
             Path.Combine(folder, "ZjWxok9oqU7f1lio.ba7a5a45@300.safetensors"));
 
-        library.RefreshList();
-        library.SelectVoice("phonon", "cherie");
+        await library.RefreshListAsync();
+        await library.SelectVoiceAsync("phonon", "cherie");
         SavedVoiceViewModel detail = Selected(library);
         Assert.Equal("phonon", detail.Provider);
         Assert.True(detail.IsPhonon);
@@ -525,7 +538,7 @@ public sealed class VoiceLibraryViewModelTests
         detail.Name = "Cherie";
         detail.Note = "Breathy and low.";
 
-        library.SaveCommand.Execute(null);
+        await library.SaveAsync();
 
         Assert.Equal(
             tensorBefore,
@@ -541,7 +554,7 @@ public sealed class VoiceLibraryViewModelTests
     }
 
     [Fact]
-    public void Damaged_and_duplicate_phonon_folders_stay_listed_with_reasons()
+    public async Task Damaged_and_duplicate_phonon_folders_stay_listed_with_reasons()
     {
         string dataRoot = NewDataRoot();
         var (lifecycle, library, _, _, _) = CreateLibrary(dataRoot);
@@ -552,7 +565,7 @@ public sealed class VoiceLibraryViewModelTests
         WritePhononVoice(lifecycle.PhononAreaRoot);
         WritePhononVoice(lifecycle.PhononAreaRoot, "twin");
 
-        library.RefreshList();
+        await library.RefreshListAsync();
 
         Assert.Equal(3, library.Voices.Count);
         Assert.Contains("voice.json", library.Voices.Single(row => row.VoiceId == "broken").ProblemReason, StringComparison.OrdinalIgnoreCase);
@@ -592,7 +605,7 @@ public sealed class VoiceLibraryViewModelTests
             audition: audition,
             refreshCatalogAsync: () => Task.CompletedTask);
 
-        library.SelectVoice("phonon", "cherie");
+        await library.SelectVoiceAsync("phonon", "cherie");
         await library.PreviewVoiceAsync();
 
         VoiceReference reference = new("phonon", "ZjWxok9oqU7f1lio.ba7a5a45");
@@ -624,7 +637,7 @@ public sealed class VoiceLibraryViewModelTests
             player,
             audition: audition,
             refreshCatalogAsync: () => Task.CompletedTask);
-        library.SelectVoice("phonon", "cherie");
+        await library.SelectVoiceAsync("phonon", "cherie");
         await library.PreviewVoiceAsync();
         bool left = false;
 
@@ -664,7 +677,7 @@ public sealed class VoiceLibraryViewModelTests
             audition: audition,
             refreshCatalogAsync: () => Task.CompletedTask);
 
-        library.SelectVoice("phonon", "cherie");
+        await library.SelectVoiceAsync("phonon", "cherie");
         await library.PreviewVoiceAsync();
 
         Assert.Contains("Voice preview failed", library.FailureText, StringComparison.Ordinal);

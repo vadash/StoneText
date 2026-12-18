@@ -102,6 +102,32 @@ public sealed partial class ActivityDockTests
     }
 
     [Fact]
+    public void Progress_updates_replace_the_visible_row_without_rebuilding_the_lines()
+    {
+        ActivityDockViewModel dock = Dock();
+        dock.ProblemsOnly = false;
+        dock.BeginRun(ActivityScope.Conversion, "Conversion");
+        dock.Note(ActivityKind.Note, ActivityScope.Conversion, "started");
+        dock.SetProgress(10, "Chunk 1 of 10");
+        ActivityRowViewModel row = dock.Groups.Single().Rows.Single(candidate => candidate.IsProgress);
+        ActivityLineViewModel line = dock.Lines.Single(candidate => candidate.Message == "Chunk 1 of 10");
+        var notified = new List<string?>();
+        ((System.ComponentModel.INotifyPropertyChanged)line).PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ActivityLineViewModel.Message))
+                notified.Add(line.Message);
+        };
+
+        dock.SetProgress(25, "Chunk 3 of 10");
+
+        Assert.Same(line, dock.Lines.Single(candidate => candidate.Message == "Chunk 3 of 10"));
+        Assert.Same(row, dock.Groups.Single().Rows.Single(candidate => candidate.IsProgress));
+        Assert.Equal("Chunk 3 of 10", row.Message);
+        Assert.Equal(["Chunk 3 of 10"], notified);
+        Assert.Equal(25, dock.ProgressPercent);
+    }
+
+    [Fact]
     public void Problems_rebuilds_the_flat_lines_to_problem_rows_under_their_run_boundary()
     {
         ActivityDockViewModel dock = Dock();

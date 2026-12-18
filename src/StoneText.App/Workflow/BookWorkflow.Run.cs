@@ -65,7 +65,9 @@ public sealed partial class BookWorkflow
         ConversionAttempt? attempt = null;
         try
         {
-            attempt = await prepare().ConfigureAwait(false);
+            // Preparation can plan every chunk, write and fsync the checkpoint, or validate and
+            // repair a recovered run; run it off the caller's thread so the UI stays responsive.
+            attempt = await Task.Run(prepare).ConfigureAwait(false);
             ConversionStatus started = _state.ReadStatus();
             PartPlan? plan = attempt is ConversionAttempt.Run planned
                 ? ChapterPartPlanner.Plan(planned.Attempt.Snapshot, DataRoot)

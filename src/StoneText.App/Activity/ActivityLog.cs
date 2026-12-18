@@ -188,12 +188,17 @@ internal sealed class ActivityLog
         AppendRow();
     }
 
-    public void SetProgress(ActivityRun run, int percent, string stage)
+    /// <summary>
+    /// Updates the run's progress in place and returns whether it appended a new row, so the dock
+    /// knows whether retention or visibility may have changed.
+    /// </summary>
+    public bool SetProgress(ActivityRun run, int percent, string stage)
     {
         if (run.TryReplaceProgress(percent, stage))
-            return;
+            return false;
         run.AppendProgress(_clock(), percent, stage);
         AppendRow();
+        return true;
     }
 
     public void EndRun(ActivityRun run, ActivityKind state, string text)
