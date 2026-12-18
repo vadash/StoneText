@@ -28,7 +28,9 @@ public sealed class JobObject : IDisposable
         var limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION { BasicLimitInformation = basic };
         if (!SetInformationJobObject(handle, JobObjectExtendedLimitInformation, ref limits, Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()))
         {
-            Marshal.ThrowExceptionForHR(Marshal.GetHRForLastWin32Error());
+            int error = Marshal.GetLastWin32Error();
+            CloseHandle(handle);
+            throw new Win32Exception(error, "Could not configure the worker job object.");
         }
 
         return new JobObject(handle);

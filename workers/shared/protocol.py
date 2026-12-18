@@ -69,7 +69,7 @@ def parse_request(line, allowed_ops):
     if not isinstance(request, dict):
         raise ProtocolError("request must be a JSON object")
     version = request.get("protocol")
-    if version != PROTOCOL_VERSION:
+    if not isinstance(version, int) or isinstance(version, bool) or version != PROTOCOL_VERSION:
         raise ProtocolError("protocol version mismatch: expected %d, got %r" % (PROTOCOL_VERSION, version))
     if not isinstance(request.get("id"), str):
         raise ProtocolError("request must carry a string correlation id")

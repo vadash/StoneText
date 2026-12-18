@@ -22,6 +22,7 @@ internal sealed class PhononChild
 
     private static readonly TimeSpan ReaderDrainLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan KillReapLimit = TimeSpan.FromSeconds(5);
+    private const int StderrTailChars = 16 * 1024;
 
     private int _nextSlot = -1;
 
@@ -78,6 +79,7 @@ internal sealed class PhononChild
             Path.GetFileName(destinationPath),
             Options.Variant.ExecutableName);
 
+        bool readersDone = true;
         try
         {
             try
@@ -96,7 +98,8 @@ internal sealed class PhononChild
             }
             resume.Resume();
 
-            string standardError = WaitForExit(child, voiceId, destinationPath, cancellation);
+            string standardError = WaitForExit(
+                child, job, voiceId, destinationPath, cancellation, out readersDone);
             int exitCode = child.ExitCode;
             bool producedOutput = File.Exists(destinationPath) && new FileInfo(destinationPath).Length > 0;
             if (exitCode == 0 && producedOutput)
@@ -119,57 +122,171 @@ internal sealed class PhononChild
         {
             resume.Dispose();
             LogExit(child, elapsed);
-            child.Dispose();
+            if (readersDone)
+                child.Dispose();
         }
     }
 
     /// <summary>
     /// Waits for the child, draining both pipes on their own threads so a chatty child never blocks
-    /// on a full pipe, and returns what it wrote to stderr.
+    /// on a full pipe, and returns the bounded stderr tail. On a post-exit drain timeout the job is
+    /// terminated and the failure names the exit code and drain wait instead of returning truncated
+    /// text silently.
     /// </summary>
     private string WaitForExit(
-        WinProcess.StartedChild child, string voiceId, string destinationPath, CancellationToken cancellation)
+        WinProcess.StartedChild child,
+        JobObject job,
+        string voiceId,
+        string destinationPath,
+        CancellationToken cancellation,
+        out bool readersDone)
     {
-        using var stderrStream = new FileStream(
-            new SafeFileHandle(child.StderrReadHandle, ownsHandle: false), FileAccess.Read, 4096, isAsync: false);
-        using var stdoutStream = new FileStream(
-            new SafeFileHandle(child.StdoutReadHandle, ownsHandle: false), FileAccess.Read, 4096, isAsync: false);
-        Task<string> stderr = Task.Run(() => new StreamReader(stderrStream, Encoding.UTF8).ReadToEnd());
-        Task<string> stdout = Task.Run(() => new StreamReader(stdoutStream, Encoding.UTF8).ReadToEnd());
-
-        var elapsed = Stopwatch.StartNew();
-        while (!child.WaitForExit(25))
+        readersDone = false;
+        FileStream? stdoutStream = null;
+        FileStream? stderrStream = null;
+        Task? stdout = null;
+        Task<string>? stderr = null;
+        try
         {
-            if (cancellation.IsCancellationRequested)
+            stderrStream = new FileStream(
+                new SafeFileHandle(child.StderrReadHandle, ownsHandle: false), FileAccess.Read, 4096, isAsync: false);
+            stdoutStream = new FileStream(
+                new SafeFileHandle(child.StdoutReadHandle, ownsHandle: false), FileAccess.Read, 4096, isAsync: false);
+            stdout = Task.Run(() => DrainAndDiscard(stdoutStream));
+            stderr = Task.Run(() => ReadBoundedTail(stderrStream, StderrTailChars));
+
+            var elapsed = Stopwatch.StartNew();
+            while (!child.WaitForExit(25))
             {
-                KillAndReap(child, destinationPath);
-                throw new OperationCanceledException($"Synthesizing voice '{voiceId}' was cancelled.", cancellation);
+                if (cancellation.IsCancellationRequested)
+                {
+                    KillAndReap(child, destinationPath);
+                    WaitForReadersAfterTermination(stdout, stderr);
+                    throw new OperationCanceledException($"Synthesizing voice '{voiceId}' was cancelled.", cancellation);
+                }
+                if (elapsed.Elapsed > Options.Deadline)
+                {
+                    KillAndReap(child, destinationPath);
+                    WaitForReadersAfterTermination(stdout, stderr);
+                    throw new TtsFailedException(
+                        PhononFailure.DeadlineMessage(Options, voiceId),
+                        TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
+                }
             }
-            if (elapsed.Elapsed > Options.Deadline)
+
+            if (!WaitForReaders([stdout, stderr], ReaderDrainLimit))
             {
-                KillAndReap(child, destinationPath);
+                int exitCode = child.ExitCode;
+                job.Terminate();
+                child.WaitForExit((int)KillReapLimit.TotalMilliseconds);
+                TryDelete(destinationPath);
+                WaitForReadersAfterTermination(stdout, stderr);
                 throw new TtsFailedException(
-                    PhononFailure.DeadlineMessage(Options, voiceId),
+                    $"{Options.Variant.ExecutableName} exited with code {exitCode}, but its output pipes did not drain within "
+                    + $"{ReaderDrainLimit.TotalSeconds:0.###} s; the surviving child processes that held them were terminated.",
                     TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
             }
-        }
 
-        Task.WaitAll([stdout, stderr], ReaderDrainLimit);
-        // Only stderr can say why ptts failed. Its stdout holds INFO progress lines, one of which
-        // names the tokenizer path; feeding that to the classifier would blame a voice for any
-        // checkpoint failure, so stdout is drained and discarded.
-        return stderr.IsCompletedSuccessfully ? stderr.Result.Trim() : "";
+            ThrowIfReaderFaulted(stdout, "stdout");
+            ThrowIfReaderFaulted(stderr, "stderr");
+            // Only stderr can say why ptts failed. Its stdout holds INFO progress lines, one of which
+            // names the tokenizer path; feeding that to the classifier would blame a voice for any
+            // checkpoint failure, so stdout is drained and discarded.
+            return stderr.IsCompletedSuccessfully ? stderr.Result.Trim() : "";
+        }
+        finally
+        {
+            // A stream is disposed only after its reader task stopped; disposing it under a blocked
+            // synchronous read can corrupt that read.
+            bool done = ReadersDone(stdout, stderr);
+            readersDone = done;
+            if (done)
+            {
+                stdoutStream?.Dispose();
+                stderrStream?.Dispose();
+            }
+        }
     }
 
     /// <summary>
     /// The next slot of the plan, round-robin, so concurrent chunks fan out over the planned cores
-    /// instead of all landing on the first one.
+    /// instead of all landing on the first one. Unsigned modulo keeps an overflowed counter inside
+    /// the slot list instead of indexing it negative.
     /// </summary>
     private ChildLaunchSlot NextSlot()
     {
         IReadOnlyList<ChildLaunchSlot> slots = Options.LaunchPlan.Slots;
-        int index = unchecked(Interlocked.Increment(ref _nextSlot)) % slots.Count;
+        int index = SlotIndex(Interlocked.Increment(ref _nextSlot), slots.Count);
         return slots[index];
+    }
+
+    internal static int SlotIndex(int sequence, int slotCount) =>
+        (int)(unchecked((uint)sequence) % (uint)slotCount);
+
+    private static void DrainAndDiscard(Stream stream)
+    {
+        using var reader = new StreamReader(
+            stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
+        char[] buffer = new char[4096];
+        while (reader.Read(buffer, 0, buffer.Length) > 0)
+        {
+        }
+    }
+
+    private static string ReadBoundedTail(Stream stream, int maxChars)
+    {
+        using var reader = new StreamReader(
+            stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
+        var tail = new StringBuilder(maxChars);
+        char[] buffer = new char[4096];
+        int read;
+        while ((read = reader.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            tail.Append(buffer, 0, read);
+            if (tail.Length > maxChars * 2)
+                tail.Remove(0, tail.Length - maxChars);
+        }
+        if (tail.Length > maxChars)
+            tail.Remove(0, tail.Length - maxChars);
+        return tail.ToString();
+    }
+
+    private static bool WaitForReaders(IReadOnlyList<Task> readers, TimeSpan limit)
+    {
+        Task all = Task.WhenAll(readers);
+        try
+        {
+            return all.Wait(limit);
+        }
+        catch (AggregateException)
+        {
+            return all.IsCompleted;
+        }
+    }
+
+    private static void WaitForReadersAfterTermination(params Task[] readers) =>
+        _ = WaitForReaders(readers, KillReapLimit);
+
+    private static bool ReadersDone(params Task?[] readers) =>
+        readers.All(reader => reader is null || reader.IsCompleted);
+
+    private void ThrowIfReaderFaulted(Task? reader, string streamName)
+    {
+        if (reader is null)
+            return;
+        if (reader.IsFaulted)
+        {
+            Exception cause = reader.Exception!.GetBaseException();
+            throw new TtsFailedException(
+                $"Could not read {streamName} from {Options.Variant.ExecutableName}: {cause.Message}",
+                TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
+        }
+        if (reader.IsCanceled)
+        {
+            throw new TtsFailedException(
+                $"Reading {streamName} from {Options.Variant.ExecutableName} stopped before it completed.",
+                TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
+        }
     }
 
     private static void LogExit(WinProcess.StartedChild child, Stopwatch elapsed)

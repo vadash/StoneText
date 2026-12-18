@@ -21,13 +21,35 @@ internal sealed class NvidiaSmiComputeCapabilityProbe : IComputeCapabilityProbe
     /// <summary>How long a terminated probe may take to die before it is abandoned.</summary>
     private static readonly TimeSpan ReapDeadline = TimeSpan.FromSeconds(5);
 
+    private const int EvidenceTailChars = 2000;
+
+    private readonly object _gate = new();
+    private ComputeCapabilityProbeResult? _firstResult;
+
     public static NvidiaSmiComputeCapabilityProbe Instance { get; } = new();
 
     private NvidiaSmiComputeCapabilityProbe()
     {
     }
 
+    /// <summary>
+    /// Answers from the first probe result for this process, so Phonon and OmniVoice share one
+    /// nvidia-smi run. The lock holds concurrent callers until the first run finishes instead of
+    /// spawning a second tool.
+    /// </summary>
     public ComputeCapabilityProbeResult Probe(TimeSpan deadline)
+    {
+        lock (_gate)
+        {
+            if (_firstResult is { } cached)
+                return cached;
+            ComputeCapabilityProbeResult result = RunProbe(deadline);
+            _firstResult = result;
+            return result;
+        }
+    }
+
+    private static ComputeCapabilityProbeResult RunProbe(TimeSpan deadline)
     {
         using var process = new Process
         {
@@ -47,17 +69,31 @@ internal sealed class NvidiaSmiComputeCapabilityProbe : IComputeCapabilityProbe
         {
             return new ComputeCapabilityProbeResult(ComputeCapabilityProbeStatus.Missing, null, "");
         }
+        // Both pipes drain concurrently from the start: a chatty tool that fills stderr would
+        // otherwise block the child while the parent waits on exit.
+        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderr = process.StandardError.ReadToEndAsync();
         if (!process.WaitForExit(Milliseconds(deadline)))
         {
             Terminate(process);
+            _ = WaitForDrain(stdout, stderr, ReapDeadline);
+            return new ComputeCapabilityProbeResult(ComputeCapabilityProbeStatus.TimedOut, null, "");
+        }
+        if (!WaitForDrain(stdout, stderr, ReapDeadline))
+        {
+            Terminate(process);
+            _ = WaitForDrain(stdout, stderr, ReapDeadline);
             return new ComputeCapabilityProbeResult(ComputeCapabilityProbeStatus.TimedOut, null, "");
         }
         if (process.ExitCode != 0)
         {
-            string evidence = $"exit code {process.ExitCode}";
+            string detail = stderr.IsCompletedSuccessfully ? stderr.Result.Trim() : "";
+            string evidence = detail.Length == 0
+                ? $"exit code {process.ExitCode}"
+                : $"exit code {process.ExitCode}: {Tail(detail, EvidenceTailChars)}";
             return new ComputeCapabilityProbeResult(ComputeCapabilityProbeStatus.Failed, null, evidence);
         }
-        return Parse(process.StandardOutput.ReadToEnd());
+        return Parse(stdout.IsCompletedSuccessfully ? stdout.Result : "");
     }
 
     /// <summary>
@@ -92,6 +128,22 @@ internal sealed class NvidiaSmiComputeCapabilityProbe : IComputeCapabilityProbe
         return new ComputeCapabilityProbeResult(
             ComputeCapabilityProbeStatus.Reported, new Version(major, minor), "");
     }
+
+    private static bool WaitForDrain(Task first, Task second, TimeSpan limit)
+    {
+        Task all = Task.WhenAll(first, second);
+        try
+        {
+            return all.Wait(limit);
+        }
+        catch (AggregateException)
+        {
+            return all.IsCompleted;
+        }
+    }
+
+    private static string Tail(string text, int maxChars) =>
+        text.Length <= maxChars ? text : text[^maxChars..];
 
     /// <summary>
     /// A deadline that cannot be represented as a wait is clamped, so a caller's bad value never
