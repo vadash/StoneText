@@ -230,6 +230,59 @@ public sealed class PhononCustomVoiceCatalogTests
     }
 
     [Fact]
+    public void Refresh_retries_a_tensor_copy_blocked_by_a_stage_directory_on_the_next_call()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-area-stage-retry-tensor");
+        string stage = StageRoot(area);
+        WriteVoice(area, "Blocked", "blocked-id.safetensors", provider: "phonon", name: "Blocked");
+        string destination = Path.Combine(stage, "voices", "blocked-id.safetensors");
+        Directory.CreateDirectory(destination);
+        var catalog = new PhononCustomVoiceCatalog(area, stage);
+
+        PhononCustomVoiceStage blocked = catalog.Refresh("sha256:pinned-catalog");
+
+        Assert.False(Assert.Single(blocked.Records).Available);
+        Assert.Empty(blocked.StagedAssets);
+
+        Directory.Delete(destination);
+        PhononCustomVoiceStage healed = catalog.Refresh("sha256:pinned-catalog");
+
+        Assert.True(Assert.Single(healed.Records).Available);
+        Assert.Equal(["blocked-id"], healed.StagedAssets.Keys);
+        Assert.Equal([0x01, 0x02], File.ReadAllBytes(destination));
+        string jsonl = File.ReadAllText(Path.Combine(stage, "voices.jsonl"), Encoding.UTF8);
+        Assert.Contains("\"voice_id\":\"blocked-id\"", jsonl, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Refresh_retries_a_jsonl_write_blocked_by_a_file_lock_on_the_next_call()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-area-stage-retry-jsonl");
+        string stage = StageRoot(area);
+        WriteVoice(area, "Edited", "edited-id.safetensors", provider: "phonon", name: "First");
+        string metadata = Path.Combine(area, "Edited", "voice.json");
+        var catalog = new PhononCustomVoiceCatalog(area, stage);
+        catalog.Refresh("sha256:pinned-catalog");
+        string jsonlPath = Path.Combine(stage, "voices.jsonl");
+        Assert.Contains("\"name\":\"First\"", File.ReadAllText(jsonlPath, Encoding.UTF8), StringComparison.Ordinal);
+
+        WriteVoice(area, "Edited", "edited-id.safetensors", provider: "phonon", name: "Second");
+        File.SetLastWriteTimeUtc(metadata, new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        using (new FileStream(jsonlPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            PhononCustomVoiceStage blocked = catalog.Refresh("sha256:pinned-catalog");
+            Assert.Equal("Second", Assert.Single(blocked.Records).DisplayName);
+        }
+
+        PhononCustomVoiceStage healed = catalog.Refresh("sha256:pinned-catalog");
+
+        Assert.Equal("Second", Assert.Single(healed.Records).DisplayName);
+        string jsonl = File.ReadAllText(jsonlPath, Encoding.UTF8);
+        Assert.Contains("\"name\":\"Second\"", jsonl, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"name\":\"First\"", jsonl, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Refresh_marks_a_damaged_folder_unavailable_and_stages_nothing_for_it()
     {
         string area = WorkPaths.NewCaseDirectory("phonon-area-damaged-stage");
@@ -253,6 +306,103 @@ public sealed class PhononCustomVoiceCatalogTests
         string jsonl = File.ReadAllText(Path.Combine(StageRoot(area), "voices.jsonl"), Encoding.UTF8);
         Assert.Contains("whole-id", jsonl, StringComparison.Ordinal);
         Assert.DoesNotContain("torn-id", jsonl, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Read_reuses_the_cached_folder_list_until_the_area_changes()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-area-read-cache");
+        WriteVoice(area, "Cached", "cached-id.safetensors", provider: "phonon", name: "Cached");
+        string metadata = Path.Combine(area, "Cached", "voice.json");
+        var catalog = new PhononCustomVoiceCatalog(area, StageRoot(area));
+
+        PhononCustomVoiceFolder first = Assert.Single(catalog.Read());
+        Assert.Equal("Cached", first.Metadata!.Name);
+
+        using (new FileStream(metadata, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            PhononCustomVoiceFolder second = Assert.Single(catalog.Read());
+            Assert.True(second.IsUsable);
+            Assert.Equal("Cached", second.Metadata!.Name);
+        }
+
+        File.WriteAllText(metadata, """
+            {
+              "schema_version": 2,
+              "provider": "phonon",
+              "name": "Edited",
+              "gender": "female",
+              "accent": "us",
+              "note": "Edited."
+            }
+            """, new UTF8Encoding(false));
+        File.SetLastWriteTimeUtc(metadata, new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+
+        PhononCustomVoiceFolder changed = Assert.Single(catalog.Read());
+        Assert.Equal("Edited", changed.Metadata!.Name);
+    }
+
+    [Fact]
+    public void Refresh_reuses_the_cached_stage_without_reading_or_rewriting_until_files_change()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-area-refresh-cache");
+        string stage = StageRoot(area);
+        WriteVoice(area, "Cached", "cached-id.safetensors", provider: "phonon", name: "Cached");
+        string metadata = Path.Combine(area, "Cached", "voice.json");
+        var catalog = new PhononCustomVoiceCatalog(area, stage);
+        PhononCustomVoiceStage first = catalog.Refresh("sha256:pinned-catalog");
+        string stagedTensor = first.StagedAssets["cached-id"];
+        string jsonl = Path.Combine(stage, "voices.jsonl");
+        var stagedAt = new DateTime(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(stagedTensor, stagedAt);
+        File.SetLastWriteTimeUtc(jsonl, stagedAt);
+
+        PhononCustomVoiceStage second;
+        using (new FileStream(metadata, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            second = catalog.Refresh("sha256:pinned-catalog");
+        }
+
+        Assert.Equal(first.Records, second.Records);
+        Assert.Equal(first.StagedAssets.Count, second.StagedAssets.Count);
+        Assert.Equal(first.StagedAssets["cached-id"], second.StagedAssets["cached-id"]);
+        Assert.Equal(stagedAt, File.GetLastWriteTimeUtc(stagedTensor));
+        Assert.Equal(stagedAt, File.GetLastWriteTimeUtc(jsonl));
+    }
+
+    [Fact]
+    public void Refresh_rebuilds_a_missing_stage_and_rejects_a_changed_source_revision()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-area-stage-rebuild");
+        WriteVoice(area, "Cached", "cached-id.safetensors", provider: "phonon", name: "Cached");
+        var catalog = new PhononCustomVoiceCatalog(area, StageRoot(area));
+        PhononCustomVoiceStage first = catalog.Refresh("sha256:pinned-catalog");
+
+        File.Delete(first.StagedAssets["cached-id"]);
+        PhononCustomVoiceStage rebuilt = catalog.Refresh("sha256:pinned-catalog");
+
+        Assert.Equal(first.Records, rebuilt.Records);
+        Assert.True(File.Exists(rebuilt.StagedAssets["cached-id"]));
+
+        PhononCustomVoiceStage revised = catalog.Refresh("sha256:next-revision");
+
+        Assert.Equal("sha256:next-revision", Assert.Single(revised.Records).SourceRevision);
+    }
+
+    [Fact]
+    public void Refresh_reflects_an_added_and_removed_folder_on_the_next_call()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-area-folder-change");
+        WriteVoice(area, "First", "first-id.safetensors", provider: "phonon", name: "First");
+        var catalog = new PhononCustomVoiceCatalog(area, StageRoot(area));
+        Assert.Equal("first-id", Assert.Single(catalog.Refresh("sha256:pinned-catalog").Records).Reference.VoiceId);
+
+        Directory.Delete(Path.Combine(area, "First"), recursive: true);
+        WriteVoice(area, "Second", "second-id.safetensors", provider: "phonon", name: "Second");
+        PhononCustomVoiceStage changed = catalog.Refresh("sha256:pinned-catalog");
+
+        Assert.Equal("second-id", Assert.Single(changed.Records).Reference.VoiceId);
+        Assert.Equal(["second-id"], changed.StagedAssets.Keys);
     }
 
     [Fact]

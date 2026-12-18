@@ -40,6 +40,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     private readonly OmniVoiceProviderOptions _options;
     private readonly Lazy<ComputeCapabilityProbeResult> _capability;
     private readonly ResidentWorkerPool _pool;
+    private readonly Voice.CustomVoicePool? _customPool;
     private readonly ConcurrentDictionary<string, string> _lastReferenceClip = new(StringComparer.Ordinal);
 
     public OmniVoiceProvider(OmniVoiceProviderOptions options)
@@ -48,6 +49,9 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
         ArgumentNullException.ThrowIfNull(options.CapabilityProbe);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.WorkerCount, 1);
         _options = options;
+        _customPool = string.IsNullOrWhiteSpace(options.CustomVoiceAreaRoot)
+            ? null
+            : new Voice.CustomVoicePool(options.CustomVoiceAreaRoot);
         _pool = new ResidentWorkerPool(
             options.WorkerCount,
             options.IdleTimeout,
@@ -228,11 +232,10 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
         transcript = "";
         if (!string.Equals(voice.Provider, ProviderId, StringComparison.Ordinal))
             return false;
-        if (string.IsNullOrWhiteSpace(_options.CustomVoiceAreaRoot))
+        if (_customPool is null)
             return false;
         _lastReferenceClip.TryGetValue(voice.VoiceId, out string? previous);
-        if (!new Voice.CustomVoicePool(_options.CustomVoiceAreaRoot)
-                .TryDraw(voice, out Voice.CustomVoiceReferenceClip? clip, previous)
+        if (!_customPool.TryDraw(voice, out Voice.CustomVoiceReferenceClip? clip, previous)
             || clip is null)
             return false;
         audioPath = clip.AudioPath;

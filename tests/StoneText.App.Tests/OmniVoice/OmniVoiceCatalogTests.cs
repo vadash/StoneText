@@ -161,6 +161,62 @@ public sealed class OmniVoiceCatalogTests
         Assert.Contains(VoiceId, failure.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ReadRows_reuses_parsed_rows_until_the_catalog_file_changes()
+    {
+        string path = WriteCatalog(Row(description: "First."));
+        IReadOnlyList<OmniVoiceDesignRow> first = OmniVoiceCatalog.ReadRows(path);
+        Assert.Equal("First.", Assert.Single(first).Description);
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            IReadOnlyList<OmniVoiceDesignRow> second = OmniVoiceCatalog.ReadRows(path);
+            Assert.Equal(first, second);
+            Assert.Equal("First.", Assert.Single(second).Description);
+        }
+
+        File.WriteAllText(
+            path,
+            Row(voiceId: "stone-maren", name: "Maren", description: "Second.") + "\n",
+            new UTF8Encoding(false));
+        File.SetLastWriteTimeUtc(path, new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+
+        OmniVoiceDesignRow changed = Assert.Single(OmniVoiceCatalog.ReadRows(path));
+        Assert.Equal("stone-maren", changed.VoiceId);
+        Assert.Equal("Second.", changed.Description);
+    }
+
+    [Fact]
+    public void ReadRows_reparses_a_same_length_edit_after_the_timestamp_changes()
+    {
+        string path = WriteCatalog(Row(description: "First."));
+        File.SetLastWriteTimeUtc(path, new DateTime(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal("First.", Assert.Single(OmniVoiceCatalog.ReadRows(path)).Description);
+
+        File.WriteAllText(path, Row(description: "Other.") + "\n", new UTF8Encoding(false));
+        File.SetLastWriteTimeUtc(path, new DateTime(2030, 1, 2, 0, 0, 0, DateTimeKind.Utc));
+
+        Assert.Equal("Other.", Assert.Single(OmniVoiceCatalog.ReadRows(path)).Description);
+    }
+
+    [Fact]
+    public void ReadRows_does_not_cache_a_missing_or_malformed_catalog()
+    {
+        string path = Path.Combine(WorkPaths.NewCaseDirectory("omnivoice-catalog-recovery"), "catalog.jsonl");
+        Assert.Throws<TtsFailedException>(() => OmniVoiceCatalog.ReadRows(path));
+
+        File.WriteAllText(path, Row() + "\n", new UTF8Encoding(false));
+        Assert.Equal(VoiceId, Assert.Single(OmniVoiceCatalog.ReadRows(path)).VoiceId);
+
+        File.WriteAllText(path, "{ broken\n", new UTF8Encoding(false));
+        File.SetLastWriteTimeUtc(path, new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        Assert.Throws<TtsFailedException>(() => OmniVoiceCatalog.ReadRows(path));
+
+        File.WriteAllText(path, Row(name: "Fixed") + "\n", new UTF8Encoding(false));
+        File.SetLastWriteTimeUtc(path, new DateTime(2030, 1, 3, 3, 4, 5, DateTimeKind.Utc));
+        Assert.Equal("Fixed", Assert.Single(OmniVoiceCatalog.ReadRows(path)).DisplayName);
+    }
+
     private static string WriteCatalog(params string[] rows)
     {
         string path = Path.Combine(WorkPaths.NewCaseDirectory("omnivoice-catalog"), "catalog.jsonl");

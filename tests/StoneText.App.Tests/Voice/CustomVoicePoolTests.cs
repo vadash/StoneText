@@ -46,6 +46,76 @@ public sealed class CustomVoicePoolTests
     }
 
     [Fact]
+    public void Pool_draw_reuses_the_cached_package_until_a_file_changes()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-pool-cache");
+        string directory = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(directory);
+        string metadata = Path.Combine(directory, "voice.json");
+        File.WriteAllText(metadata, """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator"
+            }
+            """);
+        string audio = Path.Combine(directory, "clip-000001.wav");
+        string transcript = Path.ChangeExtension(audio, ".txt");
+        File.WriteAllBytes(audio, Pcm16Wav.Encode(new short[240]));
+        File.WriteAllText(transcript, "First.");
+        var voice = new VoiceReference("omnivoice", "narrator");
+        var pool = new CustomVoicePool(area);
+
+        Assert.True(pool.TryDraw(voice, out CustomVoiceReferenceClip? clip));
+        Assert.Equal("First.", clip!.Transcript);
+
+        using (new FileStream(metadata, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.True(pool.TryDraw(voice, out CustomVoiceReferenceClip? cached));
+            Assert.Equal(audio, cached!.AudioPath);
+            Assert.Equal("First.", cached.Transcript);
+        }
+
+        File.WriteAllText(transcript, "Edited.");
+        File.SetLastWriteTimeUtc(transcript, new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        Assert.True(pool.TryDraw(voice, out clip));
+        Assert.Equal("Edited.", clip!.Transcript);
+    }
+
+    [Fact]
+    public void Pool_draw_sees_a_clip_added_or_removed_after_the_first_draw()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-pool-add-remove");
+        string directory = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "voice.json"), """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator"
+            }
+            """);
+        string first = Path.Combine(directory, "clip-000001.wav");
+        File.WriteAllBytes(first, Pcm16Wav.Encode(new short[240]));
+        File.WriteAllText(Path.ChangeExtension(first, ".txt"), "First.");
+        var voice = new VoiceReference("omnivoice", "narrator");
+        var pool = new CustomVoicePool(area);
+        Assert.True(pool.TryDraw(voice, out CustomVoiceReferenceClip? clip));
+        Assert.Equal(first, clip!.AudioPath);
+
+        string second = Path.Combine(directory, "clip-000002.wav");
+        File.WriteAllBytes(second, Pcm16Wav.Encode(new short[240]));
+        File.WriteAllText(Path.ChangeExtension(second, ".txt"), "Second.");
+        Assert.True(pool.TryDraw(voice, out clip, first));
+        Assert.Equal(second, clip!.AudioPath);
+
+        File.Delete(second);
+        File.Delete(Path.ChangeExtension(second, ".txt"));
+        Assert.True(pool.TryDraw(voice, out clip, first));
+        Assert.Equal(first, clip!.AudioPath);
+    }
+
+    [Fact]
     public void Pool_with_a_malformed_clip_entry_draws_nothing()
     {
         string area = WorkPaths.NewCaseDirectory("custom-voice-pool-bad-clips");

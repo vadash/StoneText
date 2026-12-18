@@ -27,6 +27,9 @@ internal sealed record OmniVoiceDesignRow(
 /// </summary>
 internal static class OmniVoiceCatalog
 {
+    private static readonly object CacheGate = new();
+    private static readonly Dictionary<string, CachedCatalog> Cache = new(StringComparer.Ordinal);
+
     public static TtsCatalogResult Read(string catalogPath) => Result(catalogPath, ReadRows(catalogPath));
 
     /// <summary>The normalized records for already parsed rows, with the file's own revision.</summary>
@@ -66,6 +69,37 @@ internal static class OmniVoiceCatalog
                 TtsFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable);
         }
 
+        string fullPath = Path.GetFullPath(catalogPath);
+        long length;
+        long ticks;
+        try
+        {
+            var info = new FileInfo(fullPath);
+            if (!info.Exists)
+            {
+                throw new TtsFailedException(
+                    $"The pinned OmniVoice catalog is missing: {catalogPath}.",
+                    TtsFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable);
+            }
+            length = info.Length;
+            ticks = info.LastWriteTimeUtc.Ticks;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new TtsFailedException(
+                $"The OmniVoice catalog could not be read: {catalogPath} ({ex.Message}).",
+                TtsFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable);
+        }
+        lock (CacheGate)
+        {
+            if (Cache.TryGetValue(fullPath, out CachedCatalog? cached)
+                && cached.Length == length
+                && cached.Ticks == ticks)
+            {
+                return cached.Rows;
+            }
+        }
+
         var rows = new List<OmniVoiceDesignRow>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         try
@@ -92,8 +126,12 @@ internal static class OmniVoiceCatalog
                 $"The OmniVoice catalog could not be read: {catalogPath} ({ex.Message}).",
                 TtsFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable);
         }
+        lock (CacheGate)
+            Cache[fullPath] = new CachedCatalog(length, ticks, rows);
         return rows;
     }
+
+    private sealed record CachedCatalog(long Length, long Ticks, IReadOnlyList<OmniVoiceDesignRow> Rows);
 
     private static OmniVoiceDesignRow ParseRow(string line, string catalogPath, int lineNumber)
     {

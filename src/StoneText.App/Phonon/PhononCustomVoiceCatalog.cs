@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using StoneText.App.Persistence;
@@ -45,6 +46,11 @@ internal sealed class PhononCustomVoiceCatalog
     private readonly object _gate = new();
     private readonly string _areaRoot;
     private readonly string _stageRoot;
+    private string? _readStamp;
+    private List<PhononCustomVoiceFolder>? _readFolders;
+    private string? _stageStamp;
+    private string? _stageSourceRevision;
+    private PhononCustomVoiceStage? _stage;
 
     public PhononCustomVoiceCatalog(string areaRoot, string stageRoot)
     {
@@ -59,7 +65,20 @@ internal sealed class PhononCustomVoiceCatalog
     {
         lock (_gate)
         {
-            return ReadFolders();
+            string? stamp = TryAreaStamp();
+            if (stamp is not null && stamp == _readStamp && _readFolders is not null)
+                return _readFolders;
+            List<PhononCustomVoiceFolder> folders = ReadFolders();
+            if (stamp is null)
+            {
+                ClearCaches();
+            }
+            else
+            {
+                _readStamp = stamp;
+                _readFolders = folders;
+            }
+            return folders;
         }
     }
 
@@ -72,15 +91,30 @@ internal sealed class PhononCustomVoiceCatalog
     {
         lock (_gate)
         {
-            List<PhononCustomVoiceFolder> folders = ReadFolders();
+            string? stamp = TryAreaStamp();
+            if (stamp is not null
+                && _stage is { } cached
+                && stamp == _stageStamp
+                && string.Equals(sourceRevision, _stageSourceRevision, StringComparison.Ordinal)
+                && StageExists(cached))
+            {
+                return cached;
+            }
+            List<PhononCustomVoiceFolder> folders = stamp is not null
+                && stamp == _readStamp
+                && _readFolders is not null
+                ? _readFolders
+                : ReadFolders();
             var records = new List<VoiceCatalogRecord>(folders.Count);
             var staged = new Dictionary<string, string>(StringComparer.Ordinal);
             var rows = new List<CatalogRow>();
             var emitted = new HashSet<string>(StringComparer.Ordinal);
+            bool everyTensorStaged = true;
             foreach (PhononCustomVoiceFolder folder in folders.Where(folder => folder.IsUsable))
             {
                 if (StageTensor(folder) is not { } stagedPath)
                 {
+                    everyTensorStaged = false;
                     records.Add(Record(folder, available: false, sourceRevision));
                 }
                 else
@@ -98,12 +132,96 @@ internal sealed class PhononCustomVoiceCatalog
                 if (folder.VoiceId is null || (!staged.ContainsKey(folder.VoiceId) && emitted.Add(folder.VoiceId)))
                     records.Add(Record(folder, available: false, sourceRevision));
             }
-            WriteJsonl(rows);
-            return new PhononCustomVoiceStage(_stageRoot, records, staged);
+            bool jsonlWritten = WriteJsonl(rows);
+            PhononCustomVoiceStage result = new(_stageRoot, records, staged);
+            if (stamp is null)
+            {
+                ClearCaches();
+            }
+            else
+            {
+                _readStamp = stamp;
+                _readFolders = folders;
+                if (everyTensorStaged && jsonlWritten)
+                {
+                    _stageStamp = stamp;
+                    _stageSourceRevision = sourceRevision;
+                    _stage = result;
+                }
+                else
+                {
+                    // An incomplete stage is not cached so the next refresh retries the failed copy
+                    // or JSONL write instead of keeping the gap until the source files change.
+                    ClearStageCache();
+                }
+            }
+            return result;
         }
     }
 
     private List<PhononCustomVoiceFolder> ReadFolders() => ReadFolders(_areaRoot);
+
+    private void ClearCaches()
+    {
+        _readStamp = null;
+        _readFolders = null;
+        ClearStageCache();
+    }
+
+    private void ClearStageCache()
+    {
+        _stageStamp = null;
+        _stageSourceRevision = null;
+        _stage = null;
+    }
+
+    /// <summary>
+    /// The folder list and immediate file states that decide whether a cached read or stage still
+    /// matches the area. A stat failure returns null so the caller recomputes instead of failing.
+    /// </summary>
+    private string? TryAreaStamp()
+    {
+        try
+        {
+            if (!Directory.Exists(_areaRoot))
+                return "";
+            string[] folders = Directory.GetDirectories(_areaRoot);
+            Array.Sort(folders, StringComparer.Ordinal);
+            var stamp = new StringBuilder();
+            foreach (string folder in folders)
+            {
+                stamp.Append(Path.GetFileName(folder)).Append('\n');
+                string[] files = Directory.GetFiles(folder);
+                Array.Sort(files, StringComparer.Ordinal);
+                foreach (string file in files)
+                {
+                    var info = new FileInfo(file);
+                    stamp.Append(Path.GetFileName(file)).Append('|')
+                        .Append(info.Length).Append('|')
+                        .Append(info.LastWriteTimeUtc.Ticks).Append('\n');
+                }
+            }
+            return stamp.ToString();
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private bool StageExists(PhononCustomVoiceStage stage)
+    {
+        if (!string.Equals(stage.CatalogDirectory, _stageRoot, StringComparison.Ordinal))
+            return false;
+        if (!File.Exists(Path.Combine(_stageRoot, "voices.jsonl")))
+            return false;
+        foreach (string stagedPath in stage.StagedAssets.Values)
+        {
+            if (!File.Exists(stagedPath))
+                return false;
+        }
+        return true;
+    }
 
     /// <summary>
     /// The static folder-read seam the saved-voice editor shares with this catalog: every immediate
@@ -258,22 +376,24 @@ internal sealed class PhononCustomVoiceCatalog
         }
     }
 
-    private void WriteJsonl(List<CatalogRow> rows)
+    private bool WriteJsonl(List<CatalogRow> rows)
     {
         string content = string.Join('\n', rows.Select(row => JsonSerializer.Serialize(row))) + "\n";
         string path = Path.Combine(_stageRoot, "voices.jsonl");
         try
         {
             if (File.Exists(path) && File.ReadAllText(path).ReplaceLineEndings() == content.ReplaceLineEndings())
-                return;
+                return true;
             string temp = AtomicFile.TemporarySibling(path);
             File.WriteAllText(temp, content, new System.Text.UTF8Encoding(false));
             AtomicFile.Replace(temp, path);
+            return true;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             // An unwritable stage fails the voices that need it at synthesis time, where the
             // missing staged file names itself; it must not fail the whole catalog read.
+            return false;
         }
     }
 

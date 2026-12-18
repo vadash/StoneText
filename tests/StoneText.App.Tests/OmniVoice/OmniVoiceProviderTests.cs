@@ -569,6 +569,67 @@ public sealed class OmniVoiceProviderTests
         Assert.NotEqual(first, second);
     }
 
+    [Fact]
+    public void Synthesis_reuses_the_parsed_catalog_without_rereading_an_unchanged_file()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-catalog-cache");
+        using var provider = new OmniVoiceProvider(fixture.Options());
+
+        TtsSynthesisResult first = Chunk(provider, fixture, "first");
+        Assert.Equal(0.1, first.DurationSeconds, 9);
+
+        TtsSynthesisResult second;
+        using (new FileStream(fixture.CatalogPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            second = Chunk(provider, fixture, "second");
+        }
+
+        Assert.Equal(0.1, second.DurationSeconds, 9);
+    }
+
+    [Fact]
+    public void A_custom_voice_draw_reuses_the_pool_read_until_a_clip_changes()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-clip-cache");
+        string area = Path.Combine(fixture.Root, "voices");
+        string folder = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(folder);
+        string metadata = Path.Combine(folder, "voice.json");
+        File.WriteAllText(metadata, """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator"
+            }
+            """);
+        string audio = Path.Combine(folder, "clip-000001.wav");
+        string transcript = Path.ChangeExtension(audio, ".txt");
+        File.WriteAllBytes(audio, ConversionTestSupport.WavFrames(240));
+        File.WriteAllText(transcript, "First.");
+
+        using var provider = new OmniVoiceProvider(
+            fixture.Options() with { CustomVoiceAreaRoot = area });
+        var voice = new VoiceReference(OmniVoiceProvider.ProviderId, "narrator");
+
+        Assert.True(provider.TryDrawReferenceClip(voice, out string first, out string firstTranscript));
+        Assert.Equal(audio, first);
+        Assert.Equal("First.", firstTranscript);
+
+        using (new FileStream(metadata, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.True(provider.TryDrawReferenceClip(voice, out string cached, out string cachedTranscript));
+            Assert.Equal(audio, cached);
+            Assert.Equal("First.", cachedTranscript);
+        }
+
+        File.WriteAllText(transcript, "Edited.");
+        File.SetLastWriteTimeUtc(transcript, new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+
+        Assert.True(provider.TryDrawReferenceClip(voice, out string edited, out string editedTranscript));
+        Assert.Equal(audio, edited);
+        Assert.Equal("Edited.", editedTranscript);
+    }
+
     private static VoiceReference Voice(string voiceId) => new("omnivoice", voiceId);
 
     private static TtsSynthesisResult Chunk(OmniVoiceProvider provider, OmniVoiceFixture fixture, string name) =>

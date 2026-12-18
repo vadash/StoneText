@@ -1,3 +1,4 @@
+using System.Text;
 using StoneText.App.Speech;
 
 namespace StoneText.App.Voice;
@@ -12,13 +13,16 @@ internal sealed record CustomVoiceReferenceClip(string AudioPath, string Transcr
 /// </summary>
 internal sealed class CustomVoicePool(string areaRoot)
 {
+    private readonly object _gate = new();
+    private readonly Dictionary<string, CachedPackage> _packages = new(StringComparer.Ordinal);
+
     public bool TryDraw(VoiceReference voice, out CustomVoiceReferenceClip? clip, string? excludeAudioPath = null)
     {
         clip = null;
         string? folder = SafeFolder(areaRoot, voice.VoiceId);
         if (folder is null || !Directory.Exists(folder))
             return false;
-        VoicePackageReadResult package = VoicePackageClips.Read(folder);
+        VoicePackageReadResult package = ReadPackage(folder);
         if (package.Metadata is null || !string.Equals(package.Metadata.Provider, voice.Provider, StringComparison.Ordinal))
             return false;
         List<VoicePackageFolderClip> clips = package.Clips.Where(candidate => candidate.IsUsable).ToList();
@@ -38,6 +42,51 @@ internal sealed class CustomVoicePool(string areaRoot)
         clip = new CustomVoiceReferenceClip(Path.GetFullPath(drawn.WavPath), drawn.Transcript!);
         return true;
     }
+
+    private VoicePackageReadResult ReadPackage(string folder)
+    {
+        string? stamp = TryFolderStamp(folder);
+        if (stamp is not null)
+        {
+            lock (_gate)
+            {
+                if (_packages.TryGetValue(folder, out CachedPackage? cached)
+                    && string.Equals(cached.Stamp, stamp, StringComparison.Ordinal))
+                    return cached.Package;
+            }
+        }
+        VoicePackageReadResult package = VoicePackageClips.Read(folder);
+        if (stamp is not null)
+        {
+            lock (_gate)
+                _packages[folder] = new CachedPackage(stamp, package);
+        }
+        return package;
+    }
+
+    private static string? TryFolderStamp(string folder)
+    {
+        try
+        {
+            string[] files = Directory.GetFiles(folder);
+            Array.Sort(files, StringComparer.Ordinal);
+            var stamp = new StringBuilder();
+            foreach (string file in files)
+            {
+                var info = new FileInfo(file);
+                stamp.Append(Path.GetFileName(file)).Append('|')
+                    .Append(info.Length).Append('|')
+                    .Append(info.LastWriteTimeUtc.Ticks).Append('\n');
+            }
+            return stamp.ToString();
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record CachedPackage(string Stamp, VoicePackageReadResult Package);
 
     private static bool SamePath(string? left, string right) =>
         left is not null
