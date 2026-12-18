@@ -18,7 +18,7 @@ public sealed class EdgeCancellationTests
     public void Cancel_op_interrupts_the_running_task_and_commits_nothing()
     {
         EdgeProviderOptions options = EdgeCatalogTests.Options("cancel-real");
-        var provider = new EdgeProvider(options);
+        using var provider = new EdgeProvider(options);
         string destination = Path.Combine(options.WorkingDirectory, "chunk.mp3");
         var request = new TtsSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
 

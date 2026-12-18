@@ -72,6 +72,10 @@ internal static class OmniVoiceProtocol
             dest = destinationPath,
         });
 
+    /// <summary>The cancel control line naming the one request to cancel.</summary>
+    public static string CancelRequest(string correlationId) =>
+        JsonSerializer.Serialize(new { protocol = Version, id = correlationId, op = "cancel" });
+
     /// <summary>The parsed line, or null when the line is not a JSON object the worker protocol describes.</summary>
     public static OmniVoiceEvent? Parse(string line)
     {

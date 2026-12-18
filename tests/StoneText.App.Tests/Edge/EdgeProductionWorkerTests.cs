@@ -54,7 +54,7 @@ public sealed class EdgeProductionWorkerTests
         Directory.CreateDirectory(temp);
         // The worker's test-only outage hooks point both service endpoints at an unroutable
         // local port: the offline ProviderUnavailable is deterministic with no network work.
-        var provider = new EdgeProvider(new EdgeProviderOptions
+        using var provider = new EdgeProvider(new EdgeProviderOptions
         {
             PythonExecutable = python,
             WorkerScript = worker,

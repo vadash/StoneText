@@ -191,7 +191,7 @@ public sealed class CastingWorkflowTests
     public async Task A_saved_choice_the_catalog_dropped_leaves_the_table_and_the_title_names_it()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-retention-dropped");
-        var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
+        using var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         // The narrator holds the choice before the picker ever refreshes; assignments are the
         // workflow's, so the row leaves the table while the assignment stands.
@@ -215,7 +215,7 @@ public sealed class CastingWorkflowTests
     public async Task A_saved_choice_marked_unusable_stays_struck_and_blocked_on_its_row()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-retention-unusable");
-        var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
+        using var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", "en-GB-SoniaNeural"), CastingChoices.None);
         var casting = new CastingViewModel(
@@ -275,7 +275,7 @@ public sealed class CastingWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-first-fetch-failure");
         var player = new ScriptedPreviewPlayer();
-        var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-outage"));
+        using var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-outage"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, player, TestSettings.Document(workflow.DataRoot));
         string? failure = null;
@@ -298,7 +298,7 @@ public sealed class CastingWorkflowTests
     public async Task The_picker_columns_carry_each_voice_once_in_its_gender_column()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-groups");
-        var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
+        using var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
         var providers = new TtsProviderRegistry(provider);
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         var player = new ScriptedPreviewPlayer();

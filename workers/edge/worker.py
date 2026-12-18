@@ -1,12 +1,13 @@
 """StoneText Edge TTS worker.
 
-One worker process serves one request, then exits. `catalog` returns the raw edge-tts voice
-list; `synthesize` streams native MP3 from the edge_tts.Communicate async generator into the
+One worker process serves requests until stdin reaches EOF. `catalog` returns the raw edge-tts
+voice list; `synthesize` streams native MP3 from the edge_tts.Communicate async generator into the
 caller-owned destination, commits atomically via a sibling temporary file, and measures the
 committed audio by walking its MP3 frame headers. Cancellation goes through the real asyncio
 task, so the active request/generator/stream is released and any partial file is discarded
-before the cancelled event is sent. Heavy imports happen after the "started" event so the
-application always gets a timely protocol handshake.
+before the cancelled event is sent. A per-request error or cancellation leaves the worker
+serving the next request; a protocol parse fault stops the session. Heavy imports happen after
+the "started" event so the application always gets a timely protocol handshake.
 
 Usage: python worker.py [--self-check]
 """
@@ -290,46 +291,63 @@ async def dispatch_request(request, correlation_id, protocol_stream):
         raise ProtocolError("unknown op: %r" % (request["op"],))
 
 
+def cancel_correlation_id(line):
+    """The id of a valid cancel control line, or None for any other line."""
+    try:
+        request = parse_request(line, ("cancel",))
+    except ProtocolError:
+        return None
+    return request["id"]
+
+
 def main(protocol_stream):
     requests = queue.Queue()
-    cancel_requested = threading.Event()
-    cancel_dispatcher = {}
+    state_lock = threading.Lock()
+    active = {"task": None, "id": None}
+    pending_cancels = set()
+    queued_ids = set()
+    loop_holder = {}
 
     def read_stdin():
         for line in sys.stdin:
-            line = line.strip()
-            if not line:
+            stripped = line.strip()
+            if not stripped:
                 continue
             # Cancel is a control signal, not a queued request: the event loop is blocked
-            # inside the running operation, so a queued cancel would only be dispatched after
-            # the result were already committed. Flip the event and interrupt the live task
-            # from here through the loop's thread-safe dispatcher.
-            try:
-                op = json.loads(line).get("op")
-            except Exception:
-                op = None
-            if op == "cancel":
-                cancel_requested.set()
-                dispatch = cancel_dispatcher.get("fn")
-                if dispatch is not None:
-                    dispatch()
+            # inside the running operation, so a queued cancel would only run after the
+            # result were already committed. Match the active correlation id and interrupt
+            # that live task; an id queued for dispatch is remembered as pending.
+            cancel_id = cancel_correlation_id(stripped)
+            if cancel_id is not None:
+                task = None
+                matches = False
+                with state_lock:
+                    if active["id"] == cancel_id:
+                        task = active["task"]
+                        matches = True
+                    elif cancel_id in queued_ids or active["id"] is None:
+                        pending_cancels.add(cancel_id)
+                if matches and task is not None and not task.done():
+                    loop = loop_holder.get("loop")
+                    if loop is not None:
+                        loop.call_soon_threadsafe(task.cancel)
                 continue
-            requests.put(line)
+            request_id = None
+            try:
+                request_id = parse_request(stripped, ("catalog", "synthesize"))["id"]
+            except ProtocolError:
+                request_id = None
+            if request_id is not None:
+                with state_lock:
+                    queued_ids.add(request_id)
+            requests.put(stripped)
         requests.put(None)  # EOF
 
     threading.Thread(target=read_stdin, daemon=True).start()
 
     async def main_async():
         loop = asyncio.get_running_loop()
-        active = {"task": None}
-
-        def request_cancel():
-            task = active["task"]
-            if task is not None and not task.done():
-                loop.call_soon_threadsafe(task.cancel)
-
-        cancel_dispatcher["fn"] = request_cancel
-
+        loop_holder["loop"] = loop
         while True:
             line = await loop.run_in_executor(None, requests.get)
             if line is None:
@@ -344,30 +362,38 @@ def main(protocol_stream):
             correlation_id = request["id"]
             if request["op"] == "cancel":
                 continue
-            # One request per worker (class contract): serve it and exit.
             task = asyncio.ensure_future(dispatch_request(request, correlation_id, protocol_stream))
-            active["task"] = task
-            if cancel_requested.is_set():
+            cancel_now = False
+            with state_lock:
+                queued_ids.discard(correlation_id)
+                active["task"] = task
+                active["id"] = correlation_id
+                if correlation_id in pending_cancels:
+                    pending_cancels.discard(correlation_id)
+                    cancel_now = True
+            if cancel_now:
                 task.cancel()
             try:
                 await task
-                return 0
             except asyncio.CancelledError:
                 # run_synthesize already discarded its partial output; nothing was committed.
                 protocol_stream.send("cancelled", correlation_id)
-                return 0
             except OperationFailure as failure:
                 protocol_stream.send(
                     "error", correlation_id, category=failure.category, message=failure.reason
                 )
-                return 1
             except ProtocolError as error:
                 protocol_stream.send("error", correlation_id, message=str(error))
                 return 2
             except BaseException as error:  # an unexpected worker bug is still a visible error
                 print("worker error: %r" % error, file=sys.stderr)
                 protocol_stream.send("error", correlation_id, message=str(error))
-                return 1
+            finally:
+                with state_lock:
+                    active["task"] = None
+                    active["id"] = None
+                    pending_cancels.discard(correlation_id)
+                    queued_ids.discard(correlation_id)
 
     return asyncio.run(main_async())
 

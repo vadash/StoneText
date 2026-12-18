@@ -13,7 +13,8 @@ namespace StoneText.App.Previews;
 /// <para>
 /// A pass runs the synthesis groups beside each other, and inside a group one provider's batch at
 /// a time at that provider's usable concurrency, releasing the outgoing provider's resident
-/// workers at the batch boundary. Each item yields to a user preview before it starts, re-checks
+/// workers before the next provider starts and keeping the group's last provider's workers warm.
+/// Each item yields to a user preview before it starts, re-checks
 /// the cache because the user may have filled it, and pauses while a conversion is in flight. A
 /// voice the provider rejects alone is skipped and keeps the batch going, and the batch names
 /// every voice it skipped once when it ends. A provider-level failure stops that batch, is named
@@ -292,16 +293,19 @@ internal sealed partial class PreviewWarmup(
 
     /// <summary>
     /// One synthesis group's serial batches: each provider's items drain as one batch at its width,
-    /// then its resident workers are released before the next provider's first request. The release
-    /// runs even when the batch failed or the pass was cancelled, so no group leaks a loaded model.
+    /// then its resident workers are released before the next provider's first request when another
+    /// provider remains in the group. The release runs even when the batch failed or the pass was
+    /// cancelled, so the next provider starts on a cleared provider, while the group's last
+    /// provider keeps its workers warm for later passes.
     /// </summary>
     private async Task RunGroupAsync(
         List<string> providerIds,
         Dictionary<string, List<PreviewVoice>> batches,
         CancellationToken cancellation)
     {
-        foreach (string providerId in providerIds)
+        for (int index = 0; index < providerIds.Count; index++)
         {
+            string providerId = providerIds[index];
             try
             {
                 await RunLaneAsync(providerId, batches[providerId], LaneWidth(providerId), cancellation)
@@ -309,7 +313,8 @@ internal sealed partial class PreviewWarmup(
             }
             finally
             {
-                providers.Resolve(providerId)?.ReleaseWorkers();
+                if (index < providerIds.Count - 1)
+                    providers.Resolve(providerId)?.ReleaseWorkers();
             }
         }
     }

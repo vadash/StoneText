@@ -19,8 +19,10 @@ Usage: python worker.py [--self-check | --synth-check --instruct <string> --text
 import argparse
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
 import uuid
 import wave
 
@@ -44,6 +46,13 @@ MODEL_REVISION_ENV = "STONETEXT_OMNIVOICE_REVISION"
 # The loaded runtime survives every request: loading the model costs seconds and its VRAM must
 # stay reserved for chunk-to-chunk latency.
 _runtime = None
+
+# The per-request cancel event the loaded model's forward pre-hook observes while generating.
+_active_cancel_event = None
+
+
+class GenerationCancelled(Exception):
+    """A cooperative cancel arrived while the model was generating."""
 
 
 class CudaUnavailable(Exception):
@@ -127,8 +136,23 @@ def runtime():
     if revision:
         options["revision"] = revision
     model = OmniVoice.from_pretrained(MODEL_ID, **options)
+    register_cancel_hook(model)
     _runtime = Runtime(torch, numpy, model)
     return _runtime
+
+
+def register_cancel_hook(model):
+    """Registers the one forward pre-hook that aborts generation when the request is cancelled."""
+    register = getattr(model, "register_forward_pre_hook", None)
+    if register is None:
+        return
+    register(raise_if_cancelled)
+
+
+def raise_if_cancelled(_module, _args, *_rest):
+    event = _active_cancel_event
+    if event is not None and event.is_set():
+        raise GenerationCancelled()
 
 
 def peak_vram_gib(torch):
@@ -248,7 +272,19 @@ def write_wav(path, pcm):
         raise
 
 
-def synthesize(protocol_stream, request):
+def cancel_correlation_id(line):
+    """The id of a valid cancel control line, or None for any other line."""
+    try:
+        request = parse_request(line, ("cancel",))
+    except ProtocolError:
+        return None
+    return request["id"]
+
+
+def synthesize(protocol_stream, request, cancel_event=None):
+    global _active_cancel_event
+    if cancel_event is None:
+        cancel_event = threading.Event()
     correlation_id = request["id"]
     invalid = invalid_request_field(request)
     if invalid is not None:
@@ -269,14 +305,30 @@ def synthesize(protocol_stream, request):
         protocol_stream.send("error", correlation_id, category="synthesis", message=str(error))
         return
 
+    if cancel_event.is_set():
+        protocol_stream.send("cancelled", correlation_id)
+        return
+
+    previous_cancel_event = _active_cancel_event
+    _active_cancel_event = cancel_event
     try:
-        if _is_nonempty(request.get("instruct")):
-            pcm = render(state, request["text"], instruct=request["instruct"])
-        else:
-            pcm = render(state, request["text"], ref_audio=request["ref_audio"], ref_text=request["ref_text"])
-    except Exception as error:
-        empty_cache()
-        protocol_stream.send("error", correlation_id, category="synthesis", message=str(error))
+        try:
+            if _is_nonempty(request.get("instruct")):
+                pcm = render(state, request["text"], instruct=request["instruct"])
+            else:
+                pcm = render(state, request["text"], ref_audio=request["ref_audio"], ref_text=request["ref_text"])
+        except GenerationCancelled:
+            protocol_stream.send("cancelled", correlation_id)
+            return
+        except Exception as error:
+            empty_cache()
+            protocol_stream.send("error", correlation_id, category="synthesis", message=str(error))
+            return
+    finally:
+        _active_cancel_event = previous_cancel_event
+
+    if cancel_event.is_set():
+        protocol_stream.send("cancelled", correlation_id)
         return
 
     dest = request["dest"]
@@ -296,9 +348,43 @@ def synthesize(protocol_stream, request):
 
 
 def main(protocol_stream):
+    requests = queue.Queue()
+    state_lock = threading.Lock()
+    active = {"id": None, "event": None}
+    pending_cancels = set()
+    queued_ids = set()
+
+    def read_stdin():
+        for line in sys.stdin:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            cancel_id = cancel_correlation_id(stripped)
+            if cancel_id is not None:
+                with state_lock:
+                    if active["id"] == cancel_id:
+                        event = active["event"]
+                        if event is not None:
+                            event.set()
+                    elif cancel_id in queued_ids or active["id"] is None:
+                        pending_cancels.add(cancel_id)
+                continue
+            request_id = None
+            try:
+                request_id = parse_request(stripped, OPS)["id"]
+            except ProtocolError:
+                request_id = None
+            if request_id is not None:
+                with state_lock:
+                    queued_ids.add(request_id)
+            requests.put(stripped)
+        requests.put(None)
+
+    threading.Thread(target=read_stdin, daemon=True).start()
+
     while True:
-        line = sys.stdin.readline()
-        if not line:
+        line = requests.get()
+        if line is None:
             return 0
         try:
             request = parse_request(line, OPS)
@@ -308,7 +394,26 @@ def main(protocol_stream):
             print("protocol error: %s" % error, file=sys.stderr)
             protocol_stream.send("error", "", message=str(error))
             return 2
-        synthesize(protocol_stream, request)
+        correlation_id = request["id"]
+        cancel_event = threading.Event()
+        with state_lock:
+            queued_ids.discard(correlation_id)
+            active["id"] = correlation_id
+            active["event"] = cancel_event
+            if correlation_id in pending_cancels:
+                pending_cancels.discard(correlation_id)
+                cancel_event.set()
+        try:
+            synthesize(protocol_stream, request, cancel_event)
+        except Exception as error:
+            print("worker error: %r" % error, file=sys.stderr)
+            protocol_stream.send("error", correlation_id, category="synthesis", message=str(error))
+        finally:
+            with state_lock:
+                active["id"] = None
+                active["event"] = None
+                pending_cancels.discard(correlation_id)
+                queued_ids.discard(correlation_id)
 
 
 if __name__ == "__main__":

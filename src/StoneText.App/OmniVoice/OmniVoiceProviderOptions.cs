@@ -38,6 +38,16 @@ internal sealed record OmniVoiceProviderOptions
 
     public TimeSpan TotalTimeout { get; init; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>How long a cancelled request waits for the worker's cooperative cancelled answer
+    /// before the resident session is hard-terminated.</summary>
+    public TimeSpan CancelGracePeriod { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How long an idle resident worker waits for its next request before the provider retires
+    /// it. A later request starts a fresh worker process in its own kill-on-close job.
+    /// </summary>
+    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
     /// <summary>
     /// How long a resident worker may serve after creation. The provider retires an expired worker
     /// at the end of its request, so the next chunk starts a fresh process. Tests shorten this to

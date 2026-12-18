@@ -24,7 +24,7 @@ public sealed class EdgeSettingsTests
         // A missing interpreter would fail the run with a spawn failure; the typed invalid
         // request below therefore proves rejection happens before any worker starts.
         options = options with { PythonExecutable = Path.Combine(options.WorkingDirectory, "absent", "python.exe") };
-        var provider = new EdgeProvider(options);
+        using var provider = new EdgeProvider(options);
         var settings = new TtsSynthesisSettings { Rate = "+10%" };
 
         TtsFailedException failure = Assert.Throws<TtsFailedException>(
@@ -37,7 +37,7 @@ public sealed class EdgeSettingsTests
     public void Foreign_voice_references_are_rejected_as_invalid_requests()
     {
         EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
-        var provider = new EdgeProvider(options);
+        using var provider = new EdgeProvider(options);
         var request = new TtsSynthesisRequest(
             new VoiceReference("other-provider", "some-voice"), "Hello.", Path.Combine(options.WorkingDirectory, "chunk.mp3"));
 
@@ -53,7 +53,7 @@ public sealed class EdgeSettingsTests
     public void Empty_chunks_are_rejected_as_invalid_requests(string text)
     {
         EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
-        var provider = new EdgeProvider(options);
+        using var provider = new EdgeProvider(options);
         var request = new TtsSynthesisRequest(
             new VoiceReference("edge", "en-US-AriaNeural"), text, Path.Combine(options.WorkingDirectory, "chunk.mp3"));
 
@@ -67,7 +67,7 @@ public sealed class EdgeSettingsTests
     public void Chunks_beyond_the_limit_are_rejected_as_invalid_requests()
     {
         EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
-        var provider = new EdgeProvider(options);
+        using var provider = new EdgeProvider(options);
         var request = new TtsSynthesisRequest(
             new VoiceReference("edge", "en-US-AriaNeural"),
             new string('a', EdgeProvider.ChunkLimitCharacters + 1),
@@ -85,7 +85,7 @@ public sealed class EdgeSettingsTests
         // 2,000 astral characters are 8,000 UTF-16 code units but exactly the policy's 2,000
         // Unicode characters; counting UTF-16 units here would reject valid text.
         EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
-        var provider = new EdgeProvider(options);
+        using var provider = new EdgeProvider(options);
         var request = new TtsSynthesisRequest(
             new VoiceReference("edge", "en-US-AriaNeural"),
             string.Concat(Enumerable.Repeat("🌻", EdgeProvider.ChunkLimitCharacters)),
@@ -100,7 +100,7 @@ public sealed class EdgeSettingsTests
     public void Describe_reports_the_configured_width_without_a_cap()
     {
         const int configured = 16;
-        var provider = new EdgeProvider(
+        using var provider = new EdgeProvider(
             EdgeCatalogTests.Options($"describe-{configured}") with { ConfiguredConcurrency = configured });
 
         Assert.Equal(configured, provider.Describe().UsableConcurrency);

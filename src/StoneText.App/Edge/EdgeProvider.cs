@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Text.Json;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.Text;
+using StoneText.App.WorkerClient;
 
 namespace StoneText.App.Edge;
 
@@ -36,15 +38,27 @@ public sealed record EdgeProviderOptions
     public TimeSpan ExitTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
     public TimeSpan CancelGracePeriod { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How long an idle resident worker waits for its next request before the provider retires
+    /// it. A later request starts a fresh worker process in its own kill-on-close job.
+    /// </summary>
+    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// How long a resident worker may serve after creation. The provider retires an expired
+    /// worker at the end of its request or from the idle timer, so the next request starts fresh.
+    /// </summary>
+    public TimeSpan WorkerLifetime { get; init; } = TimeSpan.FromMinutes(30);
 }
 
 /// <summary>
-/// The application-facing Edge TTS provider: Describe, Catalog, and Synthesize over one-shot
-/// Edge worker processes. Voice identity is provider-qualified; settings beyond the provider
-/// defaults are rejected, never translated; every failure is a typed category that preserves
-/// the provider id and the native reason; cancellation is its own outcome.
+/// The application-facing Edge TTS provider: Describe, Catalog, and Synthesize over a bounded
+/// pool of resident Edge worker processes. Voice identity is provider-qualified; settings
+/// beyond the provider defaults are rejected, never translated; every failure is a typed
+/// category that preserves the provider id and the native reason; cancellation is its own outcome.
 /// </summary>
-public sealed class EdgeProvider : ITtsProvider
+public sealed class EdgeProvider : ITtsProvider, IDisposable
 {
     public const string ProviderId = "edge";
 
@@ -57,8 +71,26 @@ public sealed class EdgeProvider : ITtsProvider
         "mp3", sampleRateHz: 24000, channels: 1, targetBitrateBps: 96000);
 
     private readonly EdgeProviderOptions _options;
+    private readonly object _lane = new();
 
-    public EdgeProvider(EdgeProviderOptions options) => _options = options;
+    // Waiters can still be blocked when Dispose runs, and SemaphoreSlim has no kernel handle
+    // unless AvailableWaitHandle is read, so the request semaphore and lifetime source stay
+    // undisposed: disposing them mid-wait is what would surface ObjectDisposedException.
+    private readonly SemaphoreSlim _requests;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly Queue<ResidentWorker> _idle = new();
+    private readonly HashSet<ResidentWorker> _rented = [];
+    private long _generation;
+    private Timer? _idleTimer;
+    private bool _disposed;
+
+    public EdgeProvider(EdgeProviderOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _options = options;
+        int workers = Math.Max(1, options.ConfiguredConcurrency);
+        _requests = new SemaphoreSlim(workers, workers);
+    }
 
     /// <summary>
     /// Static provider description. Availability reflects the local worker assets only: Edge is
@@ -172,24 +204,278 @@ public sealed class EdgeProvider : ITtsProvider
 
     private EdgeWorkerOutcome RunWorker(string requestLine, string correlationId, string? committedResultFile, CancellationToken cancellation)
     {
-        using var job = JobObject.CreateKillOnClose();
-        var client = new EdgeWorkerClient(job);
-        var options = new EdgeWorkerRunOptions
+        WaitForRequestSlot(cancellation);
+        ResidentWorker? worker = null;
+        try
         {
-            PythonExecutable = _options.PythonExecutable,
-            WorkerScript = _options.WorkerScript,
-            WorkerArguments = _options.WorkerArguments,
-            WorkingDirectory = _options.WorkingDirectory,
-            ChildEnvironment = _options.ChildEnvironment,
-            RequestLine = requestLine,
-            CorrelationId = correlationId,
-            CommittedResultFile = committedResultFile,
-            HandshakeTimeout = _options.HandshakeTimeout,
-            TotalTimeout = _options.TotalTimeout,
-            ExitTimeout = _options.ExitTimeout,
-            CancelGracePeriod = _options.CancelGracePeriod,
-        };
-        return client.Run(options, cancellation);
+            worker = Rent();
+            WorkerClientDone done;
+            try
+            {
+                // Edge preserves its own result-file contract (a completed round needs an existing
+                // file, including the empty native frame-count case), so the resident client does
+                // not apply its non-empty OmniVoice check here.
+                done = worker.Client.Send(
+                    requestLine,
+                    correlationId,
+                    null,
+                    cancellation,
+                    EdgeProtocol.CancelRequest(correlationId),
+                    _options.CancelGracePeriod);
+            }
+            catch (WorkerClientStopException stop)
+            {
+                if (stop.Reason is WorkerStopReason.ClientCancel or WorkerStopReason.WorkerCancelledEvent)
+                    WorkerClientLaunch.DiscardCommittedResult(committedResultFile);
+                throw EdgeWorkerClient.Translate(stop, correlationId, committedResultFile, cancellation);
+            }
+            var outcome = new EdgeWorkerOutcome(
+                done.CorrelationId,
+                EdgeProtocol.Parse(done.DoneLine)!,
+                done.StdErrTail);
+            if (committedResultFile is not null && !File.Exists(committedResultFile))
+            {
+                var stop = new WorkerClientStopException(
+                    WorkerStopReason.MissingResultFile,
+                    committedResultFile,
+                    TailOrEmpty(outcome));
+                throw EdgeWorkerClient.Translate(stop, correlationId, committedResultFile, cancellation);
+            }
+            return outcome;
+        }
+        finally
+        {
+            EndRequest(worker);
+        }
+    }
+
+    /// <summary>
+    /// Waits for one of the provider's request slots. A disposed provider cancels the wait instead
+    /// of disposing the semaphore under a waiter, so Dispose never surfaces ObjectDisposedException
+    /// to a thread waiting for capacity.
+    /// </summary>
+    private void WaitForRequestSlot(CancellationToken cancellation)
+    {
+        lock (_lane)
+        {
+            if (_disposed)
+                throw DisposedError(cancellation);
+        }
+        using CancellationTokenSource linked =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellation, _lifetime.Token);
+        try
+        {
+            _requests.Wait(linked.Token);
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            throw DisposedError(cancellation);
+        }
+    }
+
+    private static OperationCanceledException DisposedError(CancellationToken cancellation) =>
+        new("The Edge provider was disposed.", cancellation);
+
+    /// <summary>
+    /// Disposes idle resident workers so the next request starts a fresh one, and retires every
+    /// rented worker so it is disposed when its in-flight request returns. The provider stays usable.
+    /// </summary>
+    public void ReleaseWorkers()
+    {
+        ResidentWorker[] idle;
+        lock (_lane)
+        {
+            _generation++;
+            CancelIdleTimerLocked();
+            idle = [.. _idle];
+            _idle.Clear();
+        }
+        foreach (ResidentWorker worker in idle)
+            worker.Dispose();
+    }
+
+    public void Dispose()
+    {
+        ResidentWorker[] idle;
+        lock (_lane)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _generation++;
+            CancelIdleTimerLocked();
+            idle = [.. _idle];
+            _idle.Clear();
+        }
+        _lifetime.Cancel();
+        foreach (ResidentWorker worker in idle)
+            worker.Dispose();
+    }
+
+    /// <summary>
+    /// Takes a worker for one request: an idle one first, otherwise a new resident worker in the
+    /// current generation. An expired idle worker is retired outside the lock. A new worker spawns
+    /// lazily on its first send, so renting costs no process start.
+    /// </summary>
+    private ResidentWorker Rent()
+    {
+        List<ResidentWorker> retired = [];
+        ResidentWorker rented;
+        lock (_lane)
+        {
+            if (_disposed)
+                throw DisposedError(CancellationToken.None);
+            long now = Stopwatch.GetTimestamp();
+            rented = null!;
+            while (_idle.Count > 0)
+            {
+                ResidentWorker idle = _idle.Dequeue();
+                if (Retired(idle, now))
+                {
+                    retired.Add(idle);
+                    continue;
+                }
+                idle.IdleSince = 0;
+                _rented.Add(idle);
+                rented = idle;
+                break;
+            }
+            if (rented is null)
+            {
+                rented = NewWorker(_generation);
+                _rented.Add(rented);
+            }
+        }
+        foreach (ResidentWorker worker in retired)
+            worker.Dispose();
+        return rented;
+    }
+
+    /// <summary>
+    /// Ends one request: a worker from a released generation or one that expired is disposed
+    /// outside the lock, otherwise it returns to the idle queue and schedules the idle timer, then
+    /// the request slot frees. A disposed provider disposes its returned worker and does not
+    /// release a slot no waiter may use.
+    /// </summary>
+    private void EndRequest(ResidentWorker? worker)
+    {
+        ResidentWorker? retired = null;
+        lock (_lane)
+        {
+            if (worker is not null)
+                _rented.Remove(worker);
+            if (_disposed)
+            {
+                retired = worker;
+            }
+            else
+            {
+                if (worker is not null)
+                {
+                    if (worker.Generation != _generation || Retired(worker, Stopwatch.GetTimestamp()))
+                    {
+                        retired = worker;
+                    }
+                    else
+                    {
+                        worker.IdleSince = Stopwatch.GetTimestamp();
+                        _idle.Enqueue(worker);
+                        ScheduleIdleTimerLocked();
+                    }
+                }
+                _requests.Release();
+            }
+        }
+        retired?.Dispose();
+    }
+
+    /// <summary>True once a worker has reached its configured lifetime since creation.</summary>
+    private bool Expired(ResidentWorker worker) => worker.Age.Elapsed >= _options.WorkerLifetime;
+
+    /// <summary>True once an idle worker has waited past the idle timeout or its maximum age.</summary>
+    private bool Retired(ResidentWorker worker, long now) =>
+        Expired(worker)
+        || (worker.IdleSince != 0
+            && Stopwatch.GetElapsedTime(worker.IdleSince, now) >= _options.IdleTimeout);
+
+    /// <summary>Schedules one idle sweep at the earliest idle or lifetime deadline of a queued worker.</summary>
+    private void ScheduleIdleTimerLocked()
+    {
+        if (_disposed)
+            return;
+        if (_idle.Count == 0)
+        {
+            _idleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+            return;
+        }
+        long now = Stopwatch.GetTimestamp();
+        TimeSpan wait = TimeSpan.MaxValue;
+        foreach (ResidentWorker worker in _idle)
+        {
+            TimeSpan idle = worker.IdleSince == 0
+                ? _options.IdleTimeout
+                : _options.IdleTimeout - Stopwatch.GetElapsedTime(worker.IdleSince, now);
+            TimeSpan age = _options.WorkerLifetime - worker.Age.Elapsed;
+            if (idle < wait)
+                wait = idle;
+            if (age < wait)
+                wait = age;
+        }
+        if (wait < TimeSpan.Zero)
+            wait = TimeSpan.Zero;
+        _idleTimer ??= new Timer(static state => ((EdgeProvider)state!).SweepIdle(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _idleTimer.Change(wait, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>Retires idle workers whose idle timeout or lifetime elapsed, disposing them outside the lock.</summary>
+    private void SweepIdle()
+    {
+        List<ResidentWorker> retired = [];
+        lock (_lane)
+        {
+            if (_disposed || _idle.Count == 0)
+                return;
+            long now = Stopwatch.GetTimestamp();
+            int count = _idle.Count;
+            for (int index = 0; index < count; index++)
+            {
+                ResidentWorker worker = _idle.Dequeue();
+                if (Retired(worker, now))
+                    retired.Add(worker);
+                else
+                    _idle.Enqueue(worker);
+            }
+            ScheduleIdleTimerLocked();
+        }
+        foreach (ResidentWorker worker in retired)
+            worker.Dispose();
+    }
+
+    private void CancelIdleTimerLocked()
+    {
+        _idleTimer?.Dispose();
+        _idleTimer = null;
+    }
+
+    /// <summary>One resident worker: a kill-on-close job its child joins at low priority, and the
+    /// protocol conversation over that job. The client starts the child lazily on the first send.</summary>
+    private ResidentWorker NewWorker(long generation)
+    {
+        var job = JobObject.CreateKillOnClose();
+        var client = new ResidentWorkerClient(
+            new ProcessWorkerTransport(job, ChildLaunchAttributes.Low),
+            new EdgeLaunch
+            {
+                PythonExecutable = _options.PythonExecutable,
+                WorkerScript = _options.WorkerScript,
+                WorkerArguments = _options.WorkerArguments,
+                WorkingDirectory = _options.WorkingDirectory,
+                ChildEnvironment = _options.ChildEnvironment,
+            },
+            EdgeProtocol.Version,
+            _options.HandshakeTimeout,
+            _options.TotalTimeout);
+        return new ResidentWorker(job, client, generation);
     }
 
     private static string NewCorrelationId() => Guid.NewGuid().ToString("D");
@@ -286,4 +572,31 @@ public sealed class EdgeProvider : ITtsProvider
     private static string TailOrEmpty(EdgeWorkerOutcome outcome) =>
         outcome.StdErrTail.Count == 0 ? "Worker stderr was empty." :
         "Worker stderr tail: " + string.Join(" | ", outcome.StdErrTail.TakeLast(5));
+
+    private sealed record EdgeLaunch : WorkerLaunchOptions;
+
+    private sealed class ResidentWorker(JobObject job, ResidentWorkerClient client, long generation) : IDisposable
+    {
+        private int _disposed;
+
+        public ResidentWorkerClient Client { get; } = client;
+
+        /// <summary>The provider's release generation when this worker was created; a later
+        /// release retires it when its request returns.</summary>
+        public long Generation { get; } = generation;
+
+        /// <summary>Time since the provider created this worker; the process starts lazily.</summary>
+        public Stopwatch Age { get; } = Stopwatch.StartNew();
+
+        /// <summary>Stopwatch timestamp of the most recent return to the idle queue, or 0 while rented.</summary>
+        public long IdleSince { get; set; }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+            Client.Dispose();
+            job.Dispose();
+        }
+    }
 }

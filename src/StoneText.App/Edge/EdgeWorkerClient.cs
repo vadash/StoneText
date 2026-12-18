@@ -78,7 +78,7 @@ public sealed class EdgeWorkerClient
         }
         catch (WorkerClientStopException stop)
         {
-            throw Translate(stop, options, cancellation);
+            throw Translate(stop, options.CorrelationId, options.CommittedResultFile, cancellation);
         }
 
         return new EdgeWorkerOutcome(
@@ -89,12 +89,16 @@ public sealed class EdgeWorkerClient
 
     /// <summary>Renders the machine's neutral stops as the exact Edge failures this client has
     /// always thrown: same kinds, same categories, same wording, same stderr tails.</summary>
-    private static Exception Translate(WorkerClientStopException stop, EdgeWorkerRunOptions options, CancellationToken cancellation)
+    internal static Exception Translate(
+        WorkerClientStopException stop,
+        string correlationId,
+        string? committedResultFile,
+        CancellationToken cancellation)
     {
         // The machine discards a raced commit only on its own client-cancel path; a worker that
         // cancels itself mid-run keeps the same no-committed-state promise here.
         if (stop.Reason == WorkerStopReason.WorkerCancelledEvent)
-            WorkerClientLaunch.DiscardCommittedResult(options.CommittedResultFile);
+            WorkerClientLaunch.DiscardCommittedResult(committedResultFile);
 
         return stop.Reason switch
         {
@@ -116,7 +120,7 @@ public sealed class EdgeWorkerClient
                     TtsFailureKind.VersionMismatch),
             WorkerStopReason.CorrelationMismatch =>
                 new TtsFailedException(
-                    $"Edge worker correlation mismatch: done carried id '{stop.DoneCorrelationId ?? "(none)"}' for request '{options.CorrelationId}'. {stop.StdErrTail}",
+                    $"Edge worker correlation mismatch: done carried id '{stop.DoneCorrelationId ?? "(none)"}' for request '{correlationId}'. {stop.StdErrTail}",
                     TtsFailureKind.MalformedResponse),
             WorkerStopReason.SecondHandshake =>
                 new TtsFailedException($"Edge worker sent a second handshake. {stop.StdErrTail}", TtsFailureKind.MalformedResponse),

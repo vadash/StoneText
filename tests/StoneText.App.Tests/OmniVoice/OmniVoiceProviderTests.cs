@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using StoneText.App.OmniVoice;
 using StoneText.App.Phonon;
@@ -106,6 +107,55 @@ public sealed class OmniVoiceProviderTests
 
         Assert.NotEqual(firstPid, secondPid);
         provider.ReleaseWorkers();
+    }
+
+    [Fact]
+    public async Task Cancelling_a_slow_request_interrupts_the_worker_and_the_next_request_reuses_the_same_process()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-cancel", delayMs: 600);
+        using var provider = new OmniVoiceProvider(fixture.Options() with { WorkerCount = 1 });
+        using var cancellation = new CancellationTokenSource();
+        string destination = fixture.Destination("cancelled");
+        Task<TtsSynthesisResult> request = Task.Factory.StartNew(
+            () => provider.Synthesize(
+                new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Slow.", destination),
+                TtsSynthesisSettings.Default,
+                cancellation.Token),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        WaitForLoggedRequests(fixture, 1);
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+        Assert.False(File.Exists(destination));
+
+        TtsSynthesisResult next = Chunk(provider, fixture, "after-cancel");
+
+        Assert.Equal(0.1, next.DurationSeconds, 9);
+        OmniVoiceFixtureLogEntry[] entries = [.. fixture.LogEntries()];
+        Assert.Equal(
+            ["request", "cancelled", "request", "done"],
+            entries.Select(entry => entry.Event).ToArray());
+        Assert.Single(entries.Select(entry => entry.Pid).Distinct());
+    }
+
+    [Fact]
+    public void Idle_timeout_retires_the_idle_worker_process_on_its_timer()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-idle");
+        using var provider = new OmniVoiceProvider(
+            fixture.Options() with { IdleTimeout = TimeSpan.FromMilliseconds(150), WorkerCount = 1 });
+        Chunk(provider, fixture, "first");
+        int firstPid = RequestPid(fixture, 0);
+
+        Assert.True(
+            SpinWait.SpinUntil(() => !ProcessAlive(firstPid), TimeSpan.FromSeconds(5)),
+            "the idle worker process did not retire after its idle timeout");
+        TtsSynthesisResult second = Chunk(provider, fixture, "second");
+
+        Assert.Equal(0.1, second.DurationSeconds, 9);
+        Assert.NotEqual(firstPid, RequestPid(fixture, 1));
     }
 
     [Fact]
@@ -540,6 +590,23 @@ public sealed class OmniVoiceProviderTests
             .Where(entry => entry.Event == "request")
             .ElementAt(index)
             .Pid;
+
+    private static bool ProcessAlive(int pid)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
 
     private static void WaitForLoggedRequests(OmniVoiceFixture fixture, int count)
     {

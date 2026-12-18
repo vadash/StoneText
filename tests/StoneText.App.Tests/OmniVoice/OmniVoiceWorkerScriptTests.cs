@@ -25,6 +25,12 @@ public sealed class OmniVoiceWorkerScriptTests
         RunDriver("omnivoice-revision", RevisionDriver);
     }
 
+    [Fact]
+    public void Cooperative_cancel_trips_the_registered_pre_hook_and_keeps_the_cached_runtime()
+    {
+        RunDriver("omnivoice-cooperative-cancel", CooperativeCancelDriver);
+    }
+
     private static void RunDriver(string caseName, string driver)
     {
         (string python, _) = WorkerRuntimeFixture.EnsureStaged();
@@ -106,6 +112,215 @@ public sealed class OmniVoiceWorkerScriptTests
             assert source.getframerate() == 24000
             assert source.getnframes() == 2400
         assert not [name for name in os.listdir(out_dir) if ".part" in name], "a successful write left a partial file"
+        print("ok")
+        """;
+
+    private const string CooperativeCancelDriver = """
+        import importlib.util
+        import json
+        import os
+        import sys
+        import threading
+        import time
+        import types
+
+        root = os.path.dirname(os.path.abspath(__file__))
+        os.makedirs(os.path.join(root, "out"), exist_ok=True)
+        spec = importlib.util.spec_from_file_location("omnivoice_worker", os.path.join(root, "worker.py"))
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+
+        class FakeArray:
+            def reshape(self, *args):
+                return self
+
+            def __mul__(self, factor):
+                return self
+
+            def astype(self, dtype):
+                return self
+
+            def tobytes(self):
+                return b"\\x00\\x00" * 2400
+
+        class FakeNumpy:
+            float32 = "float32"
+            int16 = "int16"
+
+            def asarray(self, audio, dtype=None):
+                return FakeArray()
+
+            def clip(self, samples, low, high):
+                return samples
+
+        class FakeModel:
+            def __init__(self):
+                self.hooks = []
+                self.generations = 0
+                self.block = True
+                self.entered = threading.Event()
+                self.release = threading.Event()
+
+            def register_forward_pre_hook(self, hook):
+                self.hooks.append(hook)
+
+            def generate(self, **kwargs):
+                self.generations += 1
+                for hook in self.hooks:
+                    hook(self, ())
+                self.entered.set()
+                while self.block and not self.release.wait(0.05):
+                    for hook in self.hooks:
+                        hook(self, ())
+                return object()
+
+        models = []
+
+        class FakeOmniVoice:
+            @staticmethod
+            def from_pretrained(*args, **kwargs):
+                model = FakeModel()
+                models.append(model)
+                return model
+
+        torch = types.ModuleType("torch")
+        torch.__version__ = "2.0.0+cu128"
+        torch.float16 = "float16"
+        torch.cuda = types.SimpleNamespace(
+            is_available=lambda: True,
+            get_device_properties=lambda index: types.SimpleNamespace(total_memory=1024 * 1024 * 1024),
+            get_device_name=lambda index: "Fake GPU",
+            get_device_capability=lambda index: (7, 5),
+            reset_peak_memory_stats=lambda: None,
+            max_memory_reserved=lambda: 0,
+            empty_cache=lambda: None,
+        )
+        torchaudio = types.ModuleType("torchaudio")
+        torchaudio.__version__ = "2.0.0"
+        numpy = types.ModuleType("numpy")
+        numpy.float32 = "float32"
+        numpy.int16 = "int16"
+        numpy.asarray = FakeNumpy().asarray
+        numpy.clip = FakeNumpy().clip
+        omnivoice = types.ModuleType("omnivoice")
+        omnivoice.OmniVoice = FakeOmniVoice
+        sys.modules["torch"] = torch
+        sys.modules["torchaudio"] = torchaudio
+        sys.modules["numpy"] = numpy
+        sys.modules["omnivoice"] = omnivoice
+
+        runtime = worker.runtime()
+        model = models[0]
+        assert len(models) == 1
+        assert len(model.hooks) == 1, "the forward pre-hook must be registered once on load"
+        assert worker._runtime is runtime
+        assert runtime.model is model
+
+        class ControlledStdin:
+            def __init__(self):
+                self.lines = []
+                self.closed = False
+                self.condition = threading.Condition()
+
+            def feed(self, line):
+                with self.condition:
+                    self.lines.append(line + "\n")
+                    self.condition.notify_all()
+
+            def close(self):
+                with self.condition:
+                    self.closed = True
+                    self.condition.notify_all()
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                with self.condition:
+                    while not self.lines and not self.closed:
+                        self.condition.wait()
+                    if self.lines:
+                        return self.lines.pop(0)
+                    raise StopIteration
+
+        class CaptureStream:
+            def __init__(self):
+                self.events = []
+                self.condition = threading.Condition()
+
+            def send(self, event, correlation_id, **fields):
+                with self.condition:
+                    self.events.append((event, correlation_id, fields))
+                    self.condition.notify_all()
+
+            def wait_for(self, predicate, timeout=10):
+                with self.condition:
+                    return self.condition.wait_for(
+                        lambda: any(predicate(entry) for entry in self.events), timeout
+                    )
+
+        worker.sys.stdin = ControlledStdin()
+        stream = CaptureStream()
+        results = []
+
+        def run_main():
+            results.append(worker.main(stream))
+
+        thread = threading.Thread(target=run_main, daemon=True)
+        thread.start()
+
+        def request(correlation_id, text):
+            return json.dumps(
+                {
+                    "protocol": 1,
+                    "id": correlation_id,
+                    "op": "synthesize",
+                    "voice": "en-female",
+                    "text": text,
+                    "instruct": "calm narration",
+                    "dest": os.path.abspath(os.path.join(root, "out", correlation_id + ".wav")),
+                }
+            )
+
+        def cancel(correlation_id):
+            return json.dumps({"protocol": 1, "id": correlation_id, "op": "cancel"})
+
+        worker.sys.stdin.feed(request("one", "First."))
+        assert model.entered.wait(5), "the first request never reached generation"
+        worker.sys.stdin.feed(cancel("unrelated"))
+        time.sleep(0.2)
+        assert not stream.events, "an unrelated cancel id produced an outcome"
+        assert not model.release.is_set()
+
+        worker.sys.stdin.feed(cancel("one"))
+        assert stream.wait_for(lambda entry: entry[:2] == ("cancelled", "one")), stream.events
+        assert worker._runtime is runtime, "cancellation dropped the loaded runtime"
+        assert runtime.model is model, "cancellation replaced the model object"
+        assert model.generations == 1
+
+        model.entered.clear()
+        worker.sys.stdin.feed(request("two", "Second."))
+        assert model.entered.wait(5), "the second request never reached generation"
+        worker.sys.stdin.feed(cancel("four"))
+        worker.sys.stdin.feed(request("three", "Third."))
+        worker.sys.stdin.feed(cancel("three"))
+        model.release.set()
+        assert stream.wait_for(lambda entry: entry[:2] == ("done", "two")), stream.events
+        assert stream.wait_for(lambda entry: entry[:2] == ("cancelled", "three")), stream.events
+        assert worker._runtime is runtime, "the next request reloaded the runtime"
+        assert runtime.model is model
+        assert len(model.hooks) == 1, "the pre-hook was registered again"
+        assert model.generations == 2, "a pending cancel still generated audio"
+        assert os.path.exists(os.path.join(root, "out", "two.wav"))
+
+        worker.sys.stdin.feed(request("four", "Fourth."))
+        assert stream.wait_for(lambda entry: entry[:2] == ("done", "four")), stream.events
+        assert model.generations == 3, "an earlier wrong-id cancel tripped a later request"
+
+        worker.sys.stdin.close()
+        thread.join(10)
+        assert not thread.is_alive(), "worker main did not exit at EOF"
+        assert results == [0], results
         print("ok")
         """;
 

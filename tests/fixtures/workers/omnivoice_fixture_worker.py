@@ -17,8 +17,9 @@ logged and before it answers, so two requests sent together stay in flight toget
 import json
 import msvcrt
 import os
+import queue
 import sys
-import time
+import threading
 import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -88,11 +89,17 @@ def write_wav(dest):
         output.writeframes(b"\x00\x00" * SAMPLES)
 
 
-def synthesize(stream, request):
+def synthesize(stream, request, cancel_event):
     correlation_id = request["id"]
     log("request", request)
-    if DELAY_SECONDS > 0:
-        time.sleep(DELAY_SECONDS)
+    if DELAY_SECONDS > 0 and cancel_event.wait(DELAY_SECONDS):
+        log("cancelled", request)
+        stream.send("cancelled", correlation_id)
+        return
+    if cancel_event.is_set():
+        log("cancelled", request)
+        stream.send("cancelled", correlation_id)
+        return
     marker = os.environ.get(FAIL_MARKER_ENV, "")
     text = request["text"]
     if marker and marker in text and text not in _failed_texts:
@@ -120,10 +127,51 @@ def synthesize(stream, request):
     )
 
 
+def cancel_correlation_id(line):
+    try:
+        request = parse_request(line, ("cancel",))
+    except ProtocolError:
+        return None
+    return request["id"]
+
+
 def main(stream):
+    requests = queue.Queue()
+    state_lock = threading.Lock()
+    active = {"id": None, "event": None}
+    pending_cancels = set()
+    queued_ids = set()
+
+    def read_stdin():
+        for line in sys.stdin:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            cancel_id = cancel_correlation_id(stripped)
+            if cancel_id is not None:
+                with state_lock:
+                    if active["id"] == cancel_id:
+                        event = active["event"]
+                        if event is not None:
+                            event.set()
+                    elif cancel_id in queued_ids or active["id"] is None:
+                        pending_cancels.add(cancel_id)
+                continue
+            request_id = None
+            try:
+                request_id = parse_request(stripped, OPS)["id"]
+            except ProtocolError:
+                request_id = None
+            if request_id is not None:
+                with state_lock:
+                    queued_ids.add(request_id)
+            requests.put(stripped)
+        requests.put(None)
+
+    threading.Thread(target=read_stdin, daemon=True).start()
     while True:
-        line = sys.stdin.readline()
-        if not line:
+        line = requests.get()
+        if line is None:
             return 0
         try:
             request = parse_request(line, OPS)
@@ -133,7 +181,23 @@ def main(stream):
             print("protocol error: %s" % error, file=sys.stderr)
             stream.send("error", "", message=str(error))
             return 2
-        synthesize(stream, request)
+        correlation_id = request["id"]
+        cancel_event = threading.Event()
+        with state_lock:
+            queued_ids.discard(correlation_id)
+            active["id"] = correlation_id
+            active["event"] = cancel_event
+            if correlation_id in pending_cancels:
+                pending_cancels.discard(correlation_id)
+                cancel_event.set()
+        try:
+            synthesize(stream, request, cancel_event)
+        finally:
+            with state_lock:
+                active["id"] = None
+                active["event"] = None
+                pending_cancels.discard(correlation_id)
+                queued_ids.discard(correlation_id)
 
 
 if __name__ == "__main__":

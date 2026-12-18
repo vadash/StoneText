@@ -27,7 +27,7 @@ public sealed class EdgeNativeAudioContractTests
     public void The_native_mode_reports_the_pinned_profile_and_the_file_measures_as_native_audio()
     {
         EdgeProviderOptions options = EdgeFixtureSupport.Options("synthesize-mp3");
-        var provider = new EdgeProvider(options);
+        using var provider = new EdgeProvider(options);
         TtsSynthesisRequest request = Request(options);
 
         TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
@@ -51,7 +51,7 @@ public sealed class EdgeNativeAudioContractTests
     public void The_empty_mode_declares_a_duration_but_its_file_holds_no_audio()
     {
         EdgeProviderOptions options = EdgeFixtureSupport.Options("synthesize-empty");
-        var provider = new EdgeProvider(options);
+        using var provider = new EdgeProvider(options);
         TtsSynthesisRequest request = Request(options);
 
         TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
@@ -66,7 +66,7 @@ public sealed class EdgeNativeAudioContractTests
     public void The_partial_mode_declares_a_duration_but_its_file_is_rejected_as_partial()
     {
         EdgeProviderOptions options = EdgeFixtureSupport.Options("synthesize-partial");
-        var provider = new EdgeProvider(options);
+        using var provider = new EdgeProvider(options);
         TtsSynthesisRequest request = Request(options);
 
         TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
@@ -82,9 +82,11 @@ public sealed class EdgeNativeAudioContractTests
     public async Task An_unusable_native_file_is_a_typed_synthesis_failure_at_the_conversion_seam(string mode)
     {
         string caseDirectory = WorkPaths.NewCaseDirectory($"edge-native-{mode}");
+        using var catalogProvider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
+        using var synthProvider = new EdgeProvider(EdgeFixtureSupport.Options(mode));
         var routed = new RoutedProvider(
-            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
-            new EdgeProvider(EdgeFixtureSupport.Options(mode)),
+            catalogProvider,
+            synthProvider,
             ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory,

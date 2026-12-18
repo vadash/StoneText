@@ -51,6 +51,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     private readonly HashSet<ResidentWorker> _rented = [];
     private readonly ConcurrentDictionary<string, string> _lastReferenceClip = new(StringComparer.Ordinal);
     private long _generation;
+    private Timer? _idleTimer;
     private bool _disposed;
 
     public OmniVoiceProvider(OmniVoiceProviderOptions options)
@@ -182,7 +183,13 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
             WorkerClientDone done;
             try
             {
-                done = worker.Client.Send(requestLine, correlationId, destination, cancellation);
+                done = worker.Client.Send(
+                    requestLine,
+                    correlationId,
+                    destination,
+                    cancellation,
+                    OmniVoiceProtocol.CancelRequest(correlationId),
+                    _options.CancelGracePeriod);
             }
             catch (WorkerClientStopException stop)
             {
@@ -278,6 +285,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
         lock (_lane)
         {
             _generation++;
+            CancelIdleTimerLocked();
             idle = [.. _idle];
             _idle.Clear();
         }
@@ -294,6 +302,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
                 return;
             _disposed = true;
             _generation++;
+            CancelIdleTimerLocked();
             idle = [.. _idle];
             _idle.Clear();
         }
@@ -309,24 +318,36 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     /// </summary>
     private ResidentWorker Rent()
     {
+        List<ResidentWorker> retired = [];
+        ResidentWorker rented;
         lock (_lane)
         {
             if (_disposed)
                 throw DisposedError(CancellationToken.None);
+            long now = Stopwatch.GetTimestamp();
+            rented = null!;
             while (_idle.Count > 0)
             {
                 ResidentWorker idle = _idle.Dequeue();
-                if (!Expired(idle))
+                if (Retired(idle, now))
                 {
-                    _rented.Add(idle);
-                    return idle;
+                    retired.Add(idle);
+                    continue;
                 }
-                idle.Dispose();
+                idle.IdleSince = 0;
+                _rented.Add(idle);
+                rented = idle;
+                break;
             }
-            var worker = NewWorker(_generation);
-            _rented.Add(worker);
-            return worker;
+            if (rented is null)
+            {
+                rented = NewWorker(_generation);
+                _rented.Add(rented);
+            }
         }
+        foreach (ResidentWorker worker in retired)
+            worker.Dispose();
+        return rented;
     }
 
     /// <summary>
@@ -336,29 +357,103 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     /// </summary>
     private void EndRequest(ResidentWorker? worker)
     {
+        ResidentWorker? retired = null;
         lock (_lane)
         {
             if (worker is not null)
                 _rented.Remove(worker);
             if (_disposed)
             {
-                worker?.Dispose();
-                return;
+                retired = worker;
             }
-            if (worker is not null)
+            else
             {
-                if (worker.Generation != _generation || Expired(worker))
-                    worker.Dispose();
+                if (worker is not null)
+                {
+                    if (worker.Generation != _generation || Retired(worker, Stopwatch.GetTimestamp()))
+                    {
+                        retired = worker;
+                    }
+                    else
+                    {
+                        worker.IdleSince = Stopwatch.GetTimestamp();
+                        _idle.Enqueue(worker);
+                        ScheduleIdleTimerLocked();
+                    }
+                }
+                _requests.Release();
+            }
+        }
+        retired?.Dispose();
+    }
+
+    /// <summary>True once a worker has reached its configured lifetime since creation.</summary>
+    private bool Expired(ResidentWorker worker) => worker.Age.Elapsed >= _options.WorkerLifetime;
+
+    /// <summary>True once an idle worker has waited past the idle timeout or its maximum age.</summary>
+    private bool Retired(ResidentWorker worker, long now) =>
+        Expired(worker)
+        || (worker.IdleSince != 0
+            && Stopwatch.GetElapsedTime(worker.IdleSince, now) >= _options.IdleTimeout);
+
+    /// <summary>Schedules one idle sweep at the earliest idle or lifetime deadline of a queued worker.</summary>
+    private void ScheduleIdleTimerLocked()
+    {
+        if (_disposed)
+            return;
+        if (_idle.Count == 0)
+        {
+            _idleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+            return;
+        }
+        long now = Stopwatch.GetTimestamp();
+        TimeSpan wait = TimeSpan.MaxValue;
+        foreach (ResidentWorker worker in _idle)
+        {
+            TimeSpan idle = worker.IdleSince == 0
+                ? _options.IdleTimeout
+                : _options.IdleTimeout - Stopwatch.GetElapsedTime(worker.IdleSince, now);
+            TimeSpan age = _options.WorkerLifetime - worker.Age.Elapsed;
+            if (idle < wait)
+                wait = idle;
+            if (age < wait)
+                wait = age;
+        }
+        if (wait < TimeSpan.Zero)
+            wait = TimeSpan.Zero;
+        _idleTimer ??= new Timer(static state => ((OmniVoiceProvider)state!).SweepIdle(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _idleTimer.Change(wait, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>Retires idle workers whose idle timeout or lifetime elapsed, disposing them outside the lock.</summary>
+    private void SweepIdle()
+    {
+        List<ResidentWorker> retired = [];
+        lock (_lane)
+        {
+            if (_disposed || _idle.Count == 0)
+                return;
+            long now = Stopwatch.GetTimestamp();
+            int count = _idle.Count;
+            for (int index = 0; index < count; index++)
+            {
+                ResidentWorker worker = _idle.Dequeue();
+                if (Retired(worker, now))
+                    retired.Add(worker);
                 else
                     _idle.Enqueue(worker);
             }
-            _requests.Release();
+            ScheduleIdleTimerLocked();
         }
+        foreach (ResidentWorker worker in retired)
+            worker.Dispose();
     }
 
-    /// <summary>True once a worker has reached its configured lifetime since creation. Every
-    /// caller holds <see cref="_lane"/>.</summary>
-    private bool Expired(ResidentWorker worker) => worker.Age.Elapsed >= _options.WorkerLifetime;
+    private void CancelIdleTimerLocked()
+    {
+        _idleTimer?.Dispose();
+        _idleTimer = null;
+    }
 
     /// <summary>
     /// The result for a completed round: the duration is read from the file the worker wrote. A
@@ -626,6 +721,9 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
 
         /// <summary>Time since the provider created this worker; the process starts lazily.</summary>
         public Stopwatch Age { get; } = Stopwatch.StartNew();
+
+        /// <summary>Stopwatch timestamp of the most recent return to the idle queue, or 0 while rented.</summary>
+        public long IdleSince { get; set; }
 
         public void Dispose()
         {

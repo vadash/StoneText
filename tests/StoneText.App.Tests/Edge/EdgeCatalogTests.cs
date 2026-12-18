@@ -36,7 +36,7 @@ public sealed class EdgeCatalogTests
     [Fact]
     public void Catalog_normalizes_raw_edge_voices_over_real_ipc()
     {
-        var provider = new EdgeProvider(Options("catalog-ok"));
+        using var provider = new EdgeProvider(Options("catalog-ok"));
         TtsCatalogResult catalog = provider.Catalog(CancellationToken.None);
 
         Assert.True(catalog.RetrievedAt <= DateTimeOffset.Now);
@@ -74,7 +74,7 @@ public sealed class EdgeCatalogTests
     [Fact]
     public void Catalog_outage_is_a_visible_typed_failure()
     {
-        var provider = new EdgeProvider(Options("catalog-outage"));
+        using var provider = new EdgeProvider(Options("catalog-outage"));
         TtsFailedException failure = Assert.Throws<TtsFailedException>(
             () => provider.Catalog(CancellationToken.None));
 
@@ -86,7 +86,7 @@ public sealed class EdgeCatalogTests
     [Fact]
     public void A_second_read_reports_the_same_records_and_availability()
     {
-        var provider = new EdgeProvider(Options("catalog-ok"));
+        using var provider = new EdgeProvider(Options("catalog-ok"));
         TtsCatalogResult first = provider.Catalog(CancellationToken.None);
         TtsCatalogResult second = provider.Catalog(CancellationToken.None);
 
@@ -102,7 +102,7 @@ public sealed class EdgeCatalogTests
     [Fact]
     public void Plain_and_multilingual_personas_get_distinct_display_names()
     {
-        var provider = new EdgeProvider(Options("catalog-personas"));
+        using var provider = new EdgeProvider(Options("catalog-personas"));
         TtsCatalogResult catalog = provider.Catalog(CancellationToken.None);
 
         VoiceCatalogRecord plain = ById(catalog, "en-US-AvaNeural");

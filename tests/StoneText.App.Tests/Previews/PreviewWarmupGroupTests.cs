@@ -11,7 +11,8 @@ namespace StoneText.App.Tests.Previews;
 /// <summary>
 /// Preview warm-up follows the conversion's synthesis groups and batches: providers that share a
 /// group warm one batch at a time, the outgoing provider's resident workers are released at the
-/// batch boundary, and providers of different groups still warm at the same time.
+/// batch boundary while the group's last provider stays warm, and providers of different groups
+/// still warm at the same time.
 /// </summary>
 public sealed class PreviewWarmupGroupTests
 {
@@ -56,7 +57,7 @@ public sealed class PreviewWarmupGroupTests
         for (int index = firstRequest; index <= lastRequest; index++)
             Assert.DoesNotContain("cuda-b:", events[index], StringComparison.Ordinal);
         Assert.Equal(1, first.ReleaseCount);
-        Assert.Equal(1, second.ReleaseCount);
+        Assert.Equal(0, second.ReleaseCount);
         Assert.Equal(5, warmup.Completed);
         foreach (VoiceReference voice in new[] { a1, a2, a3 })
             Assert.True(File.Exists(EntryPath(dataRoot, first, voice)), voice.VoiceId);
@@ -98,7 +99,7 @@ public sealed class PreviewWarmupGroupTests
     }
 
     [Fact]
-    public async Task A_single_provider_releases_once_after_its_batch_completes()
+    public async Task A_single_provider_in_a_group_keeps_its_workers_warm_with_no_release()
     {
         string dataRoot = DataRoot("warmup-group-release");
         var probe = new Probe();
@@ -112,10 +113,8 @@ public sealed class PreviewWarmupGroupTests
 
         await warmup.WaitForIdleAsync();
 
-        Assert.Equal(1, provider.ReleaseCount);
-        IReadOnlyList<string> events = probe.Events;
-        int release = IndexOf(events, "cuda-a:release");
-        Assert.True(release > LastIndexOf(events, "cuda-a:", ":request"));
+        Assert.Equal(0, provider.ReleaseCount);
+        Assert.DoesNotContain("cuda-a:release", probe.Events);
         Assert.Equal(2, warmup.Completed);
         Assert.True(File.Exists(EntryPath(dataRoot, provider, first)));
         Assert.True(File.Exists(EntryPath(dataRoot, provider, second)));

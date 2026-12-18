@@ -48,6 +48,22 @@ public sealed class ResidentWorkerClientTests
             ["op"] = "synthesize",
         });
 
+    private static string CancelLine(string id) =>
+        JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["protocol"] = Protocol,
+            ["id"] = id,
+            ["op"] = "cancel",
+        });
+
+    private static bool IsCancelOf(string line, string id)
+    {
+        using JsonDocument document = JsonDocument.Parse(line);
+        return document.RootElement.TryGetProperty("op", out JsonElement op)
+            && op.GetString() == "cancel"
+            && document.RootElement.GetProperty("id").GetString() == id;
+    }
+
     private static string? IdOf(string requestLine) =>
         JsonDocument.Parse(requestLine).RootElement.GetProperty("id").GetString();
 
@@ -257,6 +273,176 @@ public sealed class ResidentWorkerClientTests
         Assert.Equal(WorkerStopReason.TotalTimeoutExceeded, stop.Reason);
         Assert.True(transport.JobTerminated);
         Assert.False(File.Exists(resultFile));
+    }
+
+    [Fact]
+    public void Cooperative_cancel_keeps_the_worker_session_and_the_next_send_reuses_it()
+    {
+        var transport = new ScriptedWorkerTransport();
+        int starts = 0;
+        string? cancelLine = null;
+        transport.OnStart = child =>
+        {
+            starts++;
+            child.Stdout.Enqueue(Line(Protocol, null, "started"));
+            child.OnStdinLine = request =>
+            {
+                if (IsCancelOf(request, "slow"))
+                {
+                    cancelLine = request;
+                    child.Stdout.Enqueue(Line(Protocol, "slow", "progress"));
+                    child.Stdout.Enqueue(Line(Protocol, "slow", "cancelled"));
+                    return;
+                }
+                string id = IdOf(request)!;
+                if (id == "slow")
+                    return;
+                child.Stdout.Enqueue(Line(Protocol, id, "done"));
+            };
+        };
+        using var client = Client(transport);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+
+        WorkerClientStopException stop = Assert.Throws<WorkerClientStopException>(
+            () => client.Send(
+                Request("slow"),
+                "slow",
+                null,
+                cancellation.Token,
+                CancelLine("slow"),
+                TimeSpan.FromSeconds(2)));
+        ScriptedWorkerChild worker = transport.Child!;
+        WorkerClientDone next = client.Send(Request("next"), "next", null, CancellationToken.None);
+
+        Assert.Equal(WorkerStopReason.ClientCancel, stop.Reason);
+        Assert.NotNull(cancelLine);
+        Assert.Equal("next", next.CorrelationId);
+        Assert.Equal(1, starts);
+        Assert.Same(worker, transport.Child);
+        Assert.Equal(4242, client.CurrentProcessId);
+        Assert.False(transport.JobTerminated);
+        Assert.False(worker.HasExited);
+    }
+
+    [Fact]
+    public void Cooperative_cancel_discards_a_raced_committed_result_and_keeps_the_worker()
+    {
+        var transport = new ScriptedWorkerTransport();
+        string resultFile = Path.Combine(WorkPaths.NewCaseDirectory("resident-coop-race"), "chunk.wav");
+        int starts = 0;
+        transport.OnStart = child =>
+        {
+            starts++;
+            child.Stdout.Enqueue(Line(Protocol, null, "started"));
+            child.OnStdinLine = request =>
+            {
+                if (IsCancelOf(request, "slow"))
+                {
+                    File.WriteAllText(resultFile, "a raced commit the cancel must discard");
+                    child.Stdout.Enqueue(Line(Protocol, "slow", "done"));
+                    return;
+                }
+                string id = IdOf(request)!;
+                if (id == "slow")
+                    return;
+                child.Stdout.Enqueue(Line(Protocol, id, "done"));
+            };
+        };
+        using var client = Client(transport);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+
+        WorkerClientStopException stop = Assert.Throws<WorkerClientStopException>(
+            () => client.Send(
+                Request("slow"),
+                "slow",
+                resultFile,
+                cancellation.Token,
+                CancelLine("slow"),
+                TimeSpan.FromSeconds(2)));
+
+        Assert.Equal(WorkerStopReason.ClientCancel, stop.Reason);
+        Assert.False(File.Exists(resultFile));
+        Assert.Equal(1, starts);
+        Assert.False(transport.JobTerminated);
+        Assert.False(transport.Child!.HasExited);
+        Assert.Equal(4242, client.CurrentProcessId);
+    }
+
+    [Fact]
+    public void Cooperative_cancel_timeout_hard_kills_the_worker_and_clears_the_session()
+    {
+        var transport = new ScriptedWorkerTransport();
+        int starts = 0;
+        transport.OnStart = child =>
+        {
+            starts++;
+            child.Stdout.Enqueue(Line(Protocol, null, "started"));
+            child.OnStdinLine = request =>
+            {
+                string id = IdOf(request)!;
+                if (id == "slow")
+                    return;
+                child.Stdout.Enqueue(Line(Protocol, id, "done"));
+            };
+        };
+        using var client = Client(transport);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+
+        WorkerClientStopException stop = Assert.Throws<WorkerClientStopException>(
+            () => client.Send(
+                Request("slow"),
+                "slow",
+                null,
+                cancellation.Token,
+                CancelLine("slow"),
+                TimeSpan.FromMilliseconds(150)));
+        WorkerClientDone next = client.Send(Request("next"), "next", null, CancellationToken.None);
+
+        Assert.Equal(WorkerStopReason.ClientCancel, stop.Reason);
+        Assert.True(transport.JobTerminated);
+        Assert.Equal(2, starts);
+        Assert.Equal("next", next.CorrelationId);
+    }
+
+    [Fact]
+    public void Cooperative_cancel_rejects_an_unmatched_cancelled_response_and_stops_the_session()
+    {
+        var transport = new ScriptedWorkerTransport();
+        int starts = 0;
+        transport.OnStart = child =>
+        {
+            starts++;
+            child.Stdout.Enqueue(Line(Protocol, null, "started"));
+            child.OnStdinLine = request =>
+            {
+                if (IsCancelOf(request, "slow"))
+                {
+                    child.Stdout.Enqueue(Line(Protocol, "other", "cancelled"));
+                    return;
+                }
+                string id = IdOf(request)!;
+                if (id == "slow")
+                    return;
+                child.Stdout.Enqueue(Line(Protocol, id, "done"));
+            };
+        };
+        using var client = Client(transport);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+
+        WorkerClientStopException stop = Assert.Throws<WorkerClientStopException>(
+            () => client.Send(
+                Request("slow"),
+                "slow",
+                null,
+                cancellation.Token,
+                CancelLine("slow"),
+                TimeSpan.FromSeconds(2)));
+
+        Assert.Equal(WorkerStopReason.ClientCancel, stop.Reason);
+        Assert.True(transport.JobTerminated);
+        Assert.True(transport.Child!.HasExited);
+        Assert.Equal(0, client.CurrentProcessId);
+        Assert.Equal(1, starts);
     }
 
     [Theory]

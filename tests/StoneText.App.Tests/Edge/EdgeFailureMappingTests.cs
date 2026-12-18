@@ -27,7 +27,7 @@ public sealed class EdgeFailureMappingTests
     public void Synthesize_failures_map_onto_typed_categories(string mode, TtsFailureCategory category)
     {
         EdgeProviderOptions options = EdgeCatalogTests.Options(mode);
-        var provider = new EdgeProvider(options);
+        using var provider = new EdgeProvider(options);
         string destination = Path.Combine(options.WorkingDirectory, "chunk.mp3");
         var request = new TtsSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
 
@@ -49,7 +49,7 @@ public sealed class EdgeFailureMappingTests
         // One minimal containment: the worker's native reason text reaches the visible
         // failure instead of being replaced by generic wording.
         EdgeProviderOptions options = EdgeCatalogTests.Options("fail-synthesis");
-        var provider = new EdgeProvider(options);
+        using var provider = new EdgeProvider(options);
         string destination = Path.Combine(options.WorkingDirectory, "chunk.mp3");
         var request = new TtsSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
 

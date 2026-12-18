@@ -13,7 +13,10 @@ Modes:
   fail-local-output,
   cancel-real (a real asyncio task cancelled through the cancel op),
   mixed (catalog requests use catalog-ok; synthesize requests take the mode named in
-  smoke-synth-mode.txt, default synthesize-mp3).
+  smoke-synth-mode.txt, default synthesize-mp3),
+  resident-mp3 and resident-mixed (serve catalog and synthesize requests until EOF on one
+  process; mixed takes the synthesize mode from smoke-synth-mode.txt, default synthesize-mp3).
+    Resident worker reuse can be observed through the JSON-lines log named by EDGE_FIXTURE_LOG.
 
 Synthesize control files read from this script's directory at each one-shot spawn, so the
 conversion-recovery smoke can change them between runs without rewording a command line:
@@ -27,6 +30,7 @@ conversion-recovery smoke can change them between runs without rewording a comma
 import asyncio
 import json
 import os
+import queue
 import sys
 import threading
 import time
@@ -187,6 +191,9 @@ SYNTH_DELAY_FILE = "smoke-synth-delay-ms.txt"
 SYNTH_LOG_FILE = "smoke-synth-log.txt"
 CATALOG_LOG_FILE = "smoke-catalog-log.txt"
 MP3_MODES = ("synthesize-mp3", "synthesize-slow")
+RESIDENT_MODES = ("resident-mp3", "resident-mixed")
+RESIDENT_LOG_ENV = "EDGE_FIXTURE_LOG"
+RESIDENT_DELAY_ENV = "EDGE_FIXTURE_DELAY_MS"
 
 
 def read_control(name):
@@ -280,6 +287,212 @@ def run_mp3_synthesis(stream, correlation_id, dest, mode):
     return 0
 
 
+def resident_log(event, request=None, **fields):
+    path = os.environ.get(RESIDENT_LOG_ENV) or os.environ.get("STONETEXT_EDGE_FIXTURE_LOG")
+    if not path:
+        return
+    request = request or {}
+    entry = json.dumps(
+        {
+            "event": event,
+            "pid": os.getpid(),
+            "op": request.get("op"),
+            "id": request.get("id"),
+            "text": request.get("text"),
+            "dest": request.get("dest"),
+            **fields,
+        },
+        ensure_ascii=False,
+    ) + "\n"
+    try:
+        with open(path, "a+b") as handle:
+            handle.seek(0)
+            locked = False
+            if sys.platform == "win32":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+                locked = True
+            try:
+                handle.write(entry.encode("utf-8"))
+                handle.flush()
+            finally:
+                if locked:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    except OSError:
+        pass
+
+
+def resident_synth_mode(mode):
+    if mode == "resident-mp3":
+        return "synthesize-mp3"
+    return read_control(SYNTH_MODE_FILE) or "synthesize-mp3"
+
+
+def resident_delay_ms(mode, synth_mode):
+    value = os.environ.get(RESIDENT_DELAY_ENV, "").strip()
+    if value:
+        try:
+            return max(0, int(value))
+        except ValueError:
+            pass
+    if mode == "resident-mp3":
+        return 0
+    return synth_delay_ms(4000 if synth_mode == "synthesize-slow" else 0)
+
+
+async def resident_catalog(stream, request):
+    correlation_id = request["id"]
+    log_catalog_request("catalog-ok", "voices=%d" % len(VOICES))
+    resident_log("done", request)
+    stream.send("done", correlation_id, result="catalog", voices=VOICES, source_revision=SOURCE_REVISION)
+
+
+async def resident_synthesize(mode, stream, request):
+    correlation_id = request["id"]
+    dest = request.get("dest")
+    synth_mode = resident_synth_mode(mode)
+    delay = resident_delay_ms(mode, synth_mode)
+    if synth_mode == "cancel-real" and delay == 0:
+        delay = 30_000
+    if delay > 0:
+        await asyncio.sleep(delay / 1000.0)
+    frames = 63
+    if synth_mode == "synthesize-ok":
+        os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+        with open(dest, "wb") as output:
+            output.write(b"ID3fixture-canned-audio" * 16)
+        resident_log("done", request, duration_seconds=1.5)
+        stream.send("done", correlation_id, result=dest, duration_seconds=1.5, audio_bytes=352)
+        return
+    if synth_mode in MP3_MODES or synth_mode == "cancel-real":
+        written = write_native_audio(dest, frames)
+        duration = frames * NATIVE_SAMPLES_PER_FRAME / NATIVE_SAMPLE_RATE
+        log_synth_destination(dest)
+        resident_log("done", request, duration_seconds=duration)
+        stream.send("done", correlation_id, result=dest, duration_seconds=duration, audio_bytes=written)
+        return
+    if synth_mode == "synthesize-empty":
+        written = write_native_audio(dest, 0)
+        resident_log("done", request, duration_seconds=1.5)
+        stream.send("done", correlation_id, result=dest, duration_seconds=1.5, audio_bytes=written)
+        return
+    if synth_mode == "synthesize-partial":
+        written = write_native_audio(dest, 3, trailing=NATIVE_FRAME[:100])
+        resident_log("done", request, duration_seconds=0.2)
+        stream.send("done", correlation_id, result=dest, duration_seconds=0.2, audio_bytes=written)
+        return
+    if synth_mode in FAILURE_REASONS:
+        emit_synthesis_failure(stream, correlation_id, synth_mode, dest)
+        resident_log("error", request, category=FAILURE_CATEGORIES[synth_mode])
+        return
+    raise OperationFailure("invalid_request", "unknown resident fixture synthesize mode: %s" % synth_mode)
+
+
+def run_resident(mode, stream):
+    requests = queue.Queue()
+    state_lock = threading.Lock()
+    active = {"task": None, "id": None}
+    pending_cancels = set()
+    queued_ids = set()
+    loop_holder = {}
+
+    def cancel_correlation_id(line):
+        try:
+            request = protocol.parse_request(line, ("cancel",))
+        except protocol.ProtocolError:
+            return None
+        return request["id"]
+
+    def read_stdin():
+        for line in sys.stdin:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            cancel_id = cancel_correlation_id(stripped)
+            if cancel_id is not None:
+                task = None
+                matches = False
+                with state_lock:
+                    if active["id"] == cancel_id:
+                        task = active["task"]
+                        matches = True
+                    elif cancel_id in queued_ids or active["id"] is None:
+                        pending_cancels.add(cancel_id)
+                if matches and task is not None and not task.done():
+                    loop = loop_holder.get("loop")
+                    if loop is not None:
+                        loop.call_soon_threadsafe(task.cancel)
+                continue
+            request_id = None
+            try:
+                request_id = protocol.parse_request(stripped, ("catalog", "synthesize"))["id"]
+            except protocol.ProtocolError:
+                request_id = None
+            if request_id is not None:
+                with state_lock:
+                    queued_ids.add(request_id)
+            requests.put(stripped)
+        requests.put(None)
+
+    async def main_async():
+        loop = asyncio.get_running_loop()
+        loop_holder["loop"] = loop
+        while True:
+            line = await loop.run_in_executor(None, requests.get)
+            if line is None:
+                return 0
+            try:
+                request = protocol.parse_request(line, ("catalog", "synthesize", "cancel"))
+            except protocol.ProtocolError as error:
+                print("protocol error: %s" % error, file=sys.stderr)
+                stream.send("error", "", message=str(error))
+                return 2
+            correlation_id = request["id"]
+            op = request["op"]
+            if op == "cancel":
+                continue
+            resident_log("request", request, op=op)
+            task = asyncio.ensure_future(
+                resident_catalog(stream, request) if op == "catalog" else resident_synthesize(mode, stream, request)
+            )
+            cancel_now = False
+            with state_lock:
+                queued_ids.discard(correlation_id)
+                active["task"] = task
+                active["id"] = correlation_id
+                if correlation_id in pending_cancels:
+                    pending_cancels.discard(correlation_id)
+                    cancel_now = True
+            if cancel_now:
+                task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                resident_log("cancelled", request, op=op)
+                stream.send("cancelled", correlation_id)
+            except OperationFailure as failure:
+                resident_log("error", request, op=op, category=failure.category)
+                stream.send("error", correlation_id, category=failure.category, message=failure.reason)
+            except protocol.ProtocolError as error:
+                stream.send("error", correlation_id, message=str(error))
+                return 2
+            except Exception as error:
+                print("fixture worker error: %r" % error, file=sys.stderr)
+                resident_log("error", request, op=op)
+                stream.send("error", correlation_id, category="synthesis", message=str(error))
+            finally:
+                with state_lock:
+                    active["task"] = None
+                    active["id"] = None
+                    pending_cancels.discard(correlation_id)
+                    queued_ids.discard(correlation_id)
+
+    threading.Thread(target=read_stdin, daemon=True).start()
+    return asyncio.run(main_async())
+
+
 def run_cancel_real(stream, correlation_id, request):
     """A genuinely running asyncio synthesize task cancelled through the real protocol path."""
     dest = request.get("dest")
@@ -342,11 +555,16 @@ def main():
     synth_mode = mode
     if mode == "mixed":
         synth_mode = read_control(SYNTH_MODE_FILE) or "synthesize-mp3"
+    elif mode in RESIDENT_MODES:
+        synth_mode = resident_synth_mode(mode)
     print("fixture edge worker diagnostic: synthesize mode %s" % synth_mode, file=sys.stderr)
 
     stream = protocol.ProtocolStream()
 
     stream.send("started", "unknown")
+
+    if mode in RESIDENT_MODES:
+        return run_resident(mode, stream)
 
     request = read_request() or {}
     correlation_id = request.get("id", "unknown")

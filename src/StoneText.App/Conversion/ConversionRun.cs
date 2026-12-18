@@ -112,7 +112,8 @@ internal sealed partial class ConversionRun
             throw new ConversionFailedException(ConversionStage.Synthesis, "The snapshot names no provider.");
 
         // One task per non-empty group: the groups advance together, while every batch inside a
-        // group runs after the previous one finished and released its provider's workers.
+        // group runs after the previous one finished and released its provider's workers. The
+        // group's last provider keeps its workers warm for the next run.
         Task[] groups = [.. Enum.GetValues<SynthesisGroup>()
             .Where(group => _batches.Any(batch => batch.Group == group))
             .Select(RunGroupAsync)];
@@ -170,24 +171,33 @@ internal sealed partial class ConversionRun
 
     /// <summary>
     /// Runs one group's batches in order, stopping before the next batch when the run was stopped.
+    /// After a non-last batch it releases that provider's resident workers, even when the batch
+    /// failed or was cancelled, so the next provider starts on a cleared provider. The group's
+    /// last provider keeps its workers warm for the next run.
     /// </summary>
     private async Task RunGroupAsync(SynthesisGroup group)
     {
-        foreach (SynthesisBatch batch in _batches)
+        SynthesisBatch[] batches = [.. _batches.Where(batch => batch.Group == group)];
+        for (int index = 0; index < batches.Length; index++)
         {
-            if (batch.Group != group)
-                continue;
             if (StopRequested)
                 return;
-            await RunBatchAsync(batch).ConfigureAwait(false);
+            SynthesisBatch batch = batches[index];
+            try
+            {
+                await RunBatchAsync(batch).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (index < batches.Length - 1)
+                    _providers.Resolve(batch.ProviderId)?.ReleaseWorkers();
+            }
         }
     }
 
     /// <summary>
-    /// Runs one provider's batch at that provider's width and releases its resident workers before
-    /// returning, so the next batch of the group starts on a cleared provider. The release runs
-    /// even when the batch stopped on a failure or a cancellation. A fallback voice's provider is
-    /// released by its own batch, not by the group of the role that fell back.
+    /// Runs one provider's batch at that provider's width. A fallback voice's provider is
+    /// released by its own batch boundary, not by the group of the role that fell back.
     /// </summary>
     private async Task RunBatchAsync(SynthesisBatch batch)
     {
@@ -198,15 +208,8 @@ internal sealed partial class ConversionRun
             return at < batch.Chunks.Count ? batch.Chunks[at] : null;
         }
 
-        try
-        {
-            Task[] workers = [.. Enumerable.Range(0, batch.Width).Select(_ => WorkerAsync(Next))];
-            await Task.WhenAll(workers).ConfigureAwait(false);
-        }
-        finally
-        {
-            _providers.Resolve(batch.ProviderId)?.ReleaseWorkers();
-        }
+        Task[] workers = [.. Enumerable.Range(0, batch.Width).Select(_ => WorkerAsync(Next))];
+        await Task.WhenAll(workers).ConfigureAwait(false);
     }
 
     /// <summary>

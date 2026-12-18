@@ -25,7 +25,7 @@ internal sealed class ResidentWorkerClient : IDisposable
 
     private const string TimeoutSentinel = "\0__timeout__";
 
-    private static readonly TimeSpan ReadPoll = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan ReadPoll = TimeSpan.FromMilliseconds(50);
 
     private readonly IWorkerTransport _transport;
 
@@ -65,35 +65,73 @@ internal sealed class ResidentWorkerClient : IDisposable
     /// <summary>Optional receiver of coarse worker phase updates (percent 0-100, stage label).</summary>
     public Action<int, string>? Progress { get; set; }
 
+    // The existing four-argument send keeps its call shape, so the optional cooperative cancel
+    // facts follow the cancellation token.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design", "CA1068:CancellationToken parameters must come last",
+        Justification = "Existing four-argument send callers pass the cancellation token last.")]
     public WorkerClientDone Send(
         string requestLine,
         string correlationId,
         string? committedResultFile,
-        CancellationToken cancellation)
+        CancellationToken cancellation,
+        string? cancelLine = null,
+        TimeSpan cancelGracePeriod = default)
     {
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            Session session = EnsureSession();
-            try
+            while (true)
             {
-                session.Child.WriteStdinLine(requestLine);
-            }
-            catch (IOException error)
-            {
-                // stdin closed under us: the worker died between the liveness check and the write.
-                throw Fatal(session, new WorkerClientStopException(
-                    WorkerStopReason.StdoutClosedBeforeDone,
-                    error.Message,
-                    Tail(session.StderrTail))
+                Session session = EnsureSession();
+                bool reused = session.Reused;
+                try
                 {
-                    WorkerHadExited = session.Child.WaitForExit(5_000),
-                    ExitCode = session.Child.ExitCode,
-                    ShowExitCode = true,
-                });
-            }
+                    session.Child.WriteStdinLine(requestLine);
+                }
+                catch (IOException error)
+                {
+                    if (reused)
+                    {
+                        // The previous round's worker exited on its own just as this request arrived.
+                        StopSession(session);
+                        continue;
+                    }
+                    // stdin closed under us: the worker died between the liveness check and the write.
+                    throw Fatal(session, new WorkerClientStopException(
+                        WorkerStopReason.StdoutClosedBeforeDone,
+                        error.Message,
+                        Tail(session.StderrTail))
+                    {
+                        WorkerHadExited = session.Child.WaitForExit(5_000),
+                        ExitCode = session.Child.ExitCode,
+                        ShowExitCode = true,
+                    });
+                }
 
-            return ReadRound(session, correlationId, committedResultFile, cancellation);
+                bool sawLine = false;
+                try
+                {
+                    return ReadRound(
+                        session,
+                        correlationId,
+                        committedResultFile,
+                        cancelLine,
+                        cancelGracePeriod,
+                        cancellation,
+                        ref sawLine);
+                }
+                catch (WorkerClientStopException stop) when (
+                    reused
+                    && !sawLine
+                    && stop.Reason == WorkerStopReason.StdoutClosedBeforeDone)
+                {
+                    // A one-shot worker that finished its previous round exited before accepting
+                    // this request; the next send spawns a fresh child in the same job.
+                    StopSession(session);
+                    continue;
+                }
+            }
         }
         catch
         {
@@ -116,7 +154,10 @@ internal sealed class ResidentWorkerClient : IDisposable
     private Session EnsureSession()
     {
         if (_session is not null && !_session.Child.WaitForExit(0))
+        {
+            _session.Reused = true;
             return _session;
+        }
         // A worker that exited on its own is reaped here so its pipes and handles do not outlive
         // the round that observed its clean done.
         StopSession(_session);
@@ -256,13 +297,18 @@ internal sealed class ResidentWorkerClient : IDisposable
         Session session,
         string correlationId,
         string? committedResultFile,
-        CancellationToken cancellation)
+        string? cancelLine,
+        TimeSpan cancelGracePeriod,
+        CancellationToken cancellation,
+        ref bool sawLine)
     {
         DateTime deadline = DateTime.UtcNow + _totalTimeout;
         while (true)
         {
             if (cancellation.IsCancellationRequested)
             {
+                if (cancelLine is not null)
+                    CooperativeCancel(session, correlationId, cancelLine, cancelGracePeriod);
                 _transport.TerminateJob();
                 StopSession(session);
                 throw new WorkerClientStopException(WorkerStopReason.ClientCancel, "", Tail(session.StderrTail));
@@ -295,6 +341,7 @@ internal sealed class ResidentWorkerClient : IDisposable
                 });
             }
 
+            sawLine = true;
             WorkerLine parsed;
             try
             {
@@ -358,6 +405,92 @@ internal sealed class ResidentWorkerClient : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Sends the cancel line and waits up to the grace period for this request's terminal answer.
+    /// A matching <c>cancelled</c>, <c>done</c>, or <c>error</c> leaves the resident session alive;
+    /// timeout, EOF, or any protocol fault hard-terminates the job and clears the session. Every
+    /// outcome throws the neutral client-cancel stop, and the caller discards any raced result.
+    /// </summary>
+    private void CooperativeCancel(
+        Session session,
+        string correlationId,
+        string cancelLine,
+        TimeSpan cancelGracePeriod)
+    {
+        try
+        {
+            session.Child.WriteStdinLine(cancelLine);
+        }
+        catch (IOException)
+        {
+            HardStop(session);
+            throw CancelStop(session);
+        }
+
+        DateTime graceDeadline = DateTime.UtcNow + (cancelGracePeriod < TimeSpan.Zero ? TimeSpan.Zero : cancelGracePeriod);
+        while (true)
+        {
+            TimeSpan remaining = graceDeadline - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+            {
+                HardStop(session);
+                throw CancelStop(session);
+            }
+
+            string? line = session.Lines.Read(remaining < ReadPoll ? remaining : ReadPoll);
+            if (ReferenceEquals(line, TimeoutSentinel))
+                continue;
+            if (line is null)
+            {
+                HardStop(session);
+                throw CancelStop(session);
+            }
+
+            WorkerLine parsed;
+            try
+            {
+                parsed = ParseEvent(line, session.StderrTail);
+            }
+            catch (WorkerClientStopException)
+            {
+                HardStop(session);
+                throw CancelStop(session);
+            }
+            if (parsed.Protocol != _expectedProtocol)
+            {
+                HardStop(session);
+                throw CancelStop(session);
+            }
+            switch (parsed.Event)
+            {
+                case "progress":
+                    continue;
+                case "cancelled":
+                case "done":
+                case "error":
+                    if (!string.Equals(parsed.Id, correlationId, StringComparison.Ordinal))
+                    {
+                        HardStop(session);
+                        throw CancelStop(session);
+                    }
+                    throw CancelStop(session);
+                case "started":
+                default:
+                    HardStop(session);
+                    throw CancelStop(session);
+            }
+        }
+    }
+
+    private void HardStop(Session session)
+    {
+        _transport.TerminateJob();
+        StopSession(session);
+    }
+
+    private static WorkerClientStopException CancelStop(Session session) =>
+        new(WorkerStopReason.ClientCancel, "", Tail(session.StderrTail));
 
     private WorkerClientDone Finish(
         Session session,
@@ -474,6 +607,8 @@ internal sealed class ResidentWorkerClient : IDisposable
         public Stopwatch Elapsed { get; } = elapsed;
 
         public bool Announced { get; set; }
+
+        public bool Reused { get; set; }
 
         public void Dispose()
         {

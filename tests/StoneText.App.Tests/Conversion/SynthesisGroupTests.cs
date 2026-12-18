@@ -14,7 +14,7 @@ namespace StoneText.App.Tests.Conversion;
 /// A book whose cast spans several speech providers. Each provider's chunks drain as one batch,
 /// ordered by that provider's lowest chunk index and run at that provider's own width. The
 /// online, CPU, and GPU groups advance at the same time, while inside a group one provider runs
-/// at a time and releases its workers before the next batch starts.
+/// at a time and releases its workers before the next batch starts while the last provider stays warm.
 /// </summary>
 public sealed class SynthesisGroupTests
 {
@@ -117,7 +117,7 @@ public sealed class SynthesisGroupTests
         Assert.Equal(expected, Blocks(log));
         Assert.Equal(1, maxConcurrent);
         Assert.Equal(1, first.ReleaseCount);
-        Assert.Equal(1, second.ReleaseCount);
+        Assert.Equal(0, second.ReleaseCount);
         int lastFirstRequest = log.LastIndexOf("request:" + expected[0]);
         int firstRelease = log.IndexOf("release:" + expected[0]);
         int secondStart = log.IndexOf("request:" + expected[1]);
