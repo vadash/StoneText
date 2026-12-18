@@ -94,6 +94,7 @@ public sealed partial class BookWorkflow
             RepairAutomaticHoldersOf(facts, voice, choices);
             ReconcileCarriedRow(facts, role.RoleKey, voice);
         });
+        PersistCarryOver();
     }
 
     /// <summary>

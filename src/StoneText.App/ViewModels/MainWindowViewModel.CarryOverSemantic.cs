@@ -24,6 +24,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         BookSnapshot current = _workflow.ReadSnapshot();
         return _semanticMatcher is not null
             && !_checkingCarryOverSemantic
+            && !_importing
+            && !current.AnalysisInFlight
             && CanEditCarryOver(current)
             && current.CarryOverReview!.Candidates.Any(candidate => candidate.SemanticEligible);
     }

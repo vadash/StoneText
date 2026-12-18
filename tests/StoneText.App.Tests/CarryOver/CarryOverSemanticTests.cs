@@ -5,6 +5,7 @@ using System.Text.Json;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using StoneText.App.Speech;
+using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -93,6 +94,66 @@ public sealed class CarryOverSemanticTests
         Assert.False(candidate.Selected);
         Assert.False(candidate.Applied);
         Assert.Null(book.Cast.StateOf(book.Cast.Roles.Single(role => role.RoleKey == "2"))!.Assignment);
+        CarryOverReview? stored = CarryOverReviewStore.Load(book.Import!.Tree);
+        Assert.NotNull(stored);
+        Assert.True(stored.Candidates.Single().SemanticPromoted);
+    }
+
+    [Fact]
+    public async Task Apply_throws_when_the_book_became_locked_instead_of_reporting_zero_promotions()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("carryover-semantic-locked");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
+        {
+            entered.TrySetResult();
+            release.Task.Wait(CancellationToken.None);
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
+                request, settings, CancellationToken.None);
+        });
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            provider,
+            requestedConcurrency: 1,
+            analysisFactory: chapters =>
+            {
+                AnalysisResult baseline = ReadyBook.AnalysisForChapters(chapters);
+                return baseline.WithCharacters(
+                    baseline.Characters.Select(character => character with { PassageCount = 100 }).ToArray());
+            });
+        BookWorkflow workflow = ready.Workflow;
+        VoiceReference tomVoice = new("edge", ReadyBook.TomVoice);
+        workflow.AttachCarryOver(
+            workflow.ReadSnapshot().Import!.ConversionId,
+            new CarryOverSource(
+                "previous.json",
+                [new CarriedCharacter("source-tom", "Thomas", ["Tom"], "", 100)],
+                [new CarriedAssignment("source-tom", "source-tom", tomVoice.Provider, tomVoice.VoiceId, "manual")]));
+        Assert.True(workflow.RefreshCarryOverMatches());
+        CarryOverReview review = workflow.ReadSnapshot().CarryOverReview!;
+        CarryOverCandidate candidate = Assert.Single(review.Candidates);
+        Assert.True(candidate.SemanticEligible);
+
+        Task run = workflow.StartConversionAsync(CancellationToken.None);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.True(workflow.ReadSnapshot().IsBookLocked);
+
+            Assert.Throws<CarryOverSemanticException>(() =>
+                workflow.ApplyCarryOverSemanticMatches(
+                    review,
+                    [Match(candidate.CharacterId, candidate.SourceCharacterId)]));
+            Assert.False(workflow.ReadSnapshot().CarryOverReview!.Candidates.Single().SemanticPromoted);
+        }
+        finally
+        {
+            workflow.CancelConversion();
+            release.TrySetResult();
+        }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => run.WaitAsync(TimeSpan.FromSeconds(20)));
     }
 
     [Fact]

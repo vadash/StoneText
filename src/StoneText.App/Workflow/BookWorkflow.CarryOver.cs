@@ -7,6 +7,8 @@ public sealed partial class BookWorkflow
 {
     private static readonly IReadOnlySet<VoiceReference> NoReservedVoices = new HashSet<VoiceReference>();
 
+    private readonly object _carryOverPersistLock = new();
+
     internal void AttachCarryOver(string conversionId, CarryOverSource source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -19,8 +21,9 @@ public sealed partial class BookWorkflow
             attached = true;
             facts.CarryOverReview = null;
             facts.CarriedCast = null;
-            SaveCarryOver(facts);
         });
+        if (attached)
+            PersistCarryOver();
         Log.Information(
             "Carry over {BookEvent}: {ConversionId} source {SourceFileName} ({Attached}).",
             "carry-over-attached",
@@ -31,6 +34,7 @@ public sealed partial class BookWorkflow
 
     public void SelectCertainCarryOver()
     {
+        bool mutated = false;
         _state.UpdateIfUnlocked(facts =>
         {
             if (facts.CarryOverReview is not { } review)
@@ -41,8 +45,10 @@ public sealed partial class BookWorkflow
                     : candidate)
                 .ToArray();
             facts.CarryOverReview = review with { Candidates = candidates, Pending = true };
-            SaveCarryOver(facts);
+            mutated = true;
         });
+        if (mutated)
+            PersistCarryOver();
     }
 
     public bool SetCarryOverCandidateSelected(string roleKey, bool selected)
@@ -62,15 +68,17 @@ public sealed partial class BookWorkflow
             candidates[index] = candidate with { Selected = selected };
             CarryOverReview updated = review with { Candidates = candidates };
             facts.CarryOverReview = updated with { Pending = updated.HasSelectedPending || updated.HasStaleApplied };
-            SaveCarryOver(facts);
             changed = true;
         });
+        if (changed)
+            PersistCarryOver();
         return changed;
     }
 
     public bool ApplySelectedCarryOver()
     {
         bool applied = false;
+        bool mutated = false;
         _state.UpdateIfUnlocked(facts =>
         {
             if (facts.CarryOverReview is not { } review)
@@ -90,8 +98,10 @@ public sealed partial class BookWorkflow
                 foreach (CarryOverCandidate candidate in result.Review.Candidates.Where(candidate => candidate.Applied))
                     facts.CastingNotes.Remove(candidate.CharacterId);
             }
-            SaveCarryOver(facts);
+            mutated = true;
         });
+        if (mutated)
+            PersistCarryOver();
         return applied;
     }
 
@@ -127,15 +137,17 @@ public sealed partial class BookWorkflow
             {
                 Pending = updated.HasSelectedPending || updated.HasStaleApplied,
             };
-            SaveCarryOver(facts);
             dropped = true;
         });
+        if (dropped)
+            PersistCarryOver();
         return dropped;
     }
 
     public bool ReconfirmCarriedVoice(string roleKey)
     {
         bool reconfirmed = false;
+        bool mutated = false;
         _state.UpdateIfUnlocked(facts =>
         {
             if (facts.CarryOverReview is not { } review)
@@ -152,7 +164,7 @@ public sealed partial class BookWorkflow
             {
                 candidates[index] = candidate with { ConflictReason = "The accepted character or voice is no longer available." };
                 facts.CarryOverReview = review with { Candidates = candidates };
-                SaveCarryOver(facts);
+                mutated = true;
                 return;
             }
             string? reason = CarryOverReviewBuilder.ValidateVoice(
@@ -161,7 +173,7 @@ public sealed partial class BookWorkflow
             {
                 candidates[index] = candidate with { ConflictReason = reason };
                 facts.CarryOverReview = review with { Candidates = candidates };
-                SaveCarryOver(facts);
+                mutated = true;
                 return;
             }
             candidates[index] = candidate with { Stale = false, ConflictReason = null };
@@ -172,9 +184,11 @@ public sealed partial class BookWorkflow
             {
                 Pending = updated.HasSelectedPending || updated.HasStaleApplied,
             };
-            SaveCarryOver(facts);
+            mutated = true;
             reconfirmed = true;
         });
+        if (mutated)
+            PersistCarryOver();
         return reconfirmed;
     }
 
@@ -192,9 +206,10 @@ public sealed partial class BookWorkflow
             facts.CarryOverReview = previous is null || facts.CarriedCast is null
                 ? fresh
                 : CarryOverReviewBuilder.Refresh(previous, fresh, facts.CarriedCast);
-            SaveCarryOver(facts);
             refreshed = true;
         });
+        if (refreshed)
+            PersistCarryOver();
         return refreshed;
     }
 
@@ -223,7 +238,6 @@ public sealed partial class BookWorkflow
             }
             facts.CarriedCast = layer;
         }
-        SaveCarryOver(facts);
     }
 
     internal static void ReconcileCarriedReview(BookFacts facts, string roleKey, VoiceReference voice)
@@ -263,7 +277,6 @@ public sealed partial class BookWorkflow
         {
             Pending = updated.HasSelectedPending || updated.HasStaleApplied,
         };
-        SaveCarryOver(facts);
     }
 
     internal int ApplyCarryOverSemanticMatches(
@@ -271,6 +284,7 @@ public sealed partial class BookWorkflow
         IReadOnlyList<CarryOverSemanticMatch> matches)
     {
         int promoted = 0;
+        bool mutated = false;
         _state.UpdateIfUnlocked(facts =>
         {
             CarryOverSemanticRunner.Validate(expected, matches);
@@ -299,18 +313,37 @@ public sealed partial class BookWorkflow
                 promoted++;
             }
             facts.CarryOverReview = current with { Candidates = candidates };
-            SaveCarryOver(facts);
+            mutated = true;
         });
+        if (!mutated)
+            throw new CarryOverSemanticException(
+                "The book became locked while semantic carry-over help was running; the matches were not applied.");
+        PersistCarryOver();
         return promoted;
     }
 
-    private static void SaveCarryOver(BookFacts facts)
+    private void PersistCarryOver()
     {
-        if (facts.Import is not { } tree)
-            return;
-        if (facts.CarryOverReview is { } review)
-            CarryOverReviewStore.Save(tree.Tree, review);
-        else
-            CarryOverReviewStore.Delete(tree.Tree);
+        lock (_carryOverPersistLock)
+        {
+            var snapshot = _state.Read(facts => (facts.Import?.Tree, facts.CarryOverReview));
+            if (snapshot.Tree is not { } tree)
+                return;
+            try
+            {
+                if (snapshot.CarryOverReview is { } review)
+                    CarryOverReviewStore.Save(tree, review);
+                else
+                    CarryOverReviewStore.Delete(tree);
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                Log.Warning(
+                    failure,
+                    "Carry over {BookEvent}: writing {Path} failed; the in-memory review stays in place.",
+                    "carry-over-persist-failed",
+                    tree.At("carry-over.json"));
+            }
+        }
     }
 }

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Serilog.Events;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Speech;
@@ -14,6 +15,7 @@ namespace StoneText.App.Tests.CarryOver;
 public sealed class CarryOverPersistenceTests
 {
     private static readonly VoiceReference Voice = new("edge", "en-US-VoiceNeural");
+    private static readonly VoiceReference SecondVoice = new("edge", "en-US-VoiceOtherNeural");
 
     [Fact]
     public void Atomic_round_trip_preserves_decisions_and_writes_only_the_minimal_document()
@@ -90,43 +92,7 @@ public sealed class CarryOverPersistenceTests
     [Fact]
     public void Analysis_writes_the_initial_unselected_review_beside_the_conversion()
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("carryover-store-analysis");
-        string dataRoot = Path.Combine(caseDirectory, "data");
-        Directory.CreateDirectory(dataRoot);
-        string epub = EpubBuilder.Book()
-            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello.\"")
-            .Build(caseDirectory, "book.epub");
-        AnalysisResult analysis = AnalysisResult.FromJson(
-            """{"characters":[{"character_id":"2","display_name":"Tom","passage_count":100,"spans":[]}]}""",
-            "inline");
-        TtsCatalogResult catalog = new(
-            [new VoiceCatalogRecord(
-                Voice,
-                BuiltIn: true,
-                "Voice",
-                Description: null,
-                VoiceGender.Male,
-                VoiceAccent.Us,
-                SourceRevision: "revision",
-                Available: true,
-                ProblemReason: null)],
-            "revision",
-            DateTimeOffset.UnixEpoch);
-        var workflow = BookWorkflowFixture.Imported(
-            epub,
-            dataRoot,
-            analyzeRun: (_, _, _, _) => analysis,
-            providers: ScriptedProviderDescriptions.CastingRegistry(new ScriptedProvider(catalog, NoSynthesis)));
-        ImportResult imported = workflow.ReadSnapshot().Import!;
-        workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AttachCarryOver(
-            imported.ConversionId,
-            new CarryOverSource(
-                "previous.json",
-                [new CarriedCharacter("1", "Tom", [], "", 100)],
-                [new CarriedAssignment("1", "1", Voice.Provider, Voice.VoiceId, "manual")],
-                "books/previous.json"));
-        workflow.Analyze();
+        (BookWorkflow workflow, ImportResult imported) = WorkflowWithSource("carryover-store-analysis", analyze: true);
 
         Assert.True(File.Exists(imported.Tree.At("carry-over.json")));
         CarryOverReview? stored = CarryOverReviewStore.Load(imported.Tree);
@@ -140,6 +106,97 @@ public sealed class CarryOverPersistenceTests
         Assert.NotNull(applied);
         Assert.True(applied.Candidates[0].Selected);
         Assert.True(applied.Candidates[0].Applied);
+    }
+
+    [Fact]
+    public void Analysis_keeps_its_review_and_warns_when_the_review_cannot_be_saved()
+    {
+        (BookWorkflow workflow, ImportResult imported) = WorkflowWithSource("carryover-store-analysis-unwritable", analyze: false);
+        Directory.CreateDirectory(imported.Tree.At("carry-over.json"));
+        using var logs = new LogCapture();
+
+        AnalysisResult analysis = workflow.Analyze();
+
+        Assert.Single(analysis.Characters);
+        Assert.Single(workflow.ReadSnapshot().CarryOverReview!.Candidates);
+        LogEvent warning = Assert.Single(logs.AtLevel(LogEventLevel.Warning));
+        Assert.Contains("carry-over", warning.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ApplySelectedCarryOver_keeps_its_effect_and_warns_when_the_review_cannot_be_saved()
+    {
+        (BookWorkflow workflow, ImportResult imported) = WorkflowWithSource("carryover-store-apply-unwritable", analyze: true);
+        workflow.SelectCertainCarryOver();
+        MakeReviewUnwritable(imported);
+        using var logs = new LogCapture();
+
+        bool applied = workflow.ApplySelectedCarryOver();
+
+        Assert.True(applied);
+        BookSnapshot book = workflow.ReadSnapshot();
+        CastRole role = book.Cast.Roles.Single(item => item.RoleKey == "2");
+        Assert.Equal(Voice, book.Cast.StateOf(role)!.Assignment!.Voice);
+        Assert.True(book.CarryOverReview!.Candidates.Single().Applied);
+        LogEvent warning = Assert.Single(logs.AtLevel(LogEventLevel.Warning));
+        Assert.Contains("carry-over", warning.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void RenameCharacter_keeps_its_effect_and_warns_when_the_review_cannot_be_saved()
+    {
+        (BookWorkflow workflow, ImportResult imported) = WorkflowWithSource("carryover-store-rename-unwritable", analyze: true);
+        workflow.SelectCertainCarryOver();
+        Assert.True(workflow.ApplySelectedCarryOver());
+        MakeReviewUnwritable(imported);
+        using var logs = new LogCapture();
+
+        AnalysisResult renamed = workflow.RenameCharacter("2", "Tommy");
+
+        Assert.Equal("Tommy", renamed.Characters.Single(character => character.CharacterId == "2").DisplayName);
+        Assert.True(workflow.ReadSnapshot().CarryOverReview!.Candidates.Single().Stale);
+        LogEvent warning = Assert.Single(logs.AtLevel(LogEventLevel.Warning));
+        Assert.Contains("carry-over", warning.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AssignVoice_keeps_its_effect_and_warns_when_the_review_cannot_be_saved()
+    {
+        (BookWorkflow workflow, ImportResult imported) = WorkflowWithSource("carryover-store-assign-unwritable", analyze: true);
+        workflow.SelectCertainCarryOver();
+        Assert.True(workflow.ApplySelectedCarryOver());
+        MakeReviewUnwritable(imported);
+        using var logs = new LogCapture();
+        BookSnapshot before = workflow.ReadSnapshot();
+        CastRole role = before.Cast.Roles.Single(item => item.RoleKey == "2");
+
+        workflow.AssignVoice(role, SecondVoice, CastingChoices.None);
+
+        BookSnapshot after = workflow.ReadSnapshot();
+        Assert.Equal(new CastAssignment(SecondVoice, VoiceProvenance.Manual), after.Cast.StateOf(role)!.Assignment);
+        Assert.True(after.CarryOverReview!.Candidates.Single().Replaced);
+        LogEvent warning = Assert.Single(logs.AtLevel(LogEventLevel.Warning));
+        Assert.Contains("carry-over", warning.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Rename_and_manual_voice_edits_persist_the_reconciled_review_to_disk()
+    {
+        (BookWorkflow workflow, ImportResult imported) = WorkflowWithSource("carryover-store-review-edits", analyze: true);
+        workflow.SelectCertainCarryOver();
+        Assert.True(workflow.ApplySelectedCarryOver());
+
+        workflow.RenameCharacter("2", "Tommy");
+        CarryOverReview? stale = CarryOverReviewStore.Load(imported.Tree);
+        Assert.NotNull(stale);
+        Assert.True(stale.Candidates.Single().Stale);
+
+        BookSnapshot before = workflow.ReadSnapshot();
+        CastRole role = before.Cast.Roles.Single(item => item.RoleKey == "2");
+        workflow.AssignVoice(role, SecondVoice, CastingChoices.None);
+        CarryOverReview? replaced = CarryOverReviewStore.Load(imported.Tree);
+        Assert.NotNull(replaced);
+        Assert.True(replaced.Candidates.Single().Replaced);
     }
 
     [Fact]
@@ -216,6 +273,68 @@ public sealed class CarryOverPersistenceTests
         Assert.NotNull(restoredLayer);
         Assert.Equal(assignment.Voice, restoredLayer.Rows.Single().Voice);
         Assert.Equal("previous.json", restoredSource);
+    }
+
+    private static (BookWorkflow Workflow, ImportResult Imported) WorkflowWithSource(string label, bool analyze)
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory(label);
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello.\"")
+            .Build(caseDirectory, "book.epub");
+        AnalysisResult analysis = AnalysisResult.FromJson(
+            """{"characters":[{"character_id":"2","display_name":"Tom","passage_count":100,"spans":[]}]}""",
+            "inline");
+        TtsCatalogResult catalog = new(
+            [
+                new VoiceCatalogRecord(
+                    Voice,
+                    BuiltIn: true,
+                    "Voice",
+                    Description: null,
+                    VoiceGender.Male,
+                    VoiceAccent.Us,
+                    SourceRevision: "revision",
+                    Available: true,
+                    ProblemReason: null),
+                new VoiceCatalogRecord(
+                    SecondVoice,
+                    BuiltIn: true,
+                    "Second Voice",
+                    Description: null,
+                    VoiceGender.Male,
+                    VoiceAccent.Us,
+                    SourceRevision: "revision",
+                    Available: true,
+                    ProblemReason: null),
+            ],
+            "revision",
+            DateTimeOffset.UnixEpoch);
+        var workflow = BookWorkflowFixture.Imported(
+            epub,
+            dataRoot,
+            analyzeRun: (_, _, _, _) => analysis,
+            providers: ScriptedProviderDescriptions.CastingRegistry(new ScriptedProvider(catalog, NoSynthesis)));
+        ImportResult imported = workflow.ReadSnapshot().Import!;
+        workflow.RefreshCatalog(CancellationToken.None);
+        workflow.AttachCarryOver(
+            imported.ConversionId,
+            new CarryOverSource(
+                "previous.json",
+                [new CarriedCharacter("1", "Tom", [], "", 100)],
+                [new CarriedAssignment("1", "1", Voice.Provider, Voice.VoiceId, "manual")],
+                "books/previous.json"));
+        if (analyze)
+            workflow.Analyze();
+        return (workflow, imported);
+    }
+
+    private static void MakeReviewUnwritable(ImportResult imported)
+    {
+        string path = imported.Tree.At("carry-over.json");
+        File.Delete(path);
+        Directory.CreateDirectory(path);
     }
 
     private static TtsSynthesisResult NoSynthesis(

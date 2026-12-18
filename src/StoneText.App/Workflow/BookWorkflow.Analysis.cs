@@ -459,8 +459,8 @@ public sealed partial class BookWorkflow
             {
                 facts.CarryOverReview = null;
             }
-            SaveCarryOver(facts);
         });
+        PersistCarryOver();
         if (reviewed is not null)
         {
             Log.Information(
@@ -499,6 +499,7 @@ public sealed partial class BookWorkflow
                 MarkCarryOverStale(facts, [characterId]);
                 return renamed;
             });
+            PersistCarryOver();
             Log.Information(
                 "Review {BookEvent}: {CharacterId} renamed {BeforeName} to {AfterName}; {Characters} characters remain.",
                 "review-rename",
@@ -556,6 +557,7 @@ public sealed partial class BookWorkflow
                 analysisRan = facts.Analysis is not null;
                 return MergeCharactersCore(facts, characterIds);
             });
+            PersistCarryOver();
             Log.Information(
                 "Review {BookEvent}: merged {MergedIds}; {Characters} characters remain.",
                 "review-merge",
