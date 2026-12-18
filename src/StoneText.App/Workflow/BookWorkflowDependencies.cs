@@ -10,7 +10,7 @@ namespace StoneText.App.Workflow;
 /// <summary>
 /// Every collaborator one book workflow needs, composed once at the root from the application
 /// folder and the startup configuration. The workflow reads nothing ambient: the analysis run,
-/// the provider set, the frozen output policy, the two concurrency budgets, the conversion-id
+/// the provider set, the frozen output policy, the concurrency budgets, the conversion-id
 /// source, and the export encoder factory all arrive here.
 /// The ordering the record preserves: the default identity source captures the catalog revisions
 /// <em>after</em> the providers were built, because the revisions come from the providers the
@@ -41,6 +41,12 @@ internal sealed record BookWorkflowDependencies
 
     /// <summary>The export concurrency the conversion checkpoint records.</summary>
     public required int ExportConcurrency { get; init; }
+
+    /// <summary>
+    /// The bounded parallelism for chunk, part, and finalization verification, derived from the
+    /// startup processor topology once at the root.
+    /// </summary>
+    public required int ValidationParallelism { get; init; }
 
     /// <summary>Creates the Calibre importer only when a fresh import starts.</summary>
     public required Func<ICalibreImporter> CreateImporter { get; init; }

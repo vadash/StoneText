@@ -148,7 +148,8 @@ public sealed partial class ExportWorkflowTests
             ConversionWorkTree.Open(workRoot).Recovery, snapshot.ConversionId, "snapshot-sha");
         using var cancellation = new CancellationTokenSource();
         var export = new ConversionExportRun(
-            snapshot, plan, ConversionWorkTree.Open(workRoot), booksParent, encoder, concurrency: 2, recovery, cancellation);
+            snapshot, plan, ConversionWorkTree.Open(workRoot), booksParent, encoder, concurrency: 2, recovery, cancellation,
+            validationParallelism: 2);
         Task run = export.RunAsync(new CommittedChunkFeed(
             CommittedChunks(snapshot, durationSeconds: 1.0),
             AsyncEnumerable.Empty<CommittedChunk>()));
@@ -237,7 +238,8 @@ public sealed partial class ExportWorkflowTests
             },
         };
         var export = new ConversionExportRun(
-            snapshot, plan, ConversionWorkTree.Open(workRoot), booksParent, encoder, concurrency: 1, recovery, cancellation);
+            snapshot, plan, ConversionWorkTree.Open(workRoot), booksParent, encoder, concurrency: 1, recovery, cancellation,
+            validationParallelism: 2);
         Task run = export.RunAsync(new CommittedChunkFeed(
             CommittedChunks(snapshot, durationSeconds: 1.0),
             AsyncEnumerable.Empty<CommittedChunk>()));

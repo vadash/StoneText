@@ -92,6 +92,7 @@ public sealed partial class BookWorkflow
                             BooksParent: _workspace.BooksParent,
                             WorkParent: _workspace.WorkParent,
                             ExportConcurrency: _exportConcurrency,
+                            ValidationParallelism: _validationParallelism,
                             RunCancellation: runCancellation,
                             Report: update => OnConversionUpdate(update, progress));
                         await RunFrozenConversionAsync(

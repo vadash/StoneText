@@ -46,6 +46,7 @@ internal static class BookWorkflowFixture
             OutputPolicy = outputPolicy ?? OutputPolicy.Create(48000, 7, 200, 600),
             RequestedConcurrency = requestedConcurrency,
             ExportConcurrency = exportConcurrency,
+            ValidationParallelism = 2,
             CreateExportEncoder = exportEncoderFactory ?? MissingEncoder,
             CreateSampleDecoder = () => sampleDecoder ?? SilentSampleDecoder.Instance,
             IdentitySource = identitySource,

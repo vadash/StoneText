@@ -280,7 +280,8 @@ public sealed partial class BookWorkflow
             RestoreFromSnapshot(record);
 
             SynthesisIdentity frozen = SnapshotIdentity(record.Snapshot);
-            RecoveryValidation validation = ConversionRecovery.ValidateAndRepair(record, frozen);
+            RecoveryValidation validation =
+                ConversionRecovery.ValidateAndRepair(record, frozen, _validationParallelism);
             IReadOnlyList<RecoveryPart> recordedParts = record.Recovery.Parts ?? [];
             ConversionRecovery.WriteRecovery(record, validation.Entries, recordedParts);
             SynthesisChunk[] chunks = [.. record.Snapshot.Chunks];

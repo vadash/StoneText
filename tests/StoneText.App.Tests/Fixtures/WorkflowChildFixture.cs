@@ -231,6 +231,7 @@ internal static class WorkflowChildFixture
                     OutputPolicy = OutputPolicy.Create(48000, 7, 200, 600),
                     RequestedConcurrency = 2,
                     ExportConcurrency = 4,
+                    ValidationParallelism = 4,
                     CreateExportEncoder = () => throw new InvalidOperationException("the import child never exports"),
                     CreateImporter = () => new BlockingCalibreImporter(),
                 });

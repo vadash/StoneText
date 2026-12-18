@@ -304,6 +304,7 @@ public sealed class FrozenConversionTests
                     BooksParent: Workspace.BooksParent,
                     WorkParent: Workspace.WorkParent,
                     ExportConcurrency: 2,
+                    ValidationParallelism: 2,
                     RunCancellation: runCancellation,
                     Report: report));
     }

@@ -82,7 +82,8 @@ public sealed partial class ExportWorkflowTests
             ConversionWorkTree.Open(workRoot).Recovery, snapshot.ConversionId, "snapshot-sha");
         using var cancellation = new CancellationTokenSource();
         var export = new ConversionExportRun(
-            snapshot, plan, ConversionWorkTree.Open(workRoot), booksParent, encoder, concurrency: 1, recovery, cancellation);
+            snapshot, plan, ConversionWorkTree.Open(workRoot), booksParent, encoder, concurrency: 1, recovery, cancellation,
+            validationParallelism: 2);
         CommittedChunk[] committed =
         [
             .. snapshot.Chunks.Select(chunk => new CommittedChunk(

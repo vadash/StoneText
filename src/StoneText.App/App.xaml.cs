@@ -127,6 +127,7 @@ public partial class App : Application
             OutputPolicy = outputPolicy,
             RequestedConcurrency = _bootstrap.Config.EdgeConcurrency,
             ExportConcurrency = _bootstrap.Config.ExportConcurrency,
+            ValidationParallelism = Math.Max(1, Math.Min(_bootstrap.Topology.LogicalProcessorCount, 8)),
             // The encoder is created only when export starts, so an unstaged FFmpeg pair fails
             // that export instead of the launch.
             CreateExportEncoder = () => new BundledOpusPartEncoder(_bootstrap.Folder.ResolveFfmpeg()),

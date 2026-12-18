@@ -60,7 +60,7 @@ internal sealed partial class ConversionExportRun
         Parallel.For(
             0,
             recordedParts.Count,
-            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount, 8)) },
+            new ParallelOptions { MaxDegreeOfParallelism = _validationParallelism },
             index =>
             {
                 RecoveryPart recorded = recordedParts[index];

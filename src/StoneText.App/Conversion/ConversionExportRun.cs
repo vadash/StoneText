@@ -24,6 +24,7 @@ internal sealed partial class ConversionExportRun
     private readonly string _bookFolderName;
     private readonly IOpusPartEncoder _encoder;
     private readonly int _concurrency;
+    private readonly int _validationParallelism;
     private readonly ConversionRecoveryLedger _recovery;
     private readonly CancellationTokenSource _conversionCancellation;
     private readonly CancellationToken _cancellation;
@@ -56,6 +57,7 @@ internal sealed partial class ConversionExportRun
         int concurrency,
         ConversionRecoveryLedger recovery,
         CancellationTokenSource conversionCancellation,
+        int validationParallelism,
         Action<int, PlannedPart?>? partCommitted = null)
     {
         _snapshot = snapshot;
@@ -66,6 +68,7 @@ internal sealed partial class ConversionExportRun
         _bookDirectory = Path.Combine(booksParent, _bookFolderName);
         _encoder = encoder;
         _concurrency = Math.Max(1, concurrency);
+        _validationParallelism = Math.Max(1, validationParallelism);
         _recovery = recovery;
         _conversionCancellation = conversionCancellation;
         _cancellation = conversionCancellation.Token;

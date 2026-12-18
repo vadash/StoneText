@@ -207,52 +207,8 @@ internal static class ConversionRecovery
             return null;
         }
 
-        string[] recordPaths;
-        try
-        {
-            if (!Directory.Exists(tree.Native))
-                return null;
-            recordPaths = Directory.GetFiles(tree.Native, "*.json", SearchOption.TopDirectoryOnly);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-
-        Array.Sort(recordPaths, StringComparer.Ordinal);
         var entries = new List<RecoveryChunk>();
-        var seen = new HashSet<int>();
-        foreach (string recordPath in recordPaths)
-        {
-            ChunkRecordDocument? document;
-            try
-            {
-                document = JsonSerializer.Deserialize<ChunkRecordDocument>(
-                    File.ReadAllBytes(recordPath), ConversionJson.Options);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-            {
-                continue;
-            }
-
-            if (document is null
-                || document.SchemaVersion != RecoverySchemaVersion
-                || !string.Equals(document.ConversionId, snapshot.ConversionId, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            RecoveryChunk entry = document.Chunk;
-            if (!chunksByIndex.TryGetValue(entry.ChunkIndex, out SynthesisChunk? snapshotChunk)
-                || !string.Equals(snapshotChunk.ChunkId, entry.ChunkId, StringComparison.Ordinal)
-                || !seen.Add(entry.ChunkIndex))
-            {
-                continue;
-            }
-
-            entries.Add(entry);
-        }
-
+        AppendValidChunkRecords(tree, snapshot.ConversionId, chunksByIndex, [], entries);
         if (entries.Count == 0)
             return null;
         var recovery = new RecoveryDocument(
@@ -320,7 +276,7 @@ internal static class ConversionRecovery
     /// rewrites apply in chunk index order so the first failure stays deterministic.
     /// </summary>
     public static RecoveryValidation ValidateAndRepair(
-        ConversionRecoveryRecord record, SynthesisIdentity identity)
+        ConversionRecoveryRecord record, SynthesisIdentity identity, int parallelism)
     {
         ConversionSnapshot snapshot = record.Snapshot;
         Dictionary<int, SynthesisChunk> chunksByIndex;
@@ -426,7 +382,7 @@ internal static class ConversionRecovery
         Parallel.For(
             0,
             plans.Count,
-            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount, 8)) },
+            new ParallelOptions { MaxDegreeOfParallelism = parallelism },
             index =>
             {
                 ChunkPlan plan = plans[index];
@@ -506,48 +462,62 @@ internal static class ConversionRecovery
         ConversionRecoveryRecord record, Dictionary<int, SynthesisChunk> chunksByIndex)
     {
         var entries = new List<RecoveryChunk>(record.Recovery.Chunks);
-        if (Directory.Exists(record.Tree.Native))
+        var listed = new HashSet<int>(entries.Select(entry => entry.ChunkIndex));
+        AppendValidChunkRecords(record.Tree, record.Snapshot.ConversionId, chunksByIndex, listed, entries);
+        return [.. entries.OrderBy(entry => entry.ChunkIndex)];
+    }
+
+    /// <summary>
+    /// Appends every valid per-chunk record under the native area that names this conversion and
+    /// matches a frozen chunk, in record path order, skipping chunk indices already listed. An
+    /// absent directory, unreadable file, foreign document, or mismatched chunk is ignored.
+    /// </summary>
+    private static void AppendValidChunkRecords(
+        ConversionWorkTree tree,
+        string conversionId,
+        Dictionary<int, SynthesisChunk> chunksByIndex,
+        HashSet<int> listed,
+        List<RecoveryChunk> entries)
+    {
+        if (!Directory.Exists(tree.Native))
+            return;
+        string[] recordPaths;
+        try
         {
-            string[] recordPaths;
+            recordPaths = Directory.GetFiles(tree.Native, "*.json", SearchOption.TopDirectoryOnly);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+        Array.Sort(recordPaths, StringComparer.Ordinal);
+        foreach (string recordPath in recordPaths)
+        {
+            ChunkRecordDocument? document;
             try
             {
-                recordPaths = Directory.GetFiles(record.Tree.Native, "*.json", SearchOption.TopDirectoryOnly);
+                document = JsonSerializer.Deserialize<ChunkRecordDocument>(
+                    File.ReadAllBytes(recordPath), ConversionJson.Options);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
-                recordPaths = [];
+                continue;
             }
-            Array.Sort(recordPaths, StringComparer.Ordinal);
-            var listed = new HashSet<int>(entries.Select(entry => entry.ChunkIndex));
-            foreach (string recordPath in recordPaths)
+            if (document is null
+                || document.SchemaVersion != RecoverySchemaVersion
+                || !string.Equals(document.ConversionId, conversionId, StringComparison.Ordinal))
             {
-                ChunkRecordDocument? document;
-                try
-                {
-                    document = JsonSerializer.Deserialize<ChunkRecordDocument>(
-                        File.ReadAllBytes(recordPath), ConversionJson.Options);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-                {
-                    continue;
-                }
-                if (document is null
-                    || document.SchemaVersion != RecoverySchemaVersion
-                    || !string.Equals(document.ConversionId, record.Snapshot.ConversionId, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-                RecoveryChunk entry = document.Chunk;
-                if (!chunksByIndex.TryGetValue(entry.ChunkIndex, out SynthesisChunk? snapshotChunk)
-                    || !string.Equals(snapshotChunk.ChunkId, entry.ChunkId, StringComparison.Ordinal)
-                    || !listed.Add(entry.ChunkIndex))
-                {
-                    continue;
-                }
-                entries.Add(entry);
+                continue;
             }
+            RecoveryChunk entry = document.Chunk;
+            if (!chunksByIndex.TryGetValue(entry.ChunkIndex, out SynthesisChunk? snapshotChunk)
+                || !string.Equals(snapshotChunk.ChunkId, entry.ChunkId, StringComparison.Ordinal)
+                || !listed.Add(entry.ChunkIndex))
+            {
+                continue;
+            }
+            entries.Add(entry);
         }
-        return [.. entries.OrderBy(entry => entry.ChunkIndex)];
     }
 
     private static bool FileBytesEqual(string path, byte[] bytes)

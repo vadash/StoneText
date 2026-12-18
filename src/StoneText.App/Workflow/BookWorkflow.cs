@@ -99,6 +99,7 @@ public sealed partial class BookWorkflow
     private readonly OutputPolicy _outputPolicy;
     private readonly int _requestedConcurrency;
     private readonly int _exportConcurrency;
+    private readonly int _validationParallelism;
     private readonly Func<IOpusPartEncoder> _exportEncoderFactory;
     private readonly Func<ISampleDecoder>? _createSampleDecoder;
     private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _identitySource;
@@ -147,6 +148,7 @@ public sealed partial class BookWorkflow
         _outputPolicy = dependencies.OutputPolicy;
         _requestedConcurrency = dependencies.RequestedConcurrency;
         _exportConcurrency = dependencies.ExportConcurrency;
+        _validationParallelism = dependencies.ValidationParallelism;
         _exportEncoderFactory = dependencies.CreateExportEncoder;
         _createSampleDecoder = dependencies.CreateSampleDecoder;
         _identitySource = dependencies.IdentitySource

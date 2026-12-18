@@ -85,6 +85,7 @@ internal sealed record FrozenRunContext(
     string BooksParent,
     string WorkParent,
     int ExportConcurrency,
+    int ValidationParallelism,
     CancellationTokenSource RunCancellation,
     FrozenConversionSink Report);
 
@@ -209,6 +210,7 @@ internal sealed class FrozenConversionRunner
                 _context.ExportConcurrency,
                 _recovery,
                 _context.RunCancellation,
+                _context.ValidationParallelism,
                 (completed, part) => OnPartsCommitted(completed, part));
 
             ChannelWriter<CommittedChunk>? commits = null;
@@ -323,7 +325,8 @@ internal sealed class FrozenConversionRunner
                 TotalChunks: _attempt.Chunks.Count,
                 CompletedParts: export.CompletedParts,
                 TotalParts: _plan.TotalParts));
-            ConversionFinalization.Run(_attempt.Snapshot, _plan, _context.BooksParent, _recovery);
+            ConversionFinalization.Run(
+                _attempt.Snapshot, _plan, _context.BooksParent, _recovery, _context.ValidationParallelism);
             Report(new FrozenConversionUpdate(
                 Phase: ConversionPhase.Finalized,
                 Stage: ConversionStage.Finalize,

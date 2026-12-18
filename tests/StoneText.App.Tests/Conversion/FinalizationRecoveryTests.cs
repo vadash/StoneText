@@ -264,7 +264,7 @@ public sealed class FinalizationRecoveryTests
             ]);
 
         ConversionFailedException failure = Assert.Throws<ConversionFailedException>(
-            () => ConversionFinalization.Run(snapshot, plan, booksParent, recovery));
+            () => ConversionFinalization.Run(snapshot, plan, booksParent, recovery, 2));
 
         Assert.Equal(ConversionStage.Finalize, failure.Stage);
         Assert.Equal(planned.FileName, failure.PartFileName);

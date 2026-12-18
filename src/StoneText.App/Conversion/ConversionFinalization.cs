@@ -29,7 +29,8 @@ internal static class ConversionFinalization
         ConversionSnapshot snapshot,
         PartPlan plan,
         string booksParent,
-        ConversionRecoveryLedger recovery)
+        ConversionRecoveryLedger recovery,
+        int parallelism)
     {
         string folderName = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
         string bookDirectory = Path.Combine(booksParent, folderName);
@@ -43,7 +44,7 @@ internal static class ConversionFinalization
         Parallel.For(
             0,
             parts.Count,
-            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount, 8)) },
+            new ParallelOptions { MaxDegreeOfParallelism = parallelism },
             index =>
             {
                 RecoveryPart part = parts[index];
