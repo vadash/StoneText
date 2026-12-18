@@ -61,6 +61,33 @@ def scaled_merge(worker, fixture):
     }
 
 
+def overlapping_scale_merge(worker, fixture):
+    turn_count = fixture["turns"]
+    word_count = fixture["words"]
+    turns = [{"start": 0.0, "end": 1000.0, "speaker": "SPEAKER_LONG"}]
+    step = 1000.0 / turn_count
+    for turn_index in range(1, turn_count):
+        base = turn_index * step
+        turns.append(
+            {"start": base, "end": base + step * 0.5, "speaker": "SPEAKER_SMALL"}
+        )
+    words = []
+    for word_index in range(word_count):
+        start = 250.0 + word_index * (500.0 / word_count)
+        words.append({"text": "v%d" % word_index, "start": start, "end": start + 0.03})
+    merged = worker.merge_words(words, turns)
+    speakers = {}
+    for word in merged:
+        speaker = word["speaker"]
+        speakers[speaker] = speakers.get(speaker, 0) + 1
+    return {
+        "count": len(merged),
+        "firstWords": merged[:2],
+        "lastWords": merged[-2:],
+        "speakers": speakers,
+    }
+
+
 def main(argv):
     if len(argv) != 3:
         print("usage: stt_merge_probe.py <worker.py> <fixture.json>", file=sys.stderr)
@@ -73,6 +100,8 @@ def main(argv):
         result = order_words(worker, fixture)
     elif operation == "scale":
         result = scaled_merge(worker, fixture)
+    elif operation == "overlap_scale":
+        result = overlapping_scale_merge(worker, fixture)
     else:
         result = worker.merge_words(fixture["words"], fixture["turns"])
     json.dump(result, sys.stdout)

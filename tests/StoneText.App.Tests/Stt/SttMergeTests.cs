@@ -151,6 +151,80 @@ public sealed class SttMergeTests
             2.9,
             1.6
         },
+        {
+            """
+            {
+              "words": [
+                { "text": "Inverted", "start": 8.821, "end": 8.721 }
+              ],
+              "turns": [
+                { "start": 6.63, "end": 8.814, "speaker": "SPEAKER_07" },
+                { "start": 8.781, "end": 8.823, "speaker": "SPEAKER_06" }
+              ]
+            }
+            """,
+            ["Inverted"],
+            ["SPEAKER_07"],
+            8.821,
+            8.721
+        },
+        {
+            """
+            {
+              "words": [
+                { "text": "InvertedContained", "start": 5.0, "end": 3.0 },
+                { "text": "ZeroTouch", "start": 2.0, "end": 2.0 },
+                { "text": "OverlapTie", "start": 2.5, "end": 4.5 },
+                { "text": "PointTouch", "start": 1.0, "end": 1.0 }
+              ],
+              "turns": [
+                { "start": 1.0, "end": 2.0, "speaker": "SPEAKER_00" },
+                { "start": 2.5, "end": 5.5, "speaker": "SPEAKER_01" },
+                { "start": 2.5, "end": 5.5, "speaker": "SPEAKER_02" },
+                { "start": 6.0, "end": 7.0, "speaker": "SPEAKER_03" }
+              ]
+            }
+            """,
+            ["InvertedContained", "ZeroTouch", "OverlapTie", "PointTouch"],
+            ["SPEAKER_01", "SPEAKER_00", "SPEAKER_01", "SPEAKER_00"],
+            5.0,
+            1.0
+        },
+        {
+            """
+            {
+              "words": [
+                { "text": "InvertedTie", "start": 6.0, "end": 2.0 }
+              ],
+              "turns": [
+                { "start": 3.0, "end": 4.0, "speaker": "SPEAKER_00" },
+                { "start": 4.0, "end": 5.0, "speaker": "SPEAKER_01" }
+              ]
+            }
+            """,
+            ["InvertedTie"],
+            ["SPEAKER_00"],
+            6.0,
+            2.0
+        },
+        {
+            """
+            {
+              "words": [
+                { "text": "ZeroTie", "start": 2.0, "end": 2.0 },
+                { "text": "ZeroInside", "start": 2.5, "end": 2.5 }
+              ],
+              "turns": [
+                { "start": 1.0, "end": 2.0, "speaker": "SPEAKER_00" },
+                { "start": 2.0, "end": 3.0, "speaker": "SPEAKER_01" }
+              ]
+            }
+            """,
+            ["ZeroTie", "ZeroInside"],
+            ["SPEAKER_00", "SPEAKER_01"],
+            2.0,
+            2.5
+        },
     };
 
     [Theory]
@@ -222,6 +296,30 @@ public sealed class SttMergeTests
         Assert.Equal(33340, summary.Speakers["SPEAKER_00"]);
         Assert.Equal(33330, summary.Speakers["SPEAKER_01"]);
         Assert.Equal(33330, summary.Speakers["SPEAKER_02"]);
+    }
+
+    [Fact]
+    public void Merge_with_overlapping_turns_scales_without_scanning_every_intervening_turn()
+    {
+        const string fixtureJson = """
+            { "op": "overlap_scale", "turns": 20000, "words": 50000 }
+            """;
+
+        ScaleSummary summary = RunScaleProbe(fixtureJson);
+
+        Assert.Equal(50000, summary.Count);
+        Assert.Equal(["v0", "v1"], summary.FirstWords.Select(word => word.Text));
+        Assert.Equal(
+            ["SPEAKER_LONG", "SPEAKER_LONG"],
+            summary.FirstWords.Select(word => word.Speaker));
+        Assert.Equal(
+            ["v49998", "v49999"],
+            summary.LastWords.Select(word => word.Text));
+        Assert.Equal(
+            ["SPEAKER_LONG", "SPEAKER_LONG"],
+            summary.LastWords.Select(word => word.Speaker));
+        Assert.Single(summary.Speakers);
+        Assert.Equal(50000, summary.Speakers["SPEAKER_LONG"]);
     }
 
     private sealed record MergedWord(string Text, double Start, double End, string Speaker);

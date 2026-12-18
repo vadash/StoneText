@@ -432,64 +432,233 @@ class _TurnIndex:
 
     def __init__(self, turns):
         self.turns = turns
+        count = len(turns)
         starts = []
         max_ends = []
         max_indices = []
         max_end = None
         max_index = 0
+        frontier_indices = []
+        frontier_sums = []
+        max_size = 1
+        while max_size < count:
+            max_size <<= 1
+        max_tree = [float("-inf")] * (2 * max_size)
         for index, turn in enumerate(turns):
-            starts.append(turn["start"])
+            start = turn["start"]
             end = turn["end"]
+            starts.append(start)
+            max_tree[max_size + index] = end
             # Strict > keeps the earliest turn when two turns share the maximum end.
             if max_end is None or end > max_end:
                 max_end = end
                 max_index = index
+                frontier_indices.append(index)
+                frontier_sums.append(start + end)
             max_ends.append(max_end)
             max_indices.append(max_index)
+        for node in range(max_size - 1, 0, -1):
+            left = max_tree[node * 2]
+            right = max_tree[node * 2 + 1]
+            max_tree[node] = left if left >= right else right
         self.starts = starts
         self.max_ends = max_ends
         self.max_indices = max_indices
+        self._max_size = max_size
+        self._max_tree = max_tree
+        # Frontier turns have strictly increasing ends. Every non-frontier turn begins at or
+        # after an earlier frontier turn with an end at or after its own, so an earlier
+        # frontier turn has no greater gap and wins any tie.
+        self._frontier_indices = frontier_indices
+        self._frontier_sums = frontier_sums
+        self._build_duration_roots(turns)
+
+    def _build_duration_roots(self, turns):
+        # Each version holds turns ending before one threshold, so a word can query the
+        # greatest turn duration inside its span without scanning those turns.
+        count = len(turns)
+        order = sorted(range(count), key=lambda index: turns[index]["end"])
+        sorted_ends = [turns[index]["end"] for index in order]
+        size = 1
+        while size < count:
+            size <<= 1
+        left_nodes = [0]
+        right_nodes = [0]
+        best_values = [float("-inf")]
+        best_indices = [count]
+
+        def update(previous, low, high, position, value, index):
+            node = len(best_values)
+            left_nodes.append(left_nodes[previous])
+            right_nodes.append(right_nodes[previous])
+            best_values.append(best_values[previous])
+            best_indices.append(best_indices[previous])
+            if high - low == 1:
+                best_values[node] = value
+                best_indices[node] = index
+            else:
+                middle = (low + high) // 2
+                if position < middle:
+                    left_nodes[node] = update(
+                        left_nodes[previous], low, middle, position, value, index
+                    )
+                else:
+                    right_nodes[node] = update(
+                        right_nodes[previous], middle, high, position, value, index
+                    )
+                left = left_nodes[node]
+                right = right_nodes[node]
+                left_value = best_values[left]
+                right_value = best_values[right]
+                if left_value > right_value or (
+                    left_value == right_value and best_indices[left] <= best_indices[right]
+                ):
+                    best_values[node] = left_value
+                    best_indices[node] = best_indices[left]
+                else:
+                    best_values[node] = right_value
+                    best_indices[node] = best_indices[right]
+            return node
+
+        roots = [0]
+        root = 0
+        for index in order:
+            turn = turns[index]
+            root = update(
+                root, 0, size, index, turn["end"] - turn["start"], index
+            )
+            roots.append(root)
+        self._duration_size = size
+        self._duration_ends = sorted_ends
+        self._duration_roots = roots
+        self._duration_left = left_nodes
+        self._duration_right = right_nodes
+        self._duration_values = best_values
+        self._duration_indices = best_indices
+
+    def _duration_query(self, root, query_low, query_high):
+        left_nodes = self._duration_left
+        right_nodes = self._duration_right
+        best_values = self._duration_values
+        best_indices = self._duration_indices
+
+        def query(node, low, high):
+            if node == 0 or high <= query_low or query_high <= low:
+                return float("-inf"), len(self.turns)
+            if query_low <= low and high <= query_high:
+                return best_values[node], best_indices[node]
+            middle = (low + high) // 2
+            if query_high <= middle:
+                return query(left_nodes[node], low, middle)
+            if query_low >= middle:
+                return query(right_nodes[node], middle, high)
+            left_value, left_index = query(left_nodes[node], low, middle)
+            right_value, right_index = query(right_nodes[node], middle, high)
+            if left_value > right_value or (
+                left_value == right_value and left_index <= right_index
+            ):
+                return left_value, left_index
+            return right_value, right_index
+
+        if root == 0:
+            return float("-inf"), len(self.turns)
+        return query(root, 0, self._duration_size)
+
+    def _first_turn_ending_at_least(self, query_low, query_high, threshold):
+        tree = self._max_tree
+        max_size = self._max_size
+        count = len(self.turns)
+
+        def search(node, low, high):
+            if high <= query_low or query_high <= low or tree[node] < threshold:
+                return -1
+            if node >= max_size:
+                index = node - max_size
+                return index if index < count else -1
+            middle = (low + high) // 2
+            result = search(node * 2, low, middle)
+            if result != -1:
+                return result
+            return search(node * 2 + 1, middle, high)
+
+        return search(1, 0, max_size)
 
     def _overlapping_turn(self, word_start, word_end):
-        if word_end <= word_start:
+        if word_end <= word_start or not self.turns:
             return None
-        limit = bisect.bisect_left(self.starts, word_end)
-        first = bisect.bisect_right(self.max_ends, word_start, 0, limit)
-        best = None
+        starts = self.starts
+        prefix_limit = bisect.bisect_right(starts, word_start)
+        best_index = -1
         best_overlap = 0.0
-        for index in range(first, limit):
-            turn = self.turns[index]
-            overlap = min(word_end, turn["end"]) - max(word_start, turn["start"])
-            if overlap > best_overlap:
-                best = turn
-                best_overlap = overlap
-        return best
+        if prefix_limit:
+            max_end = self.max_ends[prefix_limit - 1]
+            if max_end >= word_end:
+                # A turn starting at or before the word and ending at or after it achieves
+                # the full word length, the greatest possible overlap.
+                index = bisect.bisect_left(
+                    self.max_ends, word_end, 0, prefix_limit
+                )
+                return self.turns[index]
+            if max_end > word_start:
+                best_index = self.max_indices[prefix_limit - 1]
+                best_overlap = max_end - word_start
+        middle_limit = bisect.bisect_left(starts, word_end)
+        if prefix_limit < middle_limit:
+            index = self._first_turn_ending_at_least(
+                prefix_limit, middle_limit, word_end
+            )
+            if index != -1:
+                overlap = word_end - starts[index]
+                if overlap > best_overlap or (
+                    overlap == best_overlap
+                    and (best_index == -1 or index < best_index)
+                ):
+                    best_index = index
+                    best_overlap = overlap
+            active = bisect.bisect_left(self._duration_ends, word_end)
+            value, index = self._duration_query(
+                self._duration_roots[active], prefix_limit, middle_limit
+            )
+            if value > 0.0 and (
+                value > best_overlap
+                or (
+                    value == best_overlap
+                    and (best_index == -1 or index < best_index)
+                )
+            ):
+                best_index = index
+                best_overlap = value
+        return self.turns[best_index] if best_index != -1 else None
 
     def _nearest_turn(self, word_start, word_end):
-        count = bisect.bisect_right(self.starts, word_start)
-        best_index = None
-        best_gap = None
-        if count:
-            max_end = self.max_ends[count - 1]
-            if max_end >= word_start:
-                best_index = bisect.bisect_left(self.max_ends, word_start, 0, count)
-                best_gap = 0.0
-            else:
-                best_index = self.max_indices[count - 1]
-                best_gap = word_start - max_end
-        # In the nearest branch a turn starting inside the word must be zero-length and touch it.
-        if count < len(self.turns) and self.starts[count] < word_end:
-            if best_gap is None or 0.0 < best_gap:
-                best_index = count
-                best_gap = 0.0
-        right_index = bisect.bisect_left(self.starts, word_end)
-        if right_index < len(self.turns):
-            right_gap = self.starts[right_index] - word_end
-            if best_gap is None or right_gap < best_gap:
-                best_index = right_index
-                best_gap = right_gap
-        if best_index is None:
+        prefix_limit = bisect.bisect_right(self.starts, word_end)
+        if prefix_limit and self.max_ends[prefix_limit - 1] >= word_start:
+            index = bisect.bisect_left(
+                self.max_ends, word_start, 0, prefix_limit
+            )
+            return self.turns[index]
+        sums = self._frontier_sums
+        if not sums:
             raise IndexError("list index out of range")
+        position = bisect.bisect_left(sums, word_start + word_end)
+        best_index = -1
+        best_gap = None
+        for candidate in (position - 1, position):
+            if 0 <= candidate < len(sums):
+                turn_index = self._frontier_indices[candidate]
+                turn = self.turns[turn_index]
+                gap = max(
+                    0.0,
+                    turn["start"] - word_end,
+                    word_start - turn["end"],
+                )
+                if (
+                    best_gap is None
+                    or gap < best_gap
+                    or (gap == best_gap and turn_index < best_index)
+                ):
+                    best_gap = gap
+                    best_index = turn_index
         return self.turns[best_index]
 
     def speaker_for(self, word):
