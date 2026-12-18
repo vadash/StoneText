@@ -483,6 +483,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
     {
         if (_selected is null)
             return;
+        Func<Task>? pending = DisarmPending();
         StopPlayback();
         IsConflictVisible = false;
         ConflictText = "";
@@ -490,7 +491,8 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         await ReloadSelectedAsync().ConfigureAwait(true);
         _selected?.MarkClean();
         RaiseDetailDirty();
-        await RunPendingAsync().ConfigureAwait(true);
+        if (pending is not null)
+            await pending().ConfigureAwait(true);
     }
 
     /// <summary>Stops saved playback and the shared Phonon preview, and clears the highlight; safe to call twice.</summary>
@@ -558,6 +560,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
             CancelPending();
             return;
         }
+        Func<Task>? pending = DisarmPending();
         StopPlayback();
         IsConflictVisible = false;
         ConflictText = "";
@@ -565,17 +568,11 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         await ReloadSelectedAsync().ConfigureAwait(true);
         _selected?.MarkClean();
         RaiseDetailDirty();
-        await RunPendingAsync().ConfigureAwait(true);
+        if (pending is not null)
+            await pending().ConfigureAwait(true);
     }
 
-    private void CancelPending()
-    {
-        _pendingAction = null;
-        _pendingText = "";
-        Raise(nameof(IsUnsavedPromptVisible));
-        Raise(nameof(UnsavedPromptText));
-        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
-    }
+    private void CancelPending() => DisarmPending();
 
     private async Task ReloadAsync()
     {
@@ -797,6 +794,7 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
     {
         if (IsCreationMode)
             return;
+        Interlocked.Increment(ref _selectionRequest);
         StopPlayback();
         SelectedVoice = null;
         IsCreationMode = true;
@@ -836,14 +834,24 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
 
     private async Task RunPendingAsync()
     {
+        Func<Task>? pending = DisarmPending();
+        if (pending is not null)
+            await pending().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Takes the pending action and hides the unsaved prompt before any awaited work, so Cancel
+    /// cannot disarm a reload that is already discarding the staged edits.
+    /// </summary>
+    private Func<Task>? DisarmPending()
+    {
         Func<Task>? pending = _pendingAction;
         _pendingAction = null;
         _pendingText = "";
         Raise(nameof(IsUnsavedPromptVisible));
         Raise(nameof(UnsavedPromptText));
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
-        if (pending is not null)
-            await pending().ConfigureAwait(true);
+        return pending;
     }
 
     private void RaiseDetailDirty()
