@@ -30,9 +30,9 @@ Declare slow with `[Trait("Tier", "Slow")]` on the class or method; it is the on
 
 Run `-Slow` to close a big ticket, not ad hoc, when you change process lifetime, worker bootstrap, worker-runtime launch arguments, FFmpeg invocation, or the real-import path. It runs every test, fast and slow together, and needs the same fetched cache the default tier uses.
 
-## The pre-push hook
+## The git hooks
 
-`build/tools/Set-GitHooks.ps1` installs one hook: pre-push. It checks `.work/portable/.state/StoneText-win-x64.ready` and exits 0 with `no portable bundle; skipping tests` when that marker is absent. When the marker exists it runs `build/Invoke-Test.ps1` and propagates the result as the hook's exit code. There is no pre-commit hook. The hook is a convenience; run the test entry directly when you want the proof. The shims resolve `pwsh` from PATH then the standard install location (git clients can inherit a stale PATH): a machine without PowerShell 7 skips loudly (exit 0 with a reason) instead of blocking the push.
+`build/tools/Set-GitHooks.ps1` installs two hooks sharing one LF scan (`build/git-hooks/LfScan.ps1`, generated; do not edit the generated files). Pre-commit scans the worktree bytes of staged paths only and rejects CRLF there, so an editor that writes CRLF on Windows is caught by the commit that stages the file. Pre-push scans the whole tracked worktree as a backstop (it also catches a file committed with `--no-verify`), then checks `.work/portable/.state/StoneText-win-x64.ready` and exits 0 with `no portable bundle; skipping tests` when that marker is absent; when the marker exists it runs `build/Invoke-Test.ps1` and propagates the result as the hook's exit code. The hooks are a convenience; run the test entry directly when you want the proof. The shims resolve `pwsh` from PATH then the standard install location (git clients can inherit a stale PATH): a machine without PowerShell 7 skips loudly (exit 0 with a reason) instead of blocking the commit or push.
 
 ## The seam
 

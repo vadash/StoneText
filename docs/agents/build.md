@@ -42,7 +42,7 @@ Run them from the repository root under `pwsh` (PowerShell 7.4 or later). Every 
 | `build/Invoke-Publish.ps1` | one self-contained `win-x64` publish into the assembled folder and a top-level compaction pass; `-DeadlineSeconds` defaults to 1200, `-NoCompact` / `STONETEXT_NO_COMPACT=1` skip compaction | ~2-3 min warm |
 | `build/Invoke-Test.ps1` | one Debug build, then the `Tier!=Slow` tier with `--no-build` | well inside 10 min |
 | `build/Invoke-Test.ps1 -Slow` | the same, then the slow tier | minutes-scale |
-| `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at `build/git-hooks`; the pre-push hook runs the tests only when an assemble marker exists | instant |
+| `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at `build/git-hooks`; the pre-commit hook scans staged paths for CRLF, and the pre-push hook runs the tests only when an assemble marker exists | instant |
 
 The source version comes from `Directory.Build.props` (`<Version>`). It stamps the assembly and the window title and nothing else; it names no folder. The bundle folder is fixed at `.work/portable/StoneText-win-x64`, so no script derives a path from the version.
 

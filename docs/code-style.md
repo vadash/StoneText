@@ -1,6 +1,6 @@
 # Code style
 
-These are conventions, not gates: no build script formats, lints, or rejects a file. Four come from a failure that cost real debugging time (a phantom `WHITESPACE` error and CRLF masking it, proven by the rules below).
+LF endings are a gate, enforced by the git hooks at commit and push time (see [tests](agents/tests.md#the-git-hooks)); the rest are conventions, not gates: no build script formats or lints a file for them. They come from failures that cost real debugging time (a phantom `WHITESPACE` error and CRLF masking it, proven by the rules below).
 
 - **No `//` comment inside a multi-line expression-bodied member, argument list, or collection/tuple literal.** `dotnet format --verify-no-changes` reports a phantom `error WHITESPACE` for it ([dotnet/format#1566](https://github.com/dotnet/format/issues/1566)) that no re-indent can fix; put the rationale above the statement or in the XML doc comment.
 - **LF line endings everywhere, on every platform.** `.gitattributes` pins `text=auto eol=lf`, `.editorconfig` sets `end_of_line = lf`, and the repo config sets `core.autocrlf=false` / `core.eol=lf`. Never convert a file to CRLF to make a check pass: CRLF masks the phantom error above, so a green local format run on a CRLF checkout proves nothing.
@@ -41,4 +41,4 @@ The 750 threshold applies to the file, not the original unit, so moving lines in
 | `dotnet test --filter Tier!=Slow` | no | yes, with `--no-build` | yes, through `build/Invoke-Test.ps1` |
 | format, lint, source size, line count | no | no | no |
 
-A clone without `build/tools/Set-GitHooks.ps1` has no hook. The hook is a convenience; run `build/Invoke-Test.ps1` directly when you want the proof.
+A clone without `build/tools/Set-GitHooks.ps1` has no hooks. The hooks are a convenience; run `build/Invoke-Test.ps1` directly when you want the proof.
