@@ -76,6 +76,36 @@ public sealed class ConversionRecoveryMergeTests
     }
 
     [Fact]
+    public async Task A_null_chunk_record_absent_from_recovery_json_is_ignored()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-record-null");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 8);
+        string recoveryPath = ready.Tree.Recovery;
+        JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
+        JsonArray chunks = recovery["chunks"]!.AsArray();
+        Assert.Equal(8, chunks.Count);
+        chunks.RemoveAt(chunks.Count - 1);
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
+        string recordPath = Path.Combine(ready.Tree.Native, "chunk-000007.json");
+        JsonNode record = ConversionTestSupport.ReadNode(recordPath);
+        record["chunk"] = JsonNode.Parse("null");
+        ConversionTestSupport.WriteJson(recordPath, record);
+
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider);
+        using var completed = new WorkTreeCapture(
+            ready.Tree.Root, Path.Combine(caseDirectory, "completed-work"));
+
+        await reopened.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
+
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
+        Assert.Single(provider.Requests);
+        JsonNode final = ConversionTestSupport.ReadNode(ConversionWorkTree.Open(completed.CopyRoot).Recovery);
+        Assert.Equal(8, final["chunks"]!.AsArray().Count);
+    }
+
+    [Fact]
     public async Task Resume_leaves_a_byte_identical_chunk_record_untouched()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("recovery-record-untouched");

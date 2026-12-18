@@ -504,6 +504,7 @@ internal static class ConversionRecovery
                 continue;
             }
             if (document is null
+                || document.Chunk is null
                 || document.SchemaVersion != RecoverySchemaVersion
                 || !string.Equals(document.ConversionId, conversionId, StringComparison.Ordinal))
             {
