@@ -150,9 +150,12 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
             labels.Add($"[in{index}]");
         }
         string concat = $"{string.Join("", labels)}concat=n={sourceCount}:v=0:a=1";
+        // loudnorm creates a timestamp gap at its first 3 s window boundary; the Ogg muxer turns
+        // that gap into a longer declared part duration. Rebuild timestamps from the sample count
+        // after the chain so the container duration matches the audio that was actually encoded.
         lines.Add(request.ChainFilter.Length == 0
             ? concat + "[out]"
-            : concat + "[cat];[cat]" + request.ChainFilter + "[out]");
+            : concat + "[cat];[cat]" + request.ChainFilter + ",asetpts=N/SR/TB[out]");
         File.WriteAllLines(graphPath, lines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
