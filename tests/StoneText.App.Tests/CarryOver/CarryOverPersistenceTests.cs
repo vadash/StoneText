@@ -143,6 +143,21 @@ public sealed class CarryOverPersistenceTests
     }
 
     [Fact]
+    public void AttachCarryOver_clears_its_review_and_warns_when_the_stored_review_cannot_be_deleted()
+    {
+        (BookWorkflow workflow, ImportResult imported) = WorkflowWithSource("carryover-store-delete-unremovable", analyze: true);
+        CarryOverSource source = workflow.ReadSnapshot().CarryOver!;
+        MakeReviewUnwritable(imported);
+        using var logs = new LogCapture();
+
+        workflow.AttachCarryOver(imported.ConversionId, source);
+
+        Assert.Null(workflow.ReadSnapshot().CarryOverReview);
+        LogEvent warning = Assert.Single(logs.AtLevel(LogEventLevel.Warning));
+        Assert.Contains("carry-over", warning.RenderMessage(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void RenameCharacter_keeps_its_effect_and_warns_when_the_review_cannot_be_saved()
     {
         (BookWorkflow workflow, ImportResult imported) = WorkflowWithSource("carryover-store-rename-unwritable", analyze: true);

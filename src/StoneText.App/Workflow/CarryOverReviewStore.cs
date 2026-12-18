@@ -55,8 +55,8 @@ internal static class CarryOverReviewStore
         }
     }
 
-    internal static void Delete(ConversionWorkTree tree) =>
-        AtomicFile.DeleteQuietly(tree.At("carry-over.json"));
+    /// <summary>Removes the stored review; a missing file is a no-op, while an IO failure propagates so the caller can log it.</summary>
+    internal static void Delete(ConversionWorkTree tree) => File.Delete(tree.At("carry-over.json"));
 
     private static CarryOverStoredCandidate Store(CarryOverCandidate candidate) =>
         new(
