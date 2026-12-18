@@ -16,6 +16,7 @@ paths share the offline bundle snapshots. Heavy imports happen after the ``start
 so the handshake stays timely. A machine without an engine or its weights answers a named error.
 """
 
+import bisect
 import contextlib
 import gc
 import importlib
@@ -352,6 +353,7 @@ def order_words(raw_words):
         if start < 0 or end < start:
             continue
         words.append({"text": text.strip(), "start": float(start), "end": float(end)})
+    words.sort(key=lambda word: (word["start"], word["end"]))
     if not words:
         raise TranscriptionFailure("transcription_failed", "engine returned no usable words")
     return words
@@ -425,36 +427,93 @@ def interval_gap(word, turn):
     return max(0.0, turn["start"] - word["end"], word["start"] - turn["end"])
 
 
+class _TurnIndex:
+    """Answers overlap and nearest-gap queries over sorted turns without scanning every turn."""
+
+    def __init__(self, turns):
+        self.turns = turns
+        starts = []
+        max_ends = []
+        max_indices = []
+        max_end = None
+        max_index = 0
+        for index, turn in enumerate(turns):
+            starts.append(turn["start"])
+            end = turn["end"]
+            # Strict > keeps the earliest turn when two turns share the maximum end.
+            if max_end is None or end > max_end:
+                max_end = end
+                max_index = index
+            max_ends.append(max_end)
+            max_indices.append(max_index)
+        self.starts = starts
+        self.max_ends = max_ends
+        self.max_indices = max_indices
+
+    def _overlapping_turn(self, word_start, word_end):
+        if word_end <= word_start:
+            return None
+        limit = bisect.bisect_left(self.starts, word_end)
+        first = bisect.bisect_right(self.max_ends, word_start, 0, limit)
+        best = None
+        best_overlap = 0.0
+        for index in range(first, limit):
+            turn = self.turns[index]
+            overlap = min(word_end, turn["end"]) - max(word_start, turn["start"])
+            if overlap > best_overlap:
+                best = turn
+                best_overlap = overlap
+        return best
+
+    def _nearest_turn(self, word_start, word_end):
+        count = bisect.bisect_right(self.starts, word_start)
+        best_index = None
+        best_gap = None
+        if count:
+            max_end = self.max_ends[count - 1]
+            if max_end >= word_start:
+                best_index = bisect.bisect_left(self.max_ends, word_start, 0, count)
+                best_gap = 0.0
+            else:
+                best_index = self.max_indices[count - 1]
+                best_gap = word_start - max_end
+        # In the nearest branch a turn starting inside the word must be zero-length and touch it.
+        if count < len(self.turns) and self.starts[count] < word_end:
+            if best_gap is None or 0.0 < best_gap:
+                best_index = count
+                best_gap = 0.0
+        right_index = bisect.bisect_left(self.starts, word_end)
+        if right_index < len(self.turns):
+            right_gap = self.starts[right_index] - word_end
+            if best_gap is None or right_gap < best_gap:
+                best_index = right_index
+                best_gap = right_gap
+        if best_index is None:
+            raise IndexError("list index out of range")
+        return self.turns[best_index]
+
+    def speaker_for(self, word):
+        turn = self._overlapping_turn(word["start"], word["end"])
+        if turn is None:
+            turn = self._nearest_turn(word["start"], word["end"])
+        return turn["speaker"]
+
+
 def speaker_for_word(word, turns):
     """Returns the speaker of the turn the word overlaps most, else of the nearest turn."""
-    best = None
-    best_overlap = 0.0
-    for turn in turns:
-        overlap = min(word["end"], turn["end"]) - max(word["start"], turn["start"])
-        if overlap > best_overlap:
-            best = turn
-            best_overlap = overlap
-    if best is not None:
-        return best["speaker"]
-    nearest = turns[0]
-    nearest_gap = interval_gap(word, nearest)
-    for turn in turns[1:]:
-        gap = interval_gap(word, turn)
-        if gap < nearest_gap:
-            nearest = turn
-            nearest_gap = gap
-    return nearest["speaker"]
+    return _TurnIndex(turns).speaker_for(word)
 
 
 def merge_words(words, turns):
     """Returns the words with the speaker of their overlapping or nearest turn."""
     if not turns:
         raise TranscriptionFailure("transcription_failed", "diarization returned no speaker turns")
+    index = _TurnIndex(turns)
     merged = []
     for word in words:
         if not isinstance(word.get("text"), str):
             raise TranscriptionFailure("transcription_failed", "a word carries no text")
-        merged.append(dict(word, speaker=speaker_for_word(word, turns)))
+        merged.append(dict(word, speaker=index.speaker_for(word)))
     return merged
 
 
