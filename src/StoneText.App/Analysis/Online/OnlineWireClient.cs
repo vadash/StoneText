@@ -43,6 +43,9 @@ public sealed partial class OnlineWireClient : IDisposable
     /// <summary>The effective input token ceiling: the smallest entry limit in failover order.</summary>
     public int MaxInputTokens => _entries.Count == 0 ? 0 : _entries.Min(entry => entry.MaxInputTokens);
 
+    /// <summary>The effective wire concurrency cap after clamping to at least one.</summary>
+    internal int MaxConcurrency => _cap;
+
     /// <summary>One entry's rate gate, exposed for deterministic slot and limit assertions.</summary>
     internal RateLimitGate GateFor(int entryIndex) => _gates[entryIndex];
 

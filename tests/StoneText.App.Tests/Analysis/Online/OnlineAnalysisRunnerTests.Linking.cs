@@ -1,7 +1,11 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using StoneText.App.BookProcessing;
+using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
 using Xunit;
 
@@ -496,11 +500,14 @@ public sealed partial class OnlineAnalysisRunnerTests
             ["Mara", "Nora", "Olga", "Pia", "Quinn", "Rhea", "Sara"],
             result.Characters.Select(character => character.DisplayName));
         Assert.Equal(2, wire.StageTwoPrompts.Count);
-        ScriptedPair[] first = StageOneWire.ParsePairs(wire.StageTwoPrompts[0]);
-        ScriptedPair[] second = StageOneWire.ParsePairs(wire.StageTwoPrompts[1]);
-        Assert.Equal(20, first.Length);
-        Assert.Single(second);
-        foreach (ScriptedPair pair in first.Concat(second))
+        ScriptedPair[][] batches =
+        [
+            .. wire.StageTwoPrompts.Select(prompt => StageOneWire.ParsePairs(prompt)),
+        ];
+        Assert.Contains(batches, batch => batch.Length == 20);
+        Assert.Contains(batches, batch => batch.Length == 1);
+        ScriptedPair[] allPairs = [.. batches.SelectMany(batch => batch)];
+        foreach (ScriptedPair pair in allPairs)
         {
             Assert.True(pair.Left.Samples.Count <= 2);
             Assert.True(pair.Right.Samples.Count <= 2);
@@ -510,16 +517,127 @@ public sealed partial class OnlineAnalysisRunnerTests
             Assert.True(pair.Right.Aliases.Count <= 12);
         }
 
-        ScriptedSide[] maraSides = first
+        ScriptedSide[] maraSides = allPairs
             .SelectMany(pair => new[] { pair.Left, pair.Right })
             .Where(side => side.Name == "Mara")
             .ToArray();
         Assert.NotEmpty(maraSides);
         Assert.All(maraSides, side => Assert.Equal("1-2, 4", side.Chapters));
-        Assert.Equal([0.0, 0.0], wire.StageTwoTemperatures.Select(temperature => temperature ?? -1));
+        Assert.Equal(2, wire.StageTwoTemperatures.Count);
+        Assert.All(wire.StageTwoTemperatures, temperature => Assert.Equal(0.0, temperature ?? -1));
         WorkerProtocol.AnalysisProgress[] reports = progress.Snapshot();
-        Assert.Contains(reports, report => report.Stage == "stage 2 1/2 batches");
-        Assert.Contains(reports, report => report.Stage == "stage 2 2/2 batches");
+        string[] stageTwoStages =
+        [
+            .. reports
+                .Where(report => report.Stage.StartsWith("stage 2 ", StringComparison.Ordinal))
+                .Select(report => report.Stage),
+        ];
+        Assert.Equal(["stage 2 1/2 batches", "stage 2 2/2 batches"], stageTwoStages);
+    }
+
+    [Fact]
+    public async Task Stage_two_batches_run_concurrently_when_the_wire_cap_allows()
+    {
+        List<SpeakerCluster> clusters = [];
+        for (int index = 0; index < 7; index++)
+        {
+            var cluster = new SpeakerCluster(index, "name" + index, isSystem: false, isFoldable: true);
+            cluster.Add(
+                new StageOneOccurrence(
+                    index,
+                    index,
+                    "S1",
+                    "Name" + index,
+                    ["Aunt May"],
+                    ["Aunt May"],
+                    "female",
+                    false,
+                    [0],
+                    ["sample"],
+                    [new SourceSpan(index, 0, 1)]),
+                index);
+            clusters.Add(cluster);
+        }
+
+        var bothArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int inFlight = 0;
+        int peak = 0;
+        int timedOut = 0;
+        var http = new HttpClient(new ChatHandler(async (_, cancellationToken) =>
+        {
+            int current = Interlocked.Increment(ref inFlight);
+            int seen = Volatile.Read(ref peak);
+            while (current > seen)
+            {
+                int prior = Interlocked.CompareExchange(ref peak, current, seen);
+                if (prior == seen)
+                {
+                    break;
+                }
+
+                seen = prior;
+            }
+
+            if (current == 2)
+            {
+                bothArrived.TrySetResult();
+            }
+
+            if (Volatile.Read(ref timedOut) == 0)
+            {
+                try
+                {
+                    await bothArrived.Task
+                        .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    Volatile.Write(ref timedOut, 1);
+                }
+            }
+
+            Interlocked.Decrement(ref inFlight);
+            string payload = JsonSerializer.Serialize(new
+            {
+                choices = new[]
+                {
+                    new { message = new { content = "{\"results\":[]}" } },
+                },
+            });
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+            };
+        }));
+        using var client = new OnlineWireClient(
+            http,
+            [
+                new OnlineEntry(
+                    "primary",
+                    "https://llm.example.com/v1",
+                    "key",
+                    "model-x",
+                    16000,
+                    8000,
+                    null,
+                    null),
+            ],
+            2,
+            WorkPaths.NewCaseDirectory("stage-two-concurrency"),
+            TimeSpan.FromMinutes(4),
+            null,
+            null);
+
+        IReadOnlyList<SpeakerCluster> linked = await GroundedLinker.LinkAsync(
+            clusters,
+            client,
+            streaming: false,
+            batchCompleted: null,
+            CancellationToken.None);
+
+        Assert.Equal(7, linked.Count);
+        Assert.Equal(2, Volatile.Read(ref peak));
     }
 
     [Fact]

@@ -60,53 +60,282 @@ internal static class GroundedLinker
 
         facts.Sort((left, right) => left.Ordinal.CompareTo(right.Ordinal));
 
-        Dictionary<(int Min, int Max), GroundedCandidate> unique = [];
-        for (int leftIndex = 0; leftIndex < facts.Count; leftIndex++)
+        Dictionary<string, List<int>> foldableByName = new(StringComparer.Ordinal);
+        Dictionary<string, List<int>> aliasOwners = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, List<int>> normalizedNameOwners = new(StringComparer.OrdinalIgnoreCase);
+        List<int> protagonists = [];
+        List<int> namedViewpoints = [];
+        Dictionary<string, List<int>> tokenOwners = new(StringComparer.Ordinal);
+        Dictionary<string, List<int>> allProperTokenOwners = new(StringComparer.Ordinal);
+        Dictionary<string, List<int>> shortTokenOwners = new(StringComparer.Ordinal);
+        Dictionary<string, List<int>> coreOwners = new(StringComparer.Ordinal);
+        Dictionary<string, List<int>> rawAliasCoreOwners = new(StringComparer.Ordinal);
+        Dictionary<string, List<int>> bareRoleOwners = new(StringComparer.Ordinal);
+        for (int index = 0; index < facts.Count; index++)
         {
-            ClusterFacts left = facts[leftIndex];
-            for (int rightIndex = leftIndex + 1; rightIndex < facts.Count; rightIndex++)
+            ClusterFacts fact = facts[index];
+            if (fact.Cluster.IsFoldable)
             {
-                ClusterFacts right = facts[rightIndex];
-                if (left.Cluster.BlockIndices.Overlaps(right.Cluster.BlockIndices)
-                    || HasGenderConflict(left.Genders, right.Genders))
+                AddIndex(foldableByName, fact.NormalizedName, index);
+            }
+
+            AddIndex(normalizedNameOwners, fact.NormalizedName, index);
+            foreach (string alias in fact.AliasSet)
+            {
+                AddIndex(aliasOwners, alias, index);
+            }
+
+            if (fact.IsProtagonist)
+            {
+                protagonists.Add(index);
+            }
+
+            if (fact.HasNamedViewpoint)
+            {
+                namedViewpoints.Add(index);
+            }
+
+            if (fact.Proper)
+            {
+                foreach (string token in fact.Tokens)
                 {
-                    continue;
+                    AddIndex(tokenOwners, token, index);
                 }
 
-                (int Min, int Max) key = (left.Ordinal, right.Ordinal);
-                int gap = SpeakerClusters.ChapterGap(left.Cluster, right.Cluster);
-                Consider(unique, key, left, right, GroundedTrigger.Exact, left.ExactWith(right, gap));
-                Consider(unique, key, left, right, GroundedTrigger.Alias, left.AliasWith(right));
-                Consider(
-                    unique,
-                    key,
-                    left,
-                    right,
-                    GroundedTrigger.Protagonist,
-                    left.ProtagonistWith(right));
-                Consider(unique, key, left, right, GroundedTrigger.Token, left.TokenWith(right));
-                Consider(
-                    unique,
-                    key,
-                    left,
-                    right,
-                    GroundedTrigger.ShortToken,
-                    left.ShortTokenWith(right));
-                Consider(
-                    unique,
-                    key,
-                    left,
-                    right,
-                    GroundedTrigger.Substring,
-                    left.SubstringWith(right));
-                Consider(
-                    unique,
-                    key,
-                    left,
-                    right,
-                    GroundedTrigger.RoleProximity,
-                    left.RoleProximityWith(right, gap));
+                foreach (string token in fact.AllProperTokens)
+                {
+                    AddIndex(allProperTokenOwners, token, index);
+                }
+
+                if (fact.ShortNameToken is not null)
+                {
+                    AddIndex(shortTokenOwners, fact.ShortNameToken, index);
+                }
+
+                if (fact.Core.Length >= 4)
+                {
+                    AddIndex(coreOwners, fact.Core, index);
+                }
+
+                foreach (string core in fact.RawAliasCores)
+                {
+                    AddIndex(rawAliasCoreOwners, core, index);
+                }
             }
+
+            if (fact.IsBareRole)
+            {
+                AddIndex(bareRoleOwners, fact.Core, index);
+            }
+        }
+
+        HashSet<(int Left, int Right)> pairs = [];
+        void AddPair(int first, int second)
+        {
+            if (first == second)
+            {
+                return;
+            }
+
+            pairs.Add(first < second ? (first, second) : (second, first));
+        }
+
+        foreach (List<int> owners in foldableByName.Values)
+        {
+            for (int left = 0; left < owners.Count; left++)
+            {
+                for (int right = left + 1; right < owners.Count; right++)
+                {
+                    AddPair(owners[left], owners[right]);
+                }
+            }
+        }
+
+        for (int index = 0; index < facts.Count; index++)
+        {
+            ClusterFacts fact = facts[index];
+            foreach (string alias in fact.AliasSet)
+            {
+                if (aliasOwners.TryGetValue(alias, out List<int>? aliasMatches))
+                {
+                    foreach (int other in aliasMatches)
+                    {
+                        AddPair(index, other);
+                    }
+                }
+
+                if (normalizedNameOwners.TryGetValue(alias, out List<int>? namedMatches))
+                {
+                    foreach (int other in namedMatches)
+                    {
+                        AddPair(index, other);
+                    }
+                }
+            }
+
+            if (aliasOwners.TryGetValue(fact.NormalizedName, out List<int>? normalizedAliasMatches))
+            {
+                foreach (int other in normalizedAliasMatches)
+                {
+                    AddPair(index, other);
+                }
+            }
+        }
+
+        foreach (int protagonist in protagonists)
+        {
+            foreach (int viewpoint in namedViewpoints)
+            {
+                AddPair(protagonist, viewpoint);
+            }
+        }
+
+        for (int index = 0; index < facts.Count; index++)
+        {
+            ClusterFacts fact = facts[index];
+            if (!fact.Proper)
+            {
+                continue;
+            }
+
+            foreach (string token in fact.Tokens)
+            {
+                if (tokenOwners.TryGetValue(token, out List<int>? tokenMatches))
+                {
+                    foreach (int other in tokenMatches)
+                    {
+                        AddPair(index, other);
+                    }
+                }
+            }
+        }
+
+        for (int index = 0; index < facts.Count; index++)
+        {
+            ClusterFacts fact = facts[index];
+            if (!fact.Proper)
+            {
+                continue;
+            }
+
+            if (fact.ShortNameToken is not null
+                && allProperTokenOwners.TryGetValue(
+                    fact.ShortNameToken,
+                    out List<int>? allProperMatches))
+            {
+                foreach (int other in allProperMatches)
+                {
+                    AddPair(index, other);
+                }
+            }
+
+            foreach (string token in fact.AllProperTokens)
+            {
+                if (shortTokenOwners.TryGetValue(token, out List<int>? shortTokenMatches))
+                {
+                    foreach (int other in shortTokenMatches)
+                    {
+                        AddPair(index, other);
+                    }
+                }
+            }
+        }
+
+        foreach ((string core, List<int> outerOwners) in coreOwners)
+        {
+            for (int start = 0; start + 4 <= core.Length; start++)
+            {
+                for (int length = 4; start + length <= core.Length; length++)
+                {
+                    if (!coreOwners.TryGetValue(
+                        core.Substring(start, length),
+                        out List<int>? innerOwners))
+                    {
+                        continue;
+                    }
+
+                    foreach (int outer in outerOwners)
+                    {
+                        foreach (int inner in innerOwners)
+                        {
+                            AddPair(outer, inner);
+                        }
+                    }
+                }
+            }
+        }
+
+        for (int index = 0; index < facts.Count; index++)
+        {
+            ClusterFacts fact = facts[index];
+            if (fact.IsBareRole
+                && rawAliasCoreOwners.TryGetValue(fact.Core, out List<int>? properMatches))
+            {
+                foreach (int other in properMatches)
+                {
+                    AddPair(index, other);
+                }
+            }
+
+            if (fact.Proper)
+            {
+                foreach (string core in fact.RawAliasCores)
+                {
+                    if (bareRoleOwners.TryGetValue(core, out List<int>? bareMatches))
+                    {
+                        foreach (int other in bareMatches)
+                        {
+                            AddPair(index, other);
+                        }
+                    }
+                }
+            }
+        }
+
+        Dictionary<(int Min, int Max), GroundedCandidate> unique = [];
+        foreach ((int leftIndex, int rightIndex) in pairs)
+        {
+            ClusterFacts left = facts[leftIndex];
+            ClusterFacts right = facts[rightIndex];
+            if (left.Cluster.BlockIndices.Overlaps(right.Cluster.BlockIndices)
+                || HasGenderConflict(left.Genders, right.Genders))
+            {
+                continue;
+            }
+
+            (int Min, int Max) key = (left.Ordinal, right.Ordinal);
+            int gap = SpeakerClusters.ChapterGap(left.Cluster, right.Cluster);
+            Consider(unique, key, left, right, GroundedTrigger.Exact, left.ExactWith(right, gap));
+            Consider(unique, key, left, right, GroundedTrigger.Alias, left.AliasWith(right));
+            Consider(
+                unique,
+                key,
+                left,
+                right,
+                GroundedTrigger.Protagonist,
+                left.ProtagonistWith(right));
+            Consider(unique, key, left, right, GroundedTrigger.Token, left.TokenWith(right));
+            Consider(
+                unique,
+                key,
+                left,
+                right,
+                GroundedTrigger.ShortToken,
+                left.ShortTokenWith(right));
+            Consider(
+                unique,
+                key,
+                left,
+                right,
+                GroundedTrigger.Substring,
+                left.SubstringWith(right));
+            Consider(
+                unique,
+                key,
+                left,
+                right,
+                GroundedTrigger.RoleProximity,
+                left.RoleProximityWith(right, gap));
         }
 
         List<GroundedCandidate> ordered = [.. unique.Values];
@@ -126,9 +355,9 @@ internal static class GroundedLinker
     }
 
     /// <summary>
-    /// Sends the capped candidates in batches of twenty, retries each batch once, and merges the
-    /// accepted pairs under complete linkage. Cancellation propagates; every other Stage 2 failure
-    /// resolves that batch as no_match.
+    /// Sends the capped candidates in concurrent batches of twenty bounded by the wire concurrency
+    /// cap, retries each batch once, and merges the accepted pairs under complete linkage.
+    /// Cancellation propagates; every other Stage 2 failure resolves that batch as no_match.
     /// </summary>
     internal static async Task<IReadOnlyList<SpeakerCluster>> LinkAsync(
         IReadOnlyList<SpeakerCluster> clusters,
@@ -147,40 +376,61 @@ internal static class GroundedLinker
             return ordered;
         }
 
+        int batchCount = (candidates.Count + BatchSize - 1) / BatchSize;
+        var outcomes = new (HashSet<string> Accepted, HashSet<string> Rejected)[batchCount];
+        int completed = 0;
+        object progressGate = new();
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, batchCount),
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Max(1, wire.MaxConcurrency),
+                CancellationToken = cancellationToken,
+            },
+            async (batchIndex, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                int start = batchIndex * BatchSize;
+                int length = Math.Min(BatchSize, candidates.Count - start);
+                List<GroundedCandidate> batch = new(length);
+                for (int offset = 0; offset < length; offset++)
+                {
+                    batch.Add(candidates[start + offset]);
+                }
+
+                outcomes[batchIndex] = await AskAsync(
+                    batch,
+                    batchIndex + 1,
+                    wire,
+                    streaming,
+                    token).ConfigureAwait(false);
+                lock (progressGate)
+                {
+                    int done = Interlocked.Increment(ref completed);
+                    batchCompleted?.Invoke(done, batchCount);
+                }
+            }).ConfigureAwait(false);
+
         List<GroundedCandidate> accepted = [];
         List<GroundedCandidate> rejected = [];
-        int batchCount = (candidates.Count + BatchSize - 1) / BatchSize;
+        // Merge is order-sensitive, so flatten by batch index and offset, not completion order.
         for (int batchIndex = 0; batchIndex < batchCount; batchIndex++)
         {
-            cancellationToken.ThrowIfCancellationRequested();
             int start = batchIndex * BatchSize;
             int length = Math.Min(BatchSize, candidates.Count - start);
-            List<GroundedCandidate> batch = new(length);
+            (HashSet<string> acceptedIds, HashSet<string> rejectedIds) = outcomes[batchIndex];
             for (int offset = 0; offset < length; offset++)
-            {
-                batch.Add(candidates[start + offset]);
-            }
-
-            (HashSet<string> acceptedIds, HashSet<string> rejectedIds) = await AskAsync(
-                batch,
-                batchIndex + 1,
-                wire,
-                streaming,
-                cancellationToken).ConfigureAwait(false);
-            for (int offset = 0; offset < batch.Count; offset++)
             {
                 string pairId = PairId(offset);
                 if (acceptedIds.Contains(pairId))
                 {
-                    accepted.Add(batch[offset]);
+                    accepted.Add(candidates[start + offset]);
                 }
                 else if (rejectedIds.Contains(pairId))
                 {
-                    rejected.Add(batch[offset]);
+                    rejected.Add(candidates[start + offset]);
                 }
             }
-
-            batchCompleted?.Invoke(batchIndex + 1, batchCount);
         }
 
         return Merge(ordered, accepted, rejected);
@@ -369,6 +619,18 @@ internal static class GroundedLinker
     private static bool HasGenderConflict(HashSet<string> left, HashSet<string> right) =>
         (left.Contains("male") && right.Contains("female"))
         || (left.Contains("female") && right.Contains("male"));
+
+    /// <summary>Appends one fact index to the postings list for a key.</summary>
+    private static void AddIndex(Dictionary<string, List<int>> index, string key, int owner)
+    {
+        if (!index.TryGetValue(key, out List<int>? owners))
+        {
+            owners = [];
+            index[key] = owners;
+        }
+
+        owners.Add(owner);
+    }
 
     private static void Consider(
         Dictionary<(int Min, int Max), GroundedCandidate> unique,
@@ -571,7 +833,8 @@ internal static class GroundedLinker
 
         internal string? ShortNameToken { get; }
 
-        private bool IsBareRole => !Proper && !IsProtagonist;
+        /// <summary>True when the fact is neither proper nor the protagonist.</summary>
+        internal bool IsBareRole => !Proper && !IsProtagonist;
 
         internal bool ExactWith(ClusterFacts other, int gap) =>
             Cluster.IsFoldable

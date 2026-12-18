@@ -74,12 +74,80 @@ public sealed class GroundedLinkerTests
         Assert.Contains("\"trigger\":\"token\"", StageTwoPrompt.BuildPairsJson([candidate]));
     }
 
+    [Fact]
+    public void Candidate_generation_covers_every_trigger_and_orders_by_rank()
+    {
+        IReadOnlyList<GroundedCandidate> candidates = GroundedLinker.BuildCandidates(
+        [
+            Cluster(0, "Mara", 0),
+            Cluster(1, "Alice", 1, aliases: ["Aunt May"]),
+            Cluster(2, "Beth", 2, aliases: ["aunt may"]),
+            Cluster(3, "Mara", 3),
+            Cluster(4, "Olga Stone", 4),
+            Cluster(5, "Olga Vale", 5),
+            Cluster(6, "Fan", 6),
+            Cluster(7, "Brother Fan", 7),
+            Cluster(8, "Protagonist", 8),
+            Cluster(9, "Elara", 9, viewpoint: true),
+            Cluster(10, "Alexander", 10),
+            Cluster(11, "Xander", 11),
+            Cluster(12, "the majordomo", 12, proper: false),
+            Cluster(13, "Otto", 13, aliases: ["Majordomo"]),
+        ]);
+
+        Assert.Equal(
+            [
+                GroundedTrigger.Exact,
+                GroundedTrigger.Alias,
+                GroundedTrigger.Protagonist,
+                GroundedTrigger.Token,
+                GroundedTrigger.ShortToken,
+                GroundedTrigger.Substring,
+                GroundedTrigger.RoleProximity,
+            ],
+            candidates.Select(candidate => candidate.Trigger));
+        Assert.Equal(
+            [(0, 3), (1, 2), (8, 9), (4, 5), (6, 7), (10, 11), (12, 13)],
+            candidates.Select(candidate => candidate.OrdinalKey));
+        Assert.All(candidates, candidate => Assert.Equal(2, candidate.CombinedPassages));
+    }
+
+    [Theory]
+    [InlineData("Alexander", "Xander")]
+    [InlineData("Xander", "Alexander")]
+    public void Substring_pairs_containment_in_both_directions(string left, string right)
+    {
+        GroundedCandidate candidate = Assert.Single(GroundedLinker.BuildCandidates(
+            [Cluster(0, left, 0), Cluster(1, right, 1)]));
+
+        Assert.Equal(GroundedTrigger.Substring, candidate.Trigger);
+    }
+
+    [Fact]
+    public void Shared_block_and_gender_conflict_exclude_candidates()
+    {
+        Assert.Empty(GroundedLinker.BuildCandidates(
+        [
+            Cluster(0, "Alice", 0, aliases: ["Aunt May"]),
+            Cluster(1, "Beth", 0, aliases: ["aunt may"]),
+        ]));
+        Assert.Empty(GroundedLinker.BuildCandidates(
+        [
+            Cluster(0, "Mara", 0, gender: "female"),
+            Cluster(4, "Mara", 4, gender: "male"),
+        ]));
+    }
+
     private static SpeakerCluster Cluster(
         int ordinal,
         string name,
         int blockIndex,
-        bool proper = true)
+        bool proper = true,
+        string gender = "female",
+        string[]? aliases = null,
+        bool viewpoint = false)
     {
+        string[] aliasList = aliases ?? [];
         var cluster = new SpeakerCluster(ordinal, name.ToLowerInvariant(), isSystem: false, isFoldable: true);
         cluster.Add(
             new StageOneOccurrence(
@@ -87,10 +155,10 @@ public sealed class GroundedLinkerTests
                 ordinal,
                 "S" + ordinal,
                 name,
-                [],
-                [],
-                "female",
-                false,
+                aliasList,
+                aliasList,
+                gender,
+                viewpoint,
                 [0],
                 ["sample"],
                 [new SourceSpan(ordinal, 0, 1)],
