@@ -28,9 +28,11 @@ internal sealed partial class PreviewWarmup(
     PreviewWorkPriority priority,
     Func<bool> conversionInFlight,
     Func<CancellationToken, Task> waitForConversionIdle,
-    Action<Action> marshal)
+    Action<Action> marshal,
+    Action<Action>? post = null)
 {
     private readonly object _gate = new();
+    private readonly Action<Action> _post = post ?? marshal;
 
     // The pass that owns the pump task right now, and the request queued behind it. The pump task
     // is the one owner of the loop: it starts the queued request when the current pass ends and
@@ -350,7 +352,7 @@ internal sealed partial class PreviewWarmup(
                     return;
                 string message = $"Preview warm-up stopped for {providerId}: {outcome.Message}";
                 Log.Warning("Preview warm-up stopped for {Provider} after {Completed} of {Total} previews: {Reason}", providerId, Completed, Total, outcome.Message);
-                marshal(() => ProviderFailed?.Invoke(message));
+                _post(() => ProviderFailed?.Invoke(message));
                 return;
             }
         }
@@ -367,7 +369,7 @@ internal sealed partial class PreviewWarmup(
             return;
         string line = $"Preview warm-up skipped {string.Join(", ", skippedVoiceIds)} for {providerId}.";
         Log.Warning("Preview warm-up skipped {Count} previews for {Provider}.", skippedVoiceIds.Length, providerId);
-        marshal(() => VoicesSkipped?.Invoke(line));
+        _post(() => VoicesSkipped?.Invoke(line));
     }
 
     /// <summary>
@@ -401,7 +403,7 @@ internal sealed partial class PreviewWarmup(
         catch (Exception failure) when (IsRejectedVoice(failure))
         {
             string reason = failure.Message;
-            marshal(() => VoiceFailed?.Invoke(voice.Voice, reason));
+            _post(() => VoiceFailed?.Invoke(voice.Voice, reason));
             return ItemOutcome.Skipped;
         }
         catch (Exception failure)
@@ -409,7 +411,7 @@ internal sealed partial class PreviewWarmup(
             return ItemOutcome.Failed(failure.Message);
         }
         CountCompleted();
-        marshal(() => VoiceSucceeded?.Invoke(voice.Voice));
+        _post(() => VoiceSucceeded?.Invoke(voice.Voice));
         return ItemOutcome.Recorded;
     }
 
@@ -501,5 +503,5 @@ internal sealed partial class PreviewWarmup(
         RaiseProgress();
     }
 
-    private void RaiseProgress() => marshal(() => ProgressChanged?.Invoke());
+    private void RaiseProgress() => _post(() => ProgressChanged?.Invoke());
 }

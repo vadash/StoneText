@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using StoneText.App.Previews;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
@@ -258,6 +259,72 @@ public sealed partial class PreviewWarmupTests
     }
 
     [Fact]
+    public async Task Stop_does_not_wait_on_a_synchronous_marshal_while_the_pass_runs()
+    {
+        string dataRoot = DataRoot("warmup-stop-post");
+        int uiThread = Environment.CurrentManagedThreadId;
+        using var release = new ManualResetEventSlim(false);
+        int blockedMarshals = 0;
+        void Marshal(Action action)
+        {
+            if (Environment.CurrentManagedThreadId == uiThread)
+            {
+                action();
+                return;
+            }
+            Interlocked.Increment(ref blockedMarshals);
+            release.Wait(TimeSpan.FromSeconds(30));
+            action();
+        }
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        ScriptedProvider edge = new(
+            EmptyCatalog(),
+            (request, settings, cancellation) =>
+            {
+                if (Interlocked.Increment(ref calls) == 1)
+                    return ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10)(request, settings, cancellation);
+                secondEntered.TrySetResult();
+                using CancellationTokenRegistration registration = cancellation.Register(
+                    () => cancellationObserved.TrySetResult());
+                cancellation.WaitHandle.WaitOne(TimeSpan.FromSeconds(10));
+                cancellation.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("A cancelled synthesis never returns a recording.");
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(2));
+        TtsProviderRegistry providers = Registry(edge);
+        PreviewWarmup warmup = Warmup(
+            Store(dataRoot, providers),
+            providers,
+            new PreviewWorkPriority(),
+            marshal: Marshal,
+            post: action => action());
+
+        warmup.Start(Catalog(Aria, Ryan), ["edge"], Revisions("edge"), DefaultAccents, []);
+        await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        uiThread = Environment.CurrentManagedThreadId;
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            warmup.Stop();
+            stopwatch.Stop();
+        }
+        finally
+        {
+            release.Set();
+        }
+        await warmup.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(
+            stopwatch.Elapsed < TimeSpan.FromSeconds(5),
+            $"Stop waited {stopwatch.Elapsed} on the synchronous marshal.");
+        Assert.Equal(0, Volatile.Read(ref blockedMarshals));
+        Assert.True(cancellationObserved.Task.IsCompletedSuccessfully);
+        Assert.False(warmup.IsRunning);
+    }
+
+    [Fact]
     public async Task A_start_during_a_pass_runs_after_it_without_cancelling_its_synthesis()
     {
         string dataRoot = DataRoot("warmup-queued");
@@ -366,7 +433,9 @@ public sealed partial class PreviewWarmupTests
         TtsProviderRegistry providers,
         PreviewWorkPriority priority,
         Func<bool>? conversionInFlight = null,
-        Func<CancellationToken, Task>? waitForConversionIdle = null)
+        Func<CancellationToken, Task>? waitForConversionIdle = null,
+        Action<Action>? marshal = null,
+        Action<Action>? post = null)
     {
         return new PreviewWarmup(
             store,
@@ -374,7 +443,8 @@ public sealed partial class PreviewWarmupTests
             priority,
             conversionInFlight ?? (() => false),
             waitForConversionIdle ?? (_ => Task.CompletedTask),
-            action => action());
+            marshal ?? (action => action()),
+            post);
     }
 
     private static TtsCatalogResult Catalog(params VoiceReference[] voices) =>

@@ -75,6 +75,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private readonly ConfigDocument _document;
     private readonly PreviewAudition _audition;
     private readonly Action<Action> _marshal;
+    private readonly Action<Action> _post;
     private readonly Activity.IActivitySink? _activity;
     private readonly Dispatcher _dispatcher;
 
@@ -108,6 +109,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// <paramref name="activity"/> receives the screen's facts: the catalog's voice count after
     /// a read, the warm-up pass's start and end, and each randomize press's filled count. Null
     /// keeps the screen silent for callers that bind no dock.
+    /// <paramref name="post"/> queues background notifications without waiting for the UI thread;
+    /// null falls back to <paramref name="marshal"/>, so tests stay inline.
     /// </summary>
     public CastingViewModel(
         BookWorkflow workflow,
@@ -115,12 +118,14 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         Action<Action> marshal,
         IPreviewPlayer player,
         ConfigDocument document,
-        Activity.IActivitySink? activity = null)
+        Activity.IActivitySink? activity = null,
+        Action<Action>? post = null)
     {
         _workflow = workflow;
         _providers = providers;
         _document = document;
         _marshal = marshal;
+        _post = post ?? marshal;
         _activity = activity;
         _dispatcher = Dispatcher.CurrentDispatcher;
         _store = new PreviewStore(new PreviewCache(workflow.DataRoot), providers, PreviewSentence);

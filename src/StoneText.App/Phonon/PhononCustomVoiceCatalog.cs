@@ -229,6 +229,7 @@ internal sealed class PhononCustomVoiceCatalog
     private string? StageTensor(PhononCustomVoiceFolder folder)
     {
         string destination = Path.Combine(_stageRoot, "voices", folder.VoiceId + ".safetensors");
+        string? temp = null;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -238,14 +239,22 @@ internal sealed class PhononCustomVoiceCatalog
                 || existing.Length != source.Length
                 || existing.LastWriteTimeUtc != source.LastWriteTimeUtc)
             {
-                File.Copy(folder.AssetPath!, destination, overwrite: true);
-                File.SetLastWriteTimeUtc(destination, source.LastWriteTimeUtc);
+                temp = AtomicFile.TemporarySibling(destination);
+                File.Copy(folder.AssetPath!, temp);
+                File.SetLastWriteTimeUtc(temp, source.LastWriteTimeUtc);
+                AtomicFile.Replace(temp, destination);
+                temp = null;
             }
             return destination;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
             return null;
+        }
+        finally
+        {
+            if (temp is not null)
+                AtomicFile.DeleteQuietly(temp);
         }
     }
 

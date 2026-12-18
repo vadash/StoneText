@@ -22,6 +22,39 @@ public sealed class ChapterBlockPlannerTests
         Assert.Equal(40, ChapterBlockPlanner.TargetKeyedLines);
         Assert.Equal(55, ChapterBlockPlanner.HardCapKeyedLines);
         Assert.Equal(20, ChapterBlockPlanner.OverlapSentenceCount);
+        Assert.Equal(2500, ChapterBlockPlanner.PromptOverheadTokens);
+    }
+
+    [Fact]
+    public void Plan_with_a_small_input_token_budget_keeps_blocks_overhead_safe()
+    {
+        const int maxInputTokens = 5000;
+        int budget = maxInputTokens - ChapterBlockPlanner.PromptOverheadTokens;
+        Chapter chapter = LongChapter(0, 50, quoted: true, fill: 900);
+
+        IReadOnlyList<ChapterBlock> normal = ChapterBlockPlanner.Plan([chapter]);
+        IReadOnlyList<ChapterBlock> small = ChapterBlockPlanner.Plan([chapter], maxInputTokens);
+
+        Assert.True(small.Count > normal.Count);
+        Assert.All(small, block => Assert.True(Tokens(block) <= budget));
+        Assert.All(
+            small,
+            block => Assert.True(Tokens(block) + ChapterBlockPlanner.PromptOverheadTokens <= maxInputTokens));
+        Assert.All(small, block => Assert.True(KeyedCount(block) <= ChapterBlockPlanner.TargetKeyedLines));
+        Assert.Equal(
+            SentenceSplitter.SplitIntoSentences(chapter.Text).Count,
+            small.Sum(block => block.Sentences.Count));
+    }
+
+    [Fact]
+    public void Plan_with_a_normal_input_token_budget_keeps_the_default_packing()
+    {
+        Chapter chapter = LongChapter(0, 100, quoted: true);
+
+        IReadOnlyList<ChapterBlock> defaults = ChapterBlockPlanner.Plan([chapter]);
+        IReadOnlyList<ChapterBlock> explicitBudget = ChapterBlockPlanner.Plan([chapter], 16000);
+
+        Assert.Equal(Describe(defaults), Describe(explicitBudget));
     }
 
     [Fact]

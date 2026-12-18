@@ -243,6 +243,18 @@ public sealed partial class BookWorkflow
     /// <summary>Starts the single-flight analysis run owned by the book state.</summary>
     internal BookState.RunScope BeginAnalysisRun() => _state.BeginAnalysisRun();
 
+    /// <summary>
+    /// Subscribes a close-drain callback for an active analysis run, atomically with the active
+    /// check, and returns false when no run is active.
+    /// </summary>
+    internal bool TryBeginAnalysisDrain(Action onSettled) => _state.TryBeginAnalysisDrain(onSettled);
+
+    /// <summary>
+    /// Subscribes a close-drain callback for an active conversion run, atomically with the active
+    /// check, and returns false when no run is active.
+    /// </summary>
+    internal bool TryBeginConversionDrain(Action onSettled) => _state.TryBeginConversionDrain(onSettled);
+
     /// <summary>Graceful-first cancellation of the running analysis; a no-op when idle.</summary>
     public void CancelAnalysis() => _state.CancelAnalysis();
 

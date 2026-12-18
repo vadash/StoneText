@@ -59,6 +59,7 @@ internal sealed partial class ConversionRun
         CommittedAudioFacts facts = accepted.Facts;
         NativeAudioInfo info = facts.Measured;
 
+        CommittedChunk committed;
         lock (_commitLock)
         {
             if (StopRequested)
@@ -108,10 +109,9 @@ internal sealed partial class ConversionRun
                     ConversionJson.SerializeToUtf8(new ChunkRecordDocument(1, _recovery.ConversionId, entry)),
                     overwrite: false);
                 _recovery.CommitChunk(entry);
-                var committed = new CommittedChunk(
+                committed = new CommittedChunk(
                     chunk, entry.RelativeNativePath, entry.ContentSha256, entry.DurationSeconds, voice);
                 _committedChunks[chunk.Index] = committed;
-                _committed?.Invoke(committed);
             }
             catch
             {
@@ -119,9 +119,16 @@ internal sealed partial class ConversionRun
                 AtomicFile.DeleteQuietly(recordPath);
                 throw;
             }
-
-            return true;
         }
+
+        if (_committed is not null)
+        {
+            // The commit lock is released first so a callback failure cannot roll back the commit.
+            // A separate gate keeps callbacks serialized for the runner's non-atomic progress count.
+            lock (_committedCallbackLock)
+                _committed(committed);
+        }
+        return true;
     }
 
     private void RecordFailure(Exception failure, SynthesisChunk chunk)

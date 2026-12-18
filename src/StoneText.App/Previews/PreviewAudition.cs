@@ -270,8 +270,13 @@ internal sealed class PreviewAudition
             cancellation = _cancellation;
             _cancellation = null;
         }
-        cancellation?.Cancel();
-        cancellation?.Dispose();
+        try
+        {
+            cancellation?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
         _player.Close();
         lock (_gate)
         {

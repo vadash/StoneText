@@ -41,6 +41,7 @@ internal sealed partial class ConversionRun
     private readonly Action<string>? _popKept;
 
     private readonly object _commitLock = new();
+    private readonly object _committedCallbackLock = new();
     private readonly Dictionary<int, CommittedChunk> _committedChunks = [];
     private readonly HashSet<int> _alreadyCommitted = [];
     private ConversionFailedException? _failure;
@@ -127,10 +128,27 @@ internal sealed partial class ConversionRun
             _recovery.WriteFailureBestEffort(failure: null);
             throw new OperationCanceledException("The conversion was cancelled.", _cancellation.Token);
         }
-        if (!IdentityHolds(null))
+        ConversionFailedException? finalIdentityFailure = null;
+        try
         {
-            _recovery.WriteFailureBestEffort(RecoveryFailureFor(_failure!));
-            throw _failure!;
+            if (!IdentityHolds(null))
+                finalIdentityFailure = _failure;
+        }
+        catch (ConversionFailedException thrown)
+        {
+            finalIdentityFailure = thrown;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            finalIdentityFailure = new ConversionFailedException(ConversionStage.Synthesis, ex.Message);
+        }
+        if (finalIdentityFailure is not null)
+        {
+            Interlocked.CompareExchange(ref _failure, finalIdentityFailure, null);
+            RequestStop();
+            ConversionFailedException failure = _failure!;
+            _recovery.WriteFailureBestEffort(RecoveryFailureFor(failure));
+            throw failure;
         }
 
         lock (_commitLock)
@@ -227,11 +245,11 @@ internal sealed partial class ConversionRun
             SynthesisChunk? chunk = next();
             if (chunk is null)
                 return;
-            if (!IdentityHolds(chunk))
-                return;
 
             try
             {
+                if (!IdentityHolds(chunk))
+                    return;
                 if (!await SynthesizeAndCommitAsync(chunk).ConfigureAwait(false))
                     return;
             }

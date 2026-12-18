@@ -303,7 +303,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             AnalysisResult result = SelectedAttributionSource == AttributionSource.Online
                 ? await Task.Run(
                     () => RunOnline(analysisProgress, _analysisRun.Token),
-                    _analysisRun.Token).ConfigureAwait(true)
+                    CancellationToken.None).ConfigureAwait(true)
                 : await Task.Run(
                     () => _workflow.Analyze(
                         progress: analysisProgress,
@@ -315,7 +315,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                             UpdateAnalysisHeader();
                         }),
                         cancellationToken: _analysisRun.Token),
-                    _analysisRun.Token).ConfigureAwait(true);
+                    CancellationToken.None).ConfigureAwait(true);
             _marshal(() =>
             {
                 AnalysisStage = "complete";

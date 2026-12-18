@@ -185,15 +185,15 @@ internal sealed partial class ConversionExportRun
         try
         {
             EncodedPart encoded = _encoder.Encode(request, _cancellation);
-            bool chainRan = chain.Length != 0 && _encoder is BundledOpusPartEncoder;
             // The encode can outlive the cancellation that stopped the conversion, so its late
             // result must not be moved or recorded.
             _cancellation.ThrowIfCancellationRequested();
             string hash = AtomicFile.Sha256HexOfFile(temporary);
             double memberDuration = inputs.Sum(input => input.DurationSeconds) + gaps.Sum() / 1000.0;
-            CommittedPartExpectation expectation = chainRan
-                ? new CommittedPartExpectation(part.FileName, encoded.DurationSeconds, inputs.Count)
-                : new CommittedPartExpectation(part.FileName, memberDuration, inputs.Count);
+            double leadingSilenceAllowance =
+                policy.SilenceRemovalEnabled && inputs.Count > 0 ? inputs[0].DurationSeconds : 0;
+            CommittedPartExpectation expectation = new(
+                part.FileName, memberDuration, inputs.Count, leadingSilenceAllowance);
             if (CommittedAudio.VerifyPart(
                     encoded,
                     hash,

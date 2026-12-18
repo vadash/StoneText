@@ -297,7 +297,6 @@ internal static class VoiceClipPacker
             if (used[seed])
                 continue;
             double seedDuration = pieces[seed].Duration;
-            used[seed] = true;
             if (seedDuration + 2 * JoinSeconds > MaxClipSeconds + Epsilon)
                 continue;
 
@@ -326,13 +325,14 @@ internal static class VoiceClipPacker
                 if (total + Epsilon >= MinClipSeconds && next > PreferredMaxClipSeconds + Epsilon)
                     break;
                 selected.Add(best);
-                used[best] = true;
                 total = next;
                 last = best;
             }
 
             if (total + Epsilon < MinClipSeconds)
                 continue;
+            foreach (int index in selected)
+                used[index] = true;
             clips.Add(new VoicePackedClip(
                 clips.Count, selected.Select(index => pieces[index]).ToList()));
         }

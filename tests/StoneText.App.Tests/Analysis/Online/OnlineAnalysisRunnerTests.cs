@@ -1055,6 +1055,64 @@ public sealed partial class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task All_terminal_entries_fail_blocks_without_aborting_the_wave()
+    {
+        const string first = "\"One,\" said Alice.";
+        const string second = "\"Two,\" said Corin.";
+        int retries = 0;
+        var wire = new StageOneWire(_ => throw new InvalidOperationException("No prompt expected."))
+        {
+            ForcedStatus = HttpStatusCode.Unauthorized,
+            RetryDelay = (_, _) =>
+            {
+                if (Interlocked.Increment(ref retries) > 2)
+                {
+                    throw new InvalidOperationException("Terminal entries were retried.");
+                }
+
+                return Task.CompletedTask;
+            },
+        };
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [new Chapter(0, first), new Chapter(1, second)],
+                Options(wire.AppDirectory));
+
+        Assert.Empty(result.Characters);
+        Assert.Equal(
+            [new FailedAnalysisBlock(0, 0), new FailedAnalysisBlock(1, 1)],
+            result.FailedBlocks);
+        Assert.Equal(
+            [first, second],
+            SpanTexts(
+                new Dictionary<int, string> { [0] = first, [1] = second },
+                result.UnknownSpans));
+        Assert.Equal(0, retries);
+    }
+
+    [Fact]
+    public async Task Runner_plans_blocks_against_the_wire_max_input_tokens()
+    {
+        Chapter chapter = new(0, LongChapter(0));
+        IReadOnlyList<ChapterBlock> small = ChapterBlockPlanner.Plan([chapter], 5000);
+        IReadOnlyList<ChapterBlock> normal = ChapterBlockPlanner.Plan([chapter]);
+        Assert.True(small.Count > normal.Count);
+        var wire = new StageOneWire(lines => AlternatingReply(
+            lines,
+            new ScriptedSpeaker("S1", "Grant", "male"),
+            new ScriptedSpeaker("S2", "Vora", "female")))
+        {
+            MaxInputTokens = 5000,
+        };
+
+        await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([chapter], Options(wire.AppDirectory, 8));
+
+        Assert.Equal(small.Count, PromptsForChapter(wire.UserPrompts, 0).Length);
+    }
+
+    [Fact]
     public async Task Cancellation_propagates_instead_of_becoming_an_analysis_failure()
     {
         const string first = "\"One,\" said Alice.";
@@ -2072,20 +2130,48 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         internal Func<IReadOnlyList<ScriptedPair>, string>? RespondStageTwo { get; set; }
 
+        internal HttpStatusCode? ForcedStatus { get; set; }
+
+        internal Func<TimeSpan, CancellationToken, Task>? RetryDelay { get; set; }
+
+        internal int MaxInputTokens { get; set; } = 16000;
+
         internal OnlineWireClient ClientFactory(int cap, string directory)
         {
             var http = new HttpClient(new ChatHandler(SendAsync));
             return new OnlineWireClient(
                 http,
-                [new OnlineEntry("primary", "https://llm.example.com/v1", "key", "model-x", 16000, 8000, null, null)],
+                [
+                    new OnlineEntry(
+                        "primary",
+                        "https://llm.example.com/v1",
+                        "key",
+                        "model-x",
+                        MaxInputTokens,
+                        8000,
+                        null,
+                        null),
+                ],
                 cap,
-                directory);
+                directory,
+                TimeSpan.FromMinutes(4),
+                null,
+                RetryDelay);
         }
 
         private async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            if (ForcedStatus is { } forcedStatus)
+            {
+                string error = JsonSerializer.Serialize(new { error = new { message = "forced", code = "forced" } });
+                return new HttpResponseMessage(forcedStatus)
+                {
+                    Content = new StringContent(error, Encoding.UTF8, "application/json"),
+                };
+            }
+
             string body = request.Content is null
                 ? ""
                 : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);

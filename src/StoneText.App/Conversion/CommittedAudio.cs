@@ -186,8 +186,13 @@ internal static class CommittedAudio
     /// recorded content and measure the recorded codec, sample rate, channels, and duration within
     /// the one tolerance. The recorded container is the output policy's name for the format, not
     /// what the encoder probes, so it is never compared. A freshly encoded part claims nothing
-    /// recorded, so it is judged only against its members' total duration: a positive duration
-    /// within tolerance of that total proves the encode kept the ordered chunk audio. Anything
+    /// recorded, so it is judged only against its members' total duration: a positive duration no
+    /// greater than that total plus the one tolerance, and no smaller than that total minus the
+    /// tolerance and the allowed leading-silence shortening, proves the encode kept the ordered
+    /// chunk audio. The tolerance absorbs Ogg Opus framing, which adds only a few milliseconds, and
+    /// the chain's filter rounding. Silence removal trims only the start of the concatenated
+    /// stream, so a chain that ran it may shorten the part by no more than its first member's
+    /// duration; every other chain filter keeps the duration inside the one tolerance. Anything
     /// else is repairable.
     /// </summary>
     internal static CommittedPartVerdict VerifyPart(
@@ -224,8 +229,12 @@ internal static class CommittedAudio
         double memberDuration = expectation.MemberDurationSeconds
             ?? throw new ArgumentException(
                 "A freshly encoded part must supply its members' total duration.", nameof(expectation));
+        double shorteningAllowance = Math.Max(0, expectation.LeadingSilenceAllowanceSeconds);
+        double minimum = memberDuration - DurationToleranceSeconds - shorteningAllowance;
+        double maximum = memberDuration + DurationToleranceSeconds;
         if (measured.DurationSeconds <= 0
-            || Math.Abs(measured.DurationSeconds - memberDuration) > DurationToleranceSeconds)
+            || measured.DurationSeconds < minimum
+            || measured.DurationSeconds > maximum)
         {
             return new CommittedPartVerdict.Repair(
                 $"Part {expectation.FileName} measures {measured.DurationSeconds:0.###} s but its "
@@ -237,9 +246,10 @@ internal static class CommittedAudio
 
     /// <summary>
     /// The first pop the decoded audio carries, in seconds, or null when it carries none. A decode
-    /// the gate cannot read is no evidence of a pop: the file already measured as the frozen
-    /// format, so re-synthesizing it would spend a request on intact audio. A cancellation is not
-    /// a decode failure and propagates.
+    /// the gate cannot read, whether the file fails to decode or the decoder process cannot start,
+    /// is no evidence of a pop: the file already measured as the frozen format, so re-synthesizing
+    /// it would spend a request on intact audio. A cancellation is not a decode failure and
+    /// propagates.
     /// </summary>
     private static double? FirstNativePop(
         string audioPath, ISampleDecoder decoder, CancellationToken cancellation)
@@ -249,7 +259,7 @@ internal static class CommittedAudio
         {
             decoded = decoder.Decode(audioPath, cancellation);
         }
-        catch (SampleDecodingException)
+        catch (Exception failure) when (failure is SampleDecodingException or OpusEncodingException)
         {
             return null;
         }
@@ -341,12 +351,16 @@ internal sealed record CommittedPartClaim(
 
 /// <summary>
 /// What an exported part is expected to be. A freshly encoded part supplies its members' total
-/// duration and count, which together prove the encode kept the ordered chunk audio; the total
-/// stays null when no such comparison applies. A recorded part supplies only its file name, because
-/// its evidence is the record itself.
+/// duration and count, which together prove the encode kept the ordered chunk audio, plus the
+/// leading-silence allowance that the chain may legitimately shorten from the stream's start; the
+/// total stays null when no such comparison applies. A recorded part supplies only its file name,
+/// because its evidence is the record itself.
 /// </summary>
 internal sealed record CommittedPartExpectation(
-    string FileName, double? MemberDurationSeconds = null, int MemberCount = 0);
+    string FileName,
+    double? MemberDurationSeconds = null,
+    int MemberCount = 0,
+    double LeadingSilenceAllowanceSeconds = 0);
 
 /// <summary>
 /// The outcome of one exported-part decision: accepted for reuse or record, or repairable with the

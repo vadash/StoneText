@@ -153,9 +153,19 @@ public sealed partial class BookWorkflow
                     fallbackChunks);
             }
             // Refresh before Dispose so ConversionSettled observers read the settled disk state.
-            RefreshRecoveryOffers();
-            // Dispose settles the run once and raises ConversionSettled after the status is final.
-            scope.Dispose();
+            try
+            {
+                RefreshRecoveryOffers();
+            }
+            catch (Exception refreshFailure)
+            {
+                Log.Error(refreshFailure, "Refreshing recovery offers after a conversion attempt failed.");
+            }
+            finally
+            {
+                // Dispose settles the run once and raises ConversionSettled after the status is final.
+                scope.Dispose();
+            }
         }
     }
 

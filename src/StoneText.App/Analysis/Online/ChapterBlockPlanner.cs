@@ -31,6 +31,9 @@ public static partial class ChapterBlockPlanner
     /// <summary>The token cap a chapter must exceed before it splits, and a sub-block never exceeds.</summary>
     public const int HardCapTokens = 6000;
 
+    /// <summary>Conservative Stage 1 prompt overhead reserved outside block sentences.</summary>
+    public const int PromptOverheadTokens = 2500;
+
     /// <summary>The keyed-line budget a long-chapter sub-block aims at.</summary>
     public const int TargetKeyedLines = 40;
 
@@ -45,8 +48,19 @@ public static partial class ChapterBlockPlanner
     /// a longer chapter splits into sequential sub-blocks that overlap inside the chapter only.
     /// The block sentence keys exclude the read-only overlap keys.
     /// </summary>
-    public static IReadOnlyList<ChapterBlock> Plan(IReadOnlyList<Chapter> chapters)
+    public static IReadOnlyList<ChapterBlock> Plan(IReadOnlyList<Chapter> chapters) =>
+        Plan(chapters, int.MaxValue);
+
+    /// <summary>
+    /// Plans blocks under an entry input-token ceiling: the fixed prompt overhead is reserved first,
+    /// then the remaining budget bounds the target and hard token caps while keyed-line caps stay fixed.
+    /// </summary>
+    public static IReadOnlyList<ChapterBlock> Plan(IReadOnlyList<Chapter> chapters, int maxInputTokens)
     {
+        ArgumentNullException.ThrowIfNull(chapters);
+        int budget = maxInputTokens > PromptOverheadTokens ? maxInputTokens - PromptOverheadTokens : 0;
+        int hardCap = Math.Max(1, Math.Min(HardCapTokens, budget));
+        int targetCap = Math.Max(1, Math.Min(TargetTokens, (int)((long)budget * 2 / 3)));
         List<ChapterBlock> blocks = [];
         int sentenceStartIndex = 0;
         int blockIndex = 0;
@@ -60,7 +74,7 @@ public static partial class ChapterBlockPlanner
             int start = 0;
             while (start < sentences.Count)
             {
-                int count = ChunkLength(sentences, keyed, start);
+                int count = ChunkLength(sentences, keyed, start, targetCap, hardCap);
                 IReadOnlyList<string> overlap = start == 0
                     ? []
                     : sentences
@@ -106,7 +120,12 @@ public static partial class ChapterBlockPlanner
         return blocks;
     }
 
-    private static int ChunkLength(IReadOnlyList<SplitSentence> sentences, bool[] keyed, int start)
+    private static int ChunkLength(
+        IReadOnlyList<SplitSentence> sentences,
+        bool[] keyed,
+        int start,
+        int targetTokens,
+        int hardCapTokens)
     {
         if (start == 0)
         {
@@ -121,7 +140,7 @@ public static partial class ChapterBlockPlanner
                 }
             }
 
-            if (chapterTokens <= HardCapTokens && chapterKeyedLines <= HardCapKeyedLines)
+            if (chapterTokens <= hardCapTokens && chapterKeyedLines <= HardCapKeyedLines)
             {
                 return sentences.Count;
             }
@@ -135,7 +154,7 @@ public static partial class ChapterBlockPlanner
             int sentenceTokens = SentenceSplitter.EstimateTokens(sentences[end].Text);
             int nextKeyedLines = keyedLines + (keyed[end] ? 1 : 0);
             if (end > start
-                && (tokens + sentenceTokens > TargetTokens || nextKeyedLines > TargetKeyedLines))
+                && (tokens + sentenceTokens > targetTokens || nextKeyedLines > TargetKeyedLines))
             {
                 break;
             }

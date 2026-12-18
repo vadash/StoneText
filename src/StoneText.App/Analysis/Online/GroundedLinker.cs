@@ -148,6 +148,7 @@ internal static class GroundedLinker
         }
 
         List<GroundedCandidate> accepted = [];
+        List<GroundedCandidate> rejected = [];
         int batchCount = (candidates.Count + BatchSize - 1) / BatchSize;
         for (int batchIndex = 0; batchIndex < batchCount; batchIndex++)
         {
@@ -160,7 +161,7 @@ internal static class GroundedLinker
                 batch.Add(candidates[start + offset]);
             }
 
-            HashSet<string> matched = await AskAsync(
+            (HashSet<string> acceptedIds, HashSet<string> rejectedIds) = await AskAsync(
                 batch,
                 batchIndex + 1,
                 wire,
@@ -168,19 +169,24 @@ internal static class GroundedLinker
                 cancellationToken).ConfigureAwait(false);
             for (int offset = 0; offset < batch.Count; offset++)
             {
-                if (matched.Contains(PairId(offset)))
+                string pairId = PairId(offset);
+                if (acceptedIds.Contains(pairId))
                 {
                     accepted.Add(batch[offset]);
+                }
+                else if (rejectedIds.Contains(pairId))
+                {
+                    rejected.Add(batch[offset]);
                 }
             }
 
             batchCompleted?.Invoke(batchIndex + 1, batchCount);
         }
 
-        return Merge(ordered, accepted);
+        return Merge(ordered, accepted, rejected);
     }
 
-    private static async Task<HashSet<string>> AskAsync(
+    private static async Task<(HashSet<string> Accepted, HashSet<string> Rejected)> AskAsync(
         List<GroundedCandidate> batch,
         int batchNumber,
         OnlineWireClient wire,
@@ -229,16 +235,17 @@ internal static class GroundedLinker
                     batchName,
                     exception.Message,
                     batch.Count);
-                return [];
+                return ([], new HashSet<string>(pairIds, StringComparer.Ordinal));
             }
         }
 
-        return [];
+        return ([], new HashSet<string>(pairIds, StringComparer.Ordinal));
     }
 
     private static List<SpeakerCluster> Merge(
         List<SpeakerCluster> ordered,
-        List<GroundedCandidate> accepted)
+        List<GroundedCandidate> accepted,
+        List<GroundedCandidate> rejected)
     {
         int count = ordered.Count;
         Dictionary<SpeakerCluster, int> indexByCluster = new(ReferenceEqualityComparer.Instance);
@@ -262,6 +269,12 @@ internal static class GroundedLinker
             parent[index] = index;
         }
 
+        List<(int First, int Second)> rejectedPairs = new(rejected.Count);
+        foreach (GroundedCandidate candidate in rejected)
+        {
+            rejectedPairs.Add((indexByCluster[candidate.Left], indexByCluster[candidate.Right]));
+        }
+
         int Find(int index)
         {
             while (parent[index] != index)
@@ -280,6 +293,24 @@ internal static class GroundedLinker
             if (left == right
                 || blocks[left].Overlaps(blocks[right])
                 || HasGenderConflict(genders[left], genders[right]))
+            {
+                continue;
+            }
+
+            bool blocked = false;
+            foreach ((int first, int second) in rejectedPairs)
+            {
+                int firstRoot = Find(first);
+                int secondRoot = Find(second);
+                if ((firstRoot == left && secondRoot == right)
+                    || (firstRoot == right && secondRoot == left))
+                {
+                    blocked = true;
+                    break;
+                }
+            }
+
+            if (blocked)
             {
                 continue;
             }

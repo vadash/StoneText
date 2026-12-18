@@ -256,6 +256,44 @@ public sealed partial class AnalysisWorkflowTests
     }
 
     [Fact]
+    public async Task Cancelling_before_the_worker_task_starts_runs_the_workflow_cancellation_path()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-cancel-before-task");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        bool invoked = false;
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "00000000-0000-0000-0000-000000000000",
+            (job, cancellation, _, _) =>
+            {
+                invoked = true;
+                cancellation.ThrowIfCancellationRequested();
+                return AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, null);
+            });
+        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        await model.ImportPathAsync(epub);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
+        int settled = 0;
+        workflow.AnalysisSettled += () => Interlocked.Increment(ref settled);
+        bool cancelled = false;
+        model.PropertyChanged += (_, change) =>
+        {
+            if (cancelled || change.PropertyName != nameof(MainWindowViewModel.IsAnalyzing) || !model.IsAnalyzing)
+                return;
+            cancelled = true;
+            model.CancelAnalysisCommand.Execute(null);
+        };
+
+        await model.AnalyzeAsync();
+
+        Assert.True(invoked);
+        Assert.Equal(1, Volatile.Read(ref settled));
+        Assert.True(workflow.ReadSnapshot().AnalysisAttempted);
+        Assert.False(model.IsAnalyzing);
+        Assert.False(model.AnalyzeCommand.CanExecute(null));
+    }
+
+    [Fact]
     public void A_completed_analysis_refuses_a_second_attempt_until_a_fresh_import_reopens_it()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("analysis-single-attempt");

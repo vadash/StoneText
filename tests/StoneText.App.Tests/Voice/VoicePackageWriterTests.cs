@@ -310,6 +310,108 @@ public sealed class VoicePackageWriterTests
     }
 
     [Fact]
+    public void Failed_resave_leaves_existing_package_bytes_untouched_and_no_temp_siblings()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-fail-resave");
+        Fixture fixture = Fixture.Create(area);
+        var writer = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run);
+        VoicePackageSaveResult first = writer.Save(fixture.Request("Keep Voice", "old note"), CancellationToken.None);
+        Dictionary<string, byte[]> before = Directory.GetFiles(first.PackageDirectory)
+            .ToDictionary(path => Path.GetFileName(path), File.ReadAllBytes);
+        VoicePackageRequest changed = fixture.Request("Keep Voice", "new note") with
+        {
+            KeptClips = Fixture.Clips().Select(clip => clip with { Transcript = "changed clip." }).ToList(),
+        };
+        fixture.Runner.EncodedBytes = [5, 6, 7, 8];
+        fixture.Runner.FailEncodeAt = fixture.Runner.EncodeCount + 2;
+
+        Assert.Throws<VoicePackageSaveException>(() => writer.Save(changed, CancellationToken.None));
+
+        Assert.Equal(before.Keys.Order(), Directory.GetFiles(first.PackageDirectory).Select(Path.GetFileName).Order());
+        foreach ((string name, byte[] bytes) in before)
+            Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(first.PackageDirectory, name)));
+        Assert.Equal([first.PackageDirectory], Directory.GetDirectories(area));
+    }
+
+    [Fact]
+    public void Cancelled_resave_leaves_existing_package_bytes_untouched_and_no_temp_siblings()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-cancel-resave");
+        Fixture fixture = Fixture.Create(area);
+        var writer = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run);
+        VoicePackageSaveResult first = writer.Save(fixture.Request("Keep Voice", "old note"), CancellationToken.None);
+        Dictionary<string, byte[]> before = Directory.GetFiles(first.PackageDirectory)
+            .ToDictionary(path => Path.GetFileName(path), File.ReadAllBytes);
+        VoicePackageRequest changed = fixture.Request("Keep Voice", "new note") with
+        {
+            KeptClips = Fixture.Clips().Select(clip => clip with { Transcript = "changed clip." }).ToList(),
+        };
+        fixture.Runner.EncodedBytes = [5, 6, 7, 8];
+        fixture.Runner.CancelEncodeAt = fixture.Runner.EncodeCount + 2;
+
+        Assert.ThrowsAny<OperationCanceledException>(() => writer.Save(changed, CancellationToken.None));
+
+        Assert.Equal(before.Keys.Order(), Directory.GetFiles(first.PackageDirectory).Select(Path.GetFileName).Order());
+        foreach ((string name, byte[] bytes) in before)
+            Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(first.PackageDirectory, name)));
+        Assert.Equal([first.PackageDirectory], Directory.GetDirectories(area));
+    }
+
+    [Fact]
+    public void Failed_save_to_a_new_folder_leaves_no_package_or_temp_siblings()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-fail-new");
+        Fixture fixture = Fixture.Create(area);
+        fixture.Runner.FailEncodeAt = 2;
+
+        Assert.Throws<VoicePackageSaveException>(() =>
+            new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+                .Save(fixture.Request("New Voice", ""), CancellationToken.None));
+
+        Assert.Empty(Directory.GetDirectories(area));
+    }
+
+    [Fact]
+    public void Save_with_a_cancelled_token_creates_no_folder_or_runs_a_child()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-cancel-token");
+        Fixture fixture = Fixture.Create(area);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+                .Save(fixture.Request("Cancelled Voice", ""), cancellation.Token));
+
+        Assert.Empty(fixture.Runner.Calls);
+        Assert.Empty(Directory.GetDirectories(area));
+    }
+
+    [Fact]
+    public void Successful_resave_replaces_the_package_and_leaves_no_temp_siblings()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-atomic-resave");
+        Fixture fixture = Fixture.Create(area);
+        var writer = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run);
+        VoicePackageSaveResult first = writer.Save(fixture.Request("Swap Voice", "first note"), CancellationToken.None);
+        fixture.Runner.EncodedBytes = [5, 6, 7, 8];
+        VoicePackageRequest second = fixture.Request("Swap Voice", "second note") with
+        {
+            KeptClips = Fixture.Clips().Take(2).ToList(),
+        };
+
+        VoicePackageSaveResult resaved = writer.Save(second, CancellationToken.None);
+
+        Assert.Equal(first.PackageDirectory, resaved.PackageDirectory);
+        Assert.Equal([first.PackageDirectory], Directory.GetDirectories(area));
+        Assert.False(File.Exists(Path.Combine(resaved.PackageDirectory, "clip-000002.wav")));
+        Assert.False(File.Exists(Path.Combine(resaved.PackageDirectory, "clip-000002.txt")));
+        Assert.Equal([5, 6, 7, 8], File.ReadAllBytes(resaved.ClipFiles[0]));
+        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllBytes(resaved.MetadataPath));
+        Assert.Equal("second note", metadata.RootElement.GetProperty("note").GetString());
+    }
+
+    [Fact]
     public void Resaving_with_fewer_keeps_removes_the_stale_pool_files()
     {
         string area = WorkPaths.NewCaseDirectory("voice-prune");
@@ -352,6 +454,14 @@ public sealed class VoicePackageWriterTests
 
         public bool FailEncodes { get; set; }
 
+        public int FailEncodeAt { get; set; }
+
+        public int CancelEncodeAt { get; set; }
+
+        public byte[] EncodedBytes { get; set; } = [1, 2, 3, 4];
+
+        public int EncodeCount { get; private set; }
+
         public bool EnforceLoudnormRanges { get; set; }
 
         /// <summary>The real scan stream: FFmpeg's INFO lines around loudnorm's JSON object.</summary>
@@ -372,13 +482,21 @@ public sealed class VoicePackageWriterTests
             if (arguments.Any(argument => argument.Contains("loudnorm=print_format=json", StringComparison.Ordinal)))
                 return new ToolRunResult(0, "", MeasureOutput);
             bool encode = arguments.Contains("-af");
+            if (encode)
+            {
+                EncodeCount++;
+                if (CancelEncodeAt > 0 && EncodeCount == CancelEncodeAt)
+                    throw new OperationCanceledException(cancellation);
+                if (FailEncodeAt > 0 && EncodeCount == FailEncodeAt)
+                    return new ToolRunResult(1, "", "mock ffmpeg could not encode the clip");
+            }
             if (encode && EnforceLoudnormRanges && HasOutOfRangeLoudnormTargets(arguments))
                 return new ToolRunResult(1, "", "mock ffmpeg rejected an out-of-range loudnorm target");
             if (encode && FailEncodes)
                 return new ToolRunResult(1, "", "mock ffmpeg could not encode the clip");
             string destination = arguments[^1];
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.WriteAllBytes(destination, [1, 2, 3, 4]);
+            File.WriteAllBytes(destination, EncodedBytes);
             return new ToolRunResult(0, "", "");
         }
 

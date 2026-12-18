@@ -1,3 +1,4 @@
+using System.Text.Json;
 using StoneText.App.OmniVoice;
 using StoneText.App.Phonon;
 using StoneText.App.Speech;
@@ -105,6 +106,72 @@ public sealed class OmniVoiceProviderTests
 
         Assert.NotEqual(firstPid, secondPid);
         provider.ReleaseWorkers();
+    }
+
+    [Fact]
+    public async Task A_busy_resident_worker_survives_release_workers_and_is_replaced_after_the_request()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-release-busy", delayMs: 600);
+        using var provider = new OmniVoiceProvider(fixture.Options() with { WorkerCount = 1 });
+        Task<TtsSynthesisResult> busy = Task.Factory.StartNew(
+            () => Chunk(provider, fixture, "first"),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        WaitForLoggedRequests(fixture, 1);
+
+        provider.ReleaseWorkers();
+        TtsSynthesisResult first = await busy;
+        TtsSynthesisResult second = Chunk(provider, fixture, "second");
+
+        Assert.Equal(0.1, first.DurationSeconds, 9);
+        Assert.Equal(0.1, second.DurationSeconds, 9);
+        Assert.NotEqual(RequestPid(fixture, 0), RequestPid(fixture, 1));
+        Assert.Equal(
+            ["request", "done", "request", "done"],
+            fixture.LogEntries().Select(entry => entry.Event).ToArray());
+    }
+
+    [Fact]
+    public async Task Dispose_while_a_worker_is_busy_and_another_request_waits_is_cancellation_safe()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-dispose-busy", delayMs: 1000);
+        var provider = new OmniVoiceProvider(fixture.Options() with { WorkerCount = 1 });
+        Task<TtsSynthesisResult> busy = Task.Factory.StartNew(
+            () => Chunk(provider, fixture, "first"),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        WaitForLoggedRequests(fixture, 1);
+        using var waitingCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        Task<TtsSynthesisResult> waiting = Task.Factory.StartNew(
+            () => provider.Synthesize(
+                new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Second.", fixture.Destination("second")),
+                TtsSynthesisSettings.Default,
+                waitingCancellation.Token),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        Thread.Sleep(100);
+
+        provider.Dispose();
+        provider.Dispose();
+        Exception? busyFailure = null;
+        TtsSynthesisResult? first = null;
+        try
+        {
+            first = await busy;
+        }
+        catch (Exception failure)
+        {
+            busyFailure = failure;
+        }
+        OperationCanceledException waitFailure = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+
+        Assert.Null(busyFailure);
+        Assert.NotNull(first);
+        Assert.Equal(0.1, first.DurationSeconds, 9);
+        Assert.IsNotType<ObjectDisposedException>(waitFailure);
     }
 
     [Fact]
@@ -302,6 +369,7 @@ public sealed class OmniVoiceProviderTests
             Assert.Equal(fixture.ModelHome, entry.HfHome);
             Assert.Equal("1", entry.HfHubOffline);
             Assert.Equal("1", entry.TransformersOffline);
+            Assert.Equal(OmniVoiceFixture.ModelRevision, entry.OmnivoiceRevision);
             Assert.Equal(fixture.TempDirectory, entry.Temp);
         });
     }
@@ -472,4 +540,22 @@ public sealed class OmniVoiceProviderTests
             .Where(entry => entry.Event == "request")
             .ElementAt(index)
             .Pid;
+
+    private static void WaitForLoggedRequests(OmniVoiceFixture fixture, int count)
+    {
+        bool Ready()
+        {
+            try
+            {
+                return fixture.LogEntries().Count(entry => entry.Event == "request") >= count;
+            }
+            catch (Exception failure) when (failure is IOException or JsonException)
+            {
+                return false;
+            }
+        }
+        Assert.True(
+            SpinWait.SpinUntil(Ready, TimeSpan.FromSeconds(10)),
+            $"fixture worker did not log {count} request(s)");
+    }
 }

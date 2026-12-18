@@ -472,6 +472,113 @@ public sealed class SynthesisRunTests
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));
     }
 
+    [Fact]
+    public async Task Conversion_drain_subscription_fires_once_and_misses_after_settlement()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-drain");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, cancellation) =>
+        {
+            entered.TrySetResult();
+            release.Task.Wait(CancellationToken.None);
+            cancellation.ThrowIfCancellationRequested();
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, cancellation);
+        }, ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
+        int drained = 0;
+
+        Assert.False(ready.Workflow.TryBeginConversionDrain(() => drained++));
+        Task conversion = ready.Workflow.StartConversionAsync(CancellationToken.None);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(ready.Workflow.TryBeginConversionDrain(() => drained++));
+        Assert.Equal(0, drained);
+        release.SetResult();
+        await conversion;
+
+        Assert.Equal(1, drained);
+        Assert.False(ready.Workflow.TryBeginConversionDrain(() => drained++));
+        Assert.False(ready.Workflow.ReadSnapshot().ConversionInFlight);
+    }
+
+    [Fact]
+    public async Task A_recovery_refresh_failure_never_masks_the_conversion_failure_or_wedges_settlement()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-refresh-failure");
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (_, _, _) =>
+            throw new TtsFailedException(
+                "canned synthesis failure", TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
+        string workParent = Directory.GetParent(ready.Tree.Root)!.FullName;
+        string malformedId = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+        string malformedRoot = Path.Combine(workParent, malformedId);
+        Directory.CreateDirectory(malformedRoot);
+        File.WriteAllText(
+            Path.Combine(malformedRoot, "snapshot.json"),
+            $$"""{"schema_version":8,"conversion_id":"{{malformedId}}","chunks":null}""");
+        int settled = 0;
+        ready.Workflow.ConversionSettled += () => Interlocked.Increment(ref settled);
+
+        await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+
+        Assert.Equal(1, Volatile.Read(ref settled));
+        Assert.False(ready.Workflow.ReadSnapshot().ConversionInFlight);
+    }
+
+    [Fact]
+    public async Task An_identity_source_that_throws_mid_run_stops_siblings_and_records_the_failure()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-identity-throw");
+        int armed = 0;
+        int thrown = 0;
+        int calls = 0;
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, cancellation) =>
+        {
+            int call = Interlocked.Increment(ref calls);
+            if (call == 1)
+            {
+                Volatile.Write(ref armed, 1);
+                return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
+                    request, settings, cancellation);
+            }
+            if (call == 2 && cancellation.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(250)))
+                cancellation.ThrowIfCancellationRequested();
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
+                request, settings, cancellation);
+        }, ScriptedProviderDescriptions.EdgeWithConcurrency(2));
+        SynthesisIdentity identity = SynthesisIdentity.Capture(
+            new Dictionary<string, string>(StringComparer.Ordinal) { [EdgeProvider.ProviderId] = "fixture-catalog-1" },
+            new TtsProviderRegistry(provider),
+            [EdgeProvider.ProviderId]);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            provider,
+            requestedConcurrency: 2,
+            identitySource: _ =>
+            {
+                if (Volatile.Read(ref armed) != 0 && Interlocked.Exchange(ref thrown, 1) == 0)
+                {
+                    throw new ConversionFailedException(
+                        ConversionStage.Synthesis,
+                        "The identity refresh failed mid-run.");
+                }
+                return identity;
+            });
+
+        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)));
+
+        Assert.Equal(ConversionStage.Synthesis, failure.Stage);
+        Assert.Equal("The identity refresh failed mid-run.", failure.Reason);
+        Assert.InRange(calls, 1, 2);
+        using JsonDocument recovery = ReadJson(ready.Tree.Recovery);
+        JsonElement recordedFailure = recovery.RootElement.GetProperty("failure");
+        Assert.Equal("synthesis", recordedFailure.GetProperty("stage").GetString());
+        Assert.Equal("The identity refresh failed mid-run.", recordedFailure.GetProperty("reason").GetString());
+        Assert.Equal(ConversionPhase.Failed, ready.Workflow.ReadSnapshot().Conversion.Phase);
+    }
+
     private static JsonDocument ReadJson(string path) => JsonDocument.Parse(File.ReadAllBytes(path));
 
     private static string Sha256OfFile(string path) =>

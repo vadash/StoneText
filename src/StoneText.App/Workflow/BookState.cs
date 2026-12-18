@@ -207,6 +207,48 @@ internal sealed class BookState
         run?.Cancel();
     }
 
+    /// <summary>
+    /// Subscribes a close-drain callback under the gate only while an analysis run is active, so
+    /// a run that settles before the subscription never misses its notification.
+    /// </summary>
+    internal bool TryBeginAnalysisDrain(Action onSettled)
+    {
+        ArgumentNullException.ThrowIfNull(onSettled);
+        void Handler()
+        {
+            AnalysisSettled -= Handler;
+            onSettled();
+        }
+        lock (_gate)
+        {
+            if (_facts.AnalysisRun is null)
+                return false;
+            AnalysisSettled += Handler;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Subscribes a close-drain callback under the gate only while a conversion run is active, so
+    /// a run that settles before the subscription never misses its notification.
+    /// </summary>
+    internal bool TryBeginConversionDrain(Action onSettled)
+    {
+        ArgumentNullException.ThrowIfNull(onSettled);
+        void Handler()
+        {
+            ConversionSettled -= Handler;
+            onSettled();
+        }
+        lock (_gate)
+        {
+            if (_facts.ConversionRun is null)
+                return false;
+            ConversionSettled += Handler;
+            return true;
+        }
+    }
+
     private void EndAnalysisRun()
     {
         lock (_gate)
@@ -248,7 +290,7 @@ internal sealed class BookState
     {
         private readonly Action _onSettled;
         private readonly CancellationTokenSource _cancellation = new();
-        private bool _disposed;
+        private int _disposed;
 
         internal RunScope(Action onSettled)
         {
@@ -259,15 +301,29 @@ internal sealed class BookState
 
         public bool IsCancellationRequested => _cancellation.IsCancellationRequested;
 
-        public void Cancel() => _cancellation.Cancel();
+        public void Cancel()
+        {
+            try
+            {
+                _cancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
 
         public void Dispose()
         {
-            if (_disposed)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
-            _disposed = true;
-            _onSettled();
-            _cancellation.Dispose();
+            try
+            {
+                _onSettled();
+            }
+            finally
+            {
+                _cancellation.Dispose();
+            }
         }
     }
 }

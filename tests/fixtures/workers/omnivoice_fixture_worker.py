@@ -58,6 +58,7 @@ def log(event, request):
                 "hf_home": os.environ.get("HF_HOME"),
                 "hf_hub_offline": os.environ.get("HF_HUB_OFFLINE"),
                 "transformers_offline": os.environ.get("TRANSFORMERS_OFFLINE"),
+                "omnivoice_revision": os.environ.get("STONETEXT_OMNIVOICE_REVISION"),
                 "temp": os.environ.get("TEMP"),
             },
             ensure_ascii=False,

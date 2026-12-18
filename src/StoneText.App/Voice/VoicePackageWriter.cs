@@ -59,19 +59,19 @@ internal sealed class BundledVoicePackageWriter(
             || folderName.Contains(':'))
             throw new VoicePackageSaveException($"The saved voice folder name is unusable: {folderName}.");
         string packageDirectory = Path.Combine(request.DestinationRoot, folderName);
+        string staging = UniqueSiblingPath(request.DestinationRoot, folderName, "staging");
         try
         {
-            Directory.CreateDirectory(packageDirectory);
-            foreach (string stale in Directory.EnumerateFiles(packageDirectory, "assembly-*.wav"))
-                File.Delete(stale);
-            LoudnessTarget? target = MeasureGolden(golden, request, packageDirectory, cancellation);
+            Directory.CreateDirectory(staging);
+            cancellation.ThrowIfCancellationRequested();
+            LoudnessTarget? target = MeasureGolden(golden, request, staging, cancellation);
             List<VoicePackageClip> ordered = request.KeptClips.OrderBy(clip => clip.Index).ToList();
-            var clipFiles = new List<string>(ordered.Count);
             foreach (VoicePackageClip clip in ordered)
             {
+                cancellation.ThrowIfCancellationRequested();
                 string fileName = $"clip-{clip.Index:D6}.wav";
-                string destination = Path.Combine(packageDirectory, fileName);
-                string assembled = Path.Combine(packageDirectory, $"assembly-{clip.Index:D6}.wav");
+                string destination = Path.Combine(staging, fileName);
+                string assembled = Path.Combine(staging, $"assembly-{clip.Index:D6}.wav");
                 LoudnessMeasurement? measured;
                 try
                 {
@@ -84,10 +84,8 @@ internal sealed class BundledVoicePackageWriter(
                     TryDelete(assembled);
                 }
                 NormalizeClipEdges(destination, clip.Duration);
-                File.WriteAllText(Path.Combine(packageDirectory, $"clip-{clip.Index:D6}.txt"), clip.Transcript);
-                clipFiles.Add(destination);
+                File.WriteAllText(Path.Combine(staging, $"clip-{clip.Index:D6}.txt"), clip.Transcript);
             }
-            PruneStaleClips(packageDirectory, ordered);
             var metadata = new VoicePackageMetadata(
                 SchemaVersion: 2,
                 Provider: request.Provider,
@@ -96,11 +94,13 @@ internal sealed class BundledVoicePackageWriter(
                 Accent: request.Accent,
                 Note: request.Note ?? "",
                 AccentCode: request.AccentCode);
-            byte[] payload = VoicePackageMetadataJson.Serialize(metadata);
+            File.WriteAllBytes(Path.Combine(staging, "voice.json"), VoicePackageMetadataJson.Serialize(metadata));
+            cancellation.ThrowIfCancellationRequested();
+            CommitStaging(staging, packageDirectory, request.DestinationRoot, folderName);
             string metadataPath = Path.Combine(packageDirectory, "voice.json");
-            string staging = metadataPath + ".tmp";
-            File.WriteAllBytes(staging, payload);
-            File.Move(staging, metadataPath, overwrite: true);
+            var clipFiles = ordered
+                .Select(clip => Path.Combine(packageDirectory, $"clip-{clip.Index:D6}.wav"))
+                .ToList();
             return new VoicePackageSaveResult(packageDirectory, metadataPath, clipFiles, request.Provider, null);
         }
         catch (VoicePackageSaveException)
@@ -114,6 +114,66 @@ internal sealed class BundledVoicePackageWriter(
         catch (Exception failure)
         {
             throw new VoicePackageSaveException($"The voice could not be saved: {failure.Message}", failure);
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+                TryDeleteDirectory(staging);
+        }
+    }
+
+    private static string UniqueSiblingPath(string destinationRoot, string folderName, string kind) =>
+        Path.Combine(destinationRoot, $".{folderName}.{kind}-{Guid.NewGuid():N}");
+
+    private static void CommitStaging(string staging, string packageDirectory, string destinationRoot, string folderName)
+    {
+        string? backup = null;
+        if (Directory.Exists(packageDirectory))
+        {
+            backup = UniqueSiblingPath(destinationRoot, folderName, "backup");
+            Directory.Move(packageDirectory, backup);
+        }
+        try
+        {
+            Directory.Move(staging, packageDirectory);
+        }
+        catch
+        {
+            TryDeleteDirectory(staging);
+            if (backup is not null)
+            {
+                try
+                {
+                    Directory.Move(backup, packageDirectory);
+                }
+                catch (Exception restoreFailure) when (restoreFailure is IOException or UnauthorizedAccessException)
+                {
+                    Log.Error(
+                        restoreFailure,
+                        "The previous voice package {Backup} could not be restored to {Package}: {Reason}",
+                        Path.GetFileName(backup),
+                        packageDirectory,
+                        restoreFailure.Message);
+                }
+            }
+            throw;
+        }
+        if (backup is not null)
+            TryDeleteDirectory(backup);
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning(
+                "The temporary voice folder {Directory} could not be deleted: {Reason}",
+                Path.GetFileName(path),
+                failure.Message);
         }
     }
 
@@ -533,21 +593,6 @@ internal sealed class BundledVoicePackageWriter(
     private static long ReadUInt32(byte[] bytes, int offset) =>
         bytes[offset] | ((long)bytes[offset + 1] << 8) | ((long)bytes[offset + 2] << 16)
         | ((long)bytes[offset + 3] << 24);
-
-    private static void PruneStaleClips(string packageDirectory, IReadOnlyList<VoicePackageClip> kept)
-    {
-        var live = new HashSet<string>(kept.Select(clip => $"clip-{clip.Index:D6}"), StringComparer.Ordinal);
-        foreach (string path in Directory.EnumerateFiles(packageDirectory, "clip-*.wav"))
-        {
-            if (!live.Contains(Path.GetFileNameWithoutExtension(path)))
-                File.Delete(path);
-        }
-        foreach (string path in Directory.EnumerateFiles(packageDirectory, "clip-*.txt"))
-        {
-            if (!live.Contains(Path.GetFileNameWithoutExtension(path)))
-                File.Delete(path);
-        }
-    }
 
     private static string ReadNumber(JsonElement element, string name) =>
         element.TryGetProperty(name, out JsonElement value)

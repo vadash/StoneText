@@ -61,6 +61,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// the app reads the local clock, and the dock shares the same reading.
     /// <paramref name="confirmDiscard"/> asks the user to confirm deleting an unfinished
     /// conversion's working data; null skips the prompt, so tests and non-UI hosts never open one.
+    /// <paramref name="post"/> queues a UI update without waiting for the UI thread; null falls
+    /// back to <paramref name="marshal"/>, so tests and non-UI hosts stay inline.
     public MainWindowViewModel(
         BookWorkflow workflow,
         TtsProviderRegistry providers,
@@ -82,7 +84,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Func<string, bool>? voiceOpenFolder = null,
         Action<string>? voiceCopyPath = null,
         Func<CarryOverReview, CancellationToken, Task<IReadOnlyList<CarryOverSemanticMatch>>>? semanticMatcher = null,
-        Func<string, bool>? confirmDiscard = null)
+        Func<string, bool>? confirmDiscard = null,
+        Action<Action>? post = null)
     {
         _workflow = workflow;
         _marshal = marshal;
@@ -103,7 +106,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         IsDarkTheme = isDarkTheme;
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
         Activity = new ActivityDockViewModel(marshal, workflow.DataRoot, _clock);
-        Casting = new CastingViewModel(workflow, providers, marshal, player, document, Activity);
+        Casting = new CastingViewModel(workflow, providers, marshal, player, document, Activity, post);
         var voiceLifecycle = new StoneText.App.Voice.VoiceLifecycle(
             workflow.DataRoot,
             document,

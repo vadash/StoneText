@@ -241,6 +241,24 @@ public sealed class ResidentWorkerClientTests
         Assert.True(transport.JobTerminated);
     }
 
+    [Fact]
+    public void Exceeding_the_total_deadline_discards_a_committed_result_file()
+    {
+        string resultFile = Path.Combine(WorkPaths.NewCaseDirectory("resident-timeout"), "chunk.wav");
+        var transport = new ScriptedWorkerTransport();
+        ScriptStarted(
+            transport,
+            (_, _) => File.WriteAllText(resultFile, "a raced commit the timeout must discard"));
+        using var client = Client(transport, TimeSpan.FromMilliseconds(300));
+
+        WorkerClientStopException stop = Assert.Throws<WorkerClientStopException>(
+            () => client.Send(Request("never"), "never", resultFile, CancellationToken.None));
+
+        Assert.Equal(WorkerStopReason.TotalTimeoutExceeded, stop.Reason);
+        Assert.True(transport.JobTerminated);
+        Assert.False(File.Exists(resultFile));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

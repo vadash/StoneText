@@ -41,10 +41,16 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     private readonly OmniVoiceProviderOptions _options;
     private readonly Lazy<ComputeCapabilityProbeResult> _capability;
     private readonly object _lane = new();
+
+    // Waiters can still be blocked when Dispose runs, and SemaphoreSlim has no kernel handle
+    // unless AvailableWaitHandle is read, so the request semaphore and lifetime source stay
+    // undisposed: disposing them mid-wait is what would surface ObjectDisposedException.
     private readonly SemaphoreSlim _requests;
+    private readonly CancellationTokenSource _lifetime = new();
     private readonly Queue<ResidentWorker> _idle = new();
-    private readonly List<ResidentWorker> _workers = [];
+    private readonly HashSet<ResidentWorker> _rented = [];
     private readonly ConcurrentDictionary<string, string> _lastReferenceClip = new(StringComparer.Ordinal);
+    private long _generation;
     private bool _disposed;
 
     public OmniVoiceProvider(OmniVoiceProviderOptions options)
@@ -166,9 +172,9 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
                 correlationId, request.Voice.VoiceId, request.Text, audioPath, transcript, destination);
         }
 
-        // Acquired before the try: a cancelled or disposed wait never owns a permit, so the
-        // single release in EndRequest exactly matches a successful acquisition.
-        _requests.Wait(cancellation);
+        // Acquired before the try: a cancelled or disposed wait never owns a permit, so EndRequest
+        // releases only a successful acquisition while the provider is live.
+        WaitForRequestSlot(cancellation);
         ResidentWorker? worker = null;
         try
         {
@@ -236,93 +242,115 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     }
 
     /// <summary>
-    /// Disposes every resident worker so the next request starts a fresh one and the model's
-    /// memory is released. The provider stays usable.
+    /// Waits for one of the provider's request slots. A disposed provider cancels the wait instead
+    /// of disposing the semaphore under a waiter, so Dispose never surfaces ObjectDisposedException
+    /// to a thread waiting for capacity.
     /// </summary>
-    public void ReleaseWorkers()
+    private void WaitForRequestSlot(CancellationToken cancellation)
     {
         lock (_lane)
         {
-            DisposeWorkers();
+            if (_disposed)
+                throw DisposedError(cancellation);
         }
+        using CancellationTokenSource linked =
+            CancellationTokenSource.CreateLinkedTokenSource(cancellation, _lifetime.Token);
+        try
+        {
+            _requests.Wait(linked.Token);
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            throw DisposedError(cancellation);
+        }
+    }
+
+    private static OperationCanceledException DisposedError(CancellationToken cancellation) =>
+        new("The OmniVoice provider was disposed.", cancellation);
+
+    /// <summary>
+    /// Disposes idle resident workers so the next request starts a fresh one, and retires every
+    /// rented worker so it is disposed when its in-flight request returns. The provider stays usable.
+    /// </summary>
+    public void ReleaseWorkers()
+    {
+        ResidentWorker[] idle;
+        lock (_lane)
+        {
+            _generation++;
+            idle = [.. _idle];
+            _idle.Clear();
+        }
+        foreach (ResidentWorker worker in idle)
+            worker.Dispose();
     }
 
     public void Dispose()
     {
+        ResidentWorker[] idle;
         lock (_lane)
         {
             if (_disposed)
                 return;
             _disposed = true;
-            DisposeWorkers();
-            _requests.Dispose();
+            _generation++;
+            idle = [.. _idle];
+            _idle.Clear();
         }
-    }
-
-    /// <summary>Disposes every tracked worker and empties both pool collections. Every caller
-    /// holds <see cref="_lane"/>.</summary>
-    private void DisposeWorkers()
-    {
-        foreach (ResidentWorker worker in _workers)
+        _lifetime.Cancel();
+        foreach (ResidentWorker worker in idle)
             worker.Dispose();
-        _workers.Clear();
-        _idle.Clear();
     }
 
     /// <summary>
-    /// Takes a worker for one request: an idle one first, otherwise a new resident worker that
-    /// joins the tracked set. An idle worker that has reached its lifetime is disposed instead of
+    /// Takes a worker for one request: an idle one first, otherwise a new resident worker in the
+    /// current generation. An idle worker that has reached its lifetime is disposed instead of
     /// rented. A new worker spawns lazily on its first send, so renting costs no process start.
     /// </summary>
     private ResidentWorker Rent()
     {
         lock (_lane)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_disposed)
+                throw DisposedError(CancellationToken.None);
             while (_idle.Count > 0)
             {
                 ResidentWorker idle = _idle.Dequeue();
                 if (!Expired(idle))
+                {
+                    _rented.Add(idle);
                     return idle;
-                _workers.Remove(idle);
+                }
                 idle.Dispose();
             }
-            var worker = NewWorker();
-            _workers.Add(worker);
+            var worker = NewWorker(_generation);
+            _rented.Add(worker);
             return worker;
         }
     }
 
     /// <summary>
-    /// Ends one request under the pool lock: an expired worker is removed and disposed, otherwise
-    /// the worker returns to the idle queue unless the provider was disposed or released it
-    /// meanwhile, then the request slot frees. A disposed provider has already disposed every
-    /// worker and its own semaphore.
+    /// Ends one request under the pool lock: a worker from a released generation or one that
+    /// expired is disposed, otherwise it returns to the idle queue, then the request slot frees.
+    /// A disposed provider disposes its returned worker and does not release a slot no waiter may use.
     /// </summary>
     private void EndRequest(ResidentWorker? worker)
     {
         lock (_lane)
         {
+            if (worker is not null)
+                _rented.Remove(worker);
             if (_disposed)
             {
                 worker?.Dispose();
                 return;
             }
-            if (worker is not null && _workers.Contains(worker))
+            if (worker is not null)
             {
-                if (Expired(worker))
-                {
-                    _workers.Remove(worker);
+                if (worker.Generation != _generation || Expired(worker))
                     worker.Dispose();
-                }
                 else
-                {
                     _idle.Enqueue(worker);
-                }
-            }
-            else
-            {
-                worker?.Dispose();
             }
             _requests.Release();
         }
@@ -422,7 +450,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     /// replaces it after a process-level protocol fault, so a retry after a worker error reuses
     /// the same conversation.
     /// </summary>
-    private ResidentWorker NewWorker()
+    private ResidentWorker NewWorker(long generation)
     {
         var job = JobObject.CreateKillOnClose();
         var client = new ResidentWorkerClient(
@@ -437,21 +465,27 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
             OmniVoiceProtocol.Version,
             _options.HandshakeTimeout,
             _options.TotalTimeout);
-        return new ResidentWorker(job, client);
+        return new ResidentWorker(job, client, generation);
     }
 
     /// <summary>
     /// The child environment: the caller's values plus the three pinned Hugging Face facts that
-    /// keep the worker offline and reading the staged model home. Nothing else is overridden.
+    /// keep the worker offline and reading the staged model home, and the manifest-pinned model
+    /// revision when one is published. Nothing else is overridden.
     /// </summary>
     private Dictionary<string, string> ChildEnvironment()
     {
+        const string revisionVariable = "STONETEXT_OMNIVOICE_REVISION";
         var environment = new Dictionary<string, string>(_options.ChildEnvironment, StringComparer.Ordinal)
         {
             ["HF_HOME"] = _options.ModelHome,
             ["HF_HUB_OFFLINE"] = "1",
             ["TRANSFORMERS_OFFLINE"] = "1",
         };
+        if (string.IsNullOrWhiteSpace(_options.ModelRevision))
+            environment.Remove(revisionVariable);
+        else
+            environment[revisionVariable] = _options.ModelRevision;
         return environment;
     }
 
@@ -580,15 +614,23 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
 
     /// <summary>One resident worker: the kill-on-close job its children join and the protocol
     /// conversation over it. Closing either kills the child, so both are disposed together.</summary>
-    private sealed class ResidentWorker(JobObject job, ResidentWorkerClient client) : IDisposable
+    private sealed class ResidentWorker(JobObject job, ResidentWorkerClient client, long generation) : IDisposable
     {
+        private int _disposed;
+
         public ResidentWorkerClient Client { get; } = client;
+
+        /// <summary>The provider's release generation when this worker was created; a later
+        /// release retires it when its request returns.</summary>
+        public long Generation { get; } = generation;
 
         /// <summary>Time since the provider created this worker; the process starts lazily.</summary>
         public Stopwatch Age { get; } = Stopwatch.StartNew();
 
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
             Client.Dispose();
             job.Dispose();
         }

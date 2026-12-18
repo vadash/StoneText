@@ -189,6 +189,47 @@ public sealed class PhononCustomVoiceCatalogTests
     }
 
     [Fact]
+    public void Refresh_replaces_a_changed_tensor_as_a_new_file_without_leaving_temporary_siblings()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-area-atomic-replace");
+        string stage = StageRoot(area);
+        WriteVoice(area, "Kept", "kept-id@1.safetensors", provider: "phonon", name: "Kept");
+        string source = Path.Combine(area, "Kept", "kept-id@1.safetensors");
+        var catalog = new PhononCustomVoiceCatalog(area, stage);
+        PhononCustomVoiceStage first = catalog.Refresh("sha256:pinned-catalog");
+        string stagedTensor = first.StagedAssets["kept-id"];
+        DateTime previousCreation = new(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+        File.SetCreationTimeUtc(stagedTensor, previousCreation);
+
+        File.WriteAllBytes(source, [0xFF, 0x00, 0xAB, 0xCD]);
+        PhononCustomVoiceStage second = catalog.Refresh("sha256:pinned-catalog");
+
+        Assert.Equal([0xFF, 0x00, 0xAB, 0xCD], File.ReadAllBytes(second.StagedAssets["kept-id"]));
+        Assert.Equal([0xFF, 0x00, 0xAB, 0xCD], File.ReadAllBytes(source));
+        Assert.NotEqual(previousCreation, File.GetCreationTimeUtc(stagedTensor));
+        Assert.Equal([stagedTensor], Directory.GetFiles(Path.Combine(stage, "voices")));
+        Assert.Empty(Directory.GetFiles(stage, "*.tmp", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void Refresh_removes_its_temporary_tensor_when_replacement_fails()
+    {
+        string area = WorkPaths.NewCaseDirectory("phonon-area-stage-failure");
+        string stage = StageRoot(area);
+        WriteVoice(area, "Blocked", "blocked-id.safetensors", provider: "phonon", name: "Blocked");
+        string destination = Path.Combine(stage, "voices", "blocked-id.safetensors");
+        Directory.CreateDirectory(destination);
+        var catalog = new PhononCustomVoiceCatalog(area, stage);
+
+        PhononCustomVoiceStage staged = catalog.Refresh("sha256:pinned-catalog");
+
+        VoiceCatalogRecord record = Assert.Single(staged.Records);
+        Assert.False(record.Available);
+        Assert.Empty(staged.StagedAssets);
+        Assert.Empty(Directory.GetFiles(Path.Combine(stage, "voices"), "*.tmp"));
+    }
+
+    [Fact]
     public void Refresh_marks_a_damaged_folder_unavailable_and_stages_nothing_for_it()
     {
         string area = WorkPaths.NewCaseDirectory("phonon-area-damaged-stage");

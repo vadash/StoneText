@@ -184,6 +184,28 @@ public sealed class VoiceClipPackerTests
     }
 
     [Fact]
+    public void A_rejected_clip_attempt_does_not_consume_its_pieces_for_a_later_clip()
+    {
+        var words = new List<SttProtocol.SttWord>
+        {
+            W("one.", 0, 2.0),
+            W("two.", 2.0, 3.2),
+            W("three.", 3.2, 8.0),
+        };
+
+        VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
+
+        VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
+        Assert.Equal(2, clip.Pieces.Count);
+        Assert.Equal(2.0, clip.Pieces[0].Start, precision: 6);
+        Assert.Equal(3.2, clip.Pieces[0].End, precision: 6);
+        Assert.Equal(3.2, clip.Pieces[1].Start, precision: 6);
+        Assert.Equal(8.09, clip.Pieces[1].End, precision: 6);
+        Assert.Equal("two. three", clip.Transcript);
+        Assert.Equal(6.99, clip.Duration, precision: 6);
+    }
+
+    [Fact]
     public void A_single_piece_over_nine_seconds_is_skipped()
     {
         var words = new List<SttProtocol.SttWord>

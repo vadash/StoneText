@@ -71,27 +71,37 @@ internal sealed class ResidentWorkerClient : IDisposable
         string? committedResultFile,
         CancellationToken cancellation)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        Session session = EnsureSession();
         try
         {
-            session.Child.WriteStdinLine(requestLine);
-        }
-        catch (IOException error)
-        {
-            // stdin closed under us: the worker died between the liveness check and the write.
-            throw Fatal(session, new WorkerClientStopException(
-                WorkerStopReason.StdoutClosedBeforeDone,
-                error.Message,
-                Tail(session.StderrTail))
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            Session session = EnsureSession();
+            try
             {
-                WorkerHadExited = session.Child.WaitForExit(5_000),
-                ExitCode = session.Child.ExitCode,
-                ShowExitCode = true,
-            });
-        }
+                session.Child.WriteStdinLine(requestLine);
+            }
+            catch (IOException error)
+            {
+                // stdin closed under us: the worker died between the liveness check and the write.
+                throw Fatal(session, new WorkerClientStopException(
+                    WorkerStopReason.StdoutClosedBeforeDone,
+                    error.Message,
+                    Tail(session.StderrTail))
+                {
+                    WorkerHadExited = session.Child.WaitForExit(5_000),
+                    ExitCode = session.Child.ExitCode,
+                    ShowExitCode = true,
+                });
+            }
 
-        return ReadRound(session, correlationId, committedResultFile, cancellation);
+            return ReadRound(session, correlationId, committedResultFile, cancellation);
+        }
+        catch
+        {
+            // A failed round promises no committed state: discard any file the worker raced into
+            // place before the stop, whichever stop path ended the round.
+            WorkerClientLaunch.DiscardCommittedResult(committedResultFile);
+            throw;
+        }
     }
 
     public void Dispose()
@@ -255,9 +265,6 @@ internal sealed class ResidentWorkerClient : IDisposable
             {
                 _transport.TerminateJob();
                 StopSession(session);
-                // The worker may have committed its output in a race; cancellation promises no
-                // committed state, so the file is discarded at the single cancel choke point.
-                WorkerClientLaunch.DiscardCommittedResult(committedResultFile);
                 throw new WorkerClientStopException(WorkerStopReason.ClientCancel, "", Tail(session.StderrTail));
             }
 

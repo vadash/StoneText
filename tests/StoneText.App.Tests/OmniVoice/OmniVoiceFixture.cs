@@ -163,4 +163,5 @@ internal sealed record OmniVoiceFixtureLogEntry(
     string? HfHome,
     string? HfHubOffline,
     string? TransformersOffline,
+    string? OmnivoiceRevision,
     string? Temp);

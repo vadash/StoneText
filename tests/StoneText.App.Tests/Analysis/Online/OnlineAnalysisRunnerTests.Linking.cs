@@ -1,3 +1,4 @@
+using System.Text.Json;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using StoneText.App.BookProcessing;
@@ -601,6 +602,58 @@ public sealed partial class OnlineAnalysisRunnerTests
                 },
                 merged.Spans));
         Assert.Equal([caraLine], SpanTexts(aliceLine + " " + caraLine, separate.Spans));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rejected_or_omitted_pair_blocks_a_complete_linkage_chain(bool omitRejected)
+    {
+        const string aliceLine = "\"One,\" said Alice.";
+        const string bethLine = "\"Two,\" said Beth.";
+        const string caraLine = "\"Three,\" said Cara.";
+        var wire = new StageOneWire(lines => lines.Any(line => line.Text == aliceLine)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Alice", "female", ["Aunt May"])],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" })
+            : lines.Any(line => line.Text == bethLine)
+            ? Reply(
+                [new ScriptedSpeaker("S1", "Beth", "female", ["Aunt May"])],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" })
+            : Reply(
+                [new ScriptedSpeaker("S1", "Cara", "female", ["Aunt May"])],
+                new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }));
+        bool Rejects(ScriptedPair pair) =>
+            (pair.Left.Name == "Alice" && pair.Right.Name == "Cara")
+            || (pair.Left.Name == "Cara" && pair.Right.Name == "Alice");
+        wire.RespondStageTwo = pairs =>
+            JsonSerializer.Serialize(new
+            {
+                results = pairs
+                    .Where(pair => !omitRejected || !Rejects(pair))
+                    .Select(pair => new
+                    {
+                        pair_id = pair.PairId,
+                        decision = Rejects(pair) ? "no_match" : "match",
+                        confidence = Rejects(pair) ? "low" : "high",
+                        evidence = (string?)null,
+                    }),
+            });
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync(
+                [
+                    new Chapter(0, aliceLine),
+                    new Chapter(5, bethLine),
+                    new Chapter(10, caraLine),
+                ],
+                Options(wire.AppDirectory));
+
+        Assert.Equal(2, result.Characters.Count);
+        CharacterReview merged = Assert.Single(result.Characters, character => character.DisplayName == "Alice");
+        Assert.Equal(2, merged.PassageCount);
+        CharacterReview separate = Assert.Single(result.Characters, character => character.DisplayName == "Cara");
+        Assert.Equal(1, separate.PassageCount);
     }
 
     [Fact]

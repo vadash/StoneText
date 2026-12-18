@@ -16,10 +16,11 @@ public sealed record OnlineAnalysisOptions(
 /// least one assignment become review rows, N-coded narrator sentences are dropped, and
 /// unattributed keyed utterances become unknown spans. A reply that fails parsing or the coverage
 /// gate is retried once with the same prompt;
-/// a block that still fails becomes unknown spans and is recorded on the result. Wire failures
-/// retry forever with exponential backoff capped at 15 minutes until an entry answers or the run
-/// is cancelled. Deterministic exact-name folding then feeds grounded Stage 2 linking, and the
-/// final Review projection elects names and aliases.
+/// a block that still fails becomes unknown spans and is recorded on the result. A terminal wire
+/// failure (no usable entry remains) fails that block instead of aborting the wave; retryable
+/// failures and 429 cooldowns stay inside the wire until an entry answers or the run is cancelled.
+/// Deterministic exact-name folding then feeds grounded Stage 2 linking, and the final Review
+/// projection elects names and aliases.
 /// </summary>
 public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> createClient)
 {
@@ -48,7 +49,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         var elapsed = Stopwatch.StartNew();
         using OnlineWireClient wire = _createClient(cap, options.AppDirectory);
 
-        IReadOnlyList<ChapterBlock> blocks = ChapterBlockPlanner.Plan(chapters);
+        IReadOnlyList<ChapterBlock> blocks = ChapterBlockPlanner.Plan(chapters, wire.MaxInputTokens);
         int keyedSentences = blocks.Sum(
             block => block.Sentences.Count(sentence => sentence.Key is not null));
         Log.Information(
@@ -127,23 +128,41 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                         block,
                         blockCast);
                     StageOneResult? accepted = null;
+                    bool wireFailed = false;
                     for (int attempt = 0; attempt < 2 && accepted is null; attempt++)
                     {
-                        string json = await wire.ChatAsync(
-                            messages,
-                            blockName,
-                            null,
-                            options.Streaming,
-                            token).ConfigureAwait(false);
-                        accepted = Accepted(json, block, blockName);
+                        try
+                        {
+                            string json = await wire.ChatAsync(
+                                messages,
+                                blockName,
+                                null,
+                                options.Streaming,
+                                token).ConfigureAwait(false);
+                            accepted = Accepted(json, block, blockName);
+                        }
+                        catch (AnalysisFailedException failure)
+                        {
+                            wireFailed = true;
+                            Log.Warning(
+                                "Online pipeline {OnlineEvent}: block {Block} failed Stage 1 with no usable wire entry: {Message}; its keyed sentences become unknown spans.",
+                                "stage1-wire-failed",
+                                blockName,
+                                failure.Message);
+                            break;
+                        }
                     }
 
                     if (accepted is null)
                     {
-                        Log.Warning(
-                            "Online pipeline {OnlineEvent}: block {Block} failed Stage 1 after a retry; its keyed sentences become unknown spans.",
-                            "stage1-block-failed",
-                            blockName);
+                        if (!wireFailed)
+                        {
+                            Log.Warning(
+                                "Online pipeline {OnlineEvent}: block {Block} failed Stage 1 after a retry; its keyed sentences become unknown spans.",
+                                "stage1-block-failed",
+                                blockName);
+                        }
+
                         failed.Add(block.BlockIndex);
                     }
                     else
@@ -252,11 +271,16 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             .Select(block => block.BlockIndex)
             .DefaultIfEmpty(0)
             .First();
-        AnalysisResult result = SpeakerClusters.Project(
-            clusters,
-            local.UnknownSpans,
-            failedBlocks,
-            firstKeyedBlock);
+        int keyedBlockCount = blocks.Count(
+            block => block.Sentences.Any(sentence => sentence.Key is not null));
+        bool allKeyedBlocksFailed = keyedBlockCount > 0 && failedBlocks.Count == keyedBlockCount;
+        AnalysisResult result = allKeyedBlocksFailed
+            ? AnalysisResult.FromRows([], local.UnknownSpans, failedBlocks: failedBlocks)
+            : SpeakerClusters.Project(
+                clusters,
+                local.UnknownSpans,
+                failedBlocks,
+                firstKeyedBlock);
         Log.Information(
             "Online pipeline {OnlineEvent}: {ElapsedMs} ms, pipeline produced {Characters} characters, {UnknownSpans} unknown spans, and {NarratorSentences} narrator sentences across {Blocks} blocks.",
             "pipeline-complete",

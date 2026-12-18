@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using StoneText.App.Audio;
 using StoneText.App.Conversion;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
@@ -31,7 +32,7 @@ public sealed class NativePopRunTests
     {
         byte[] popping = PopWav();
         byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
-        ScriptedProvider provider = PopProvider(call => call == 1 ? popping : clean);
+        ScriptedProvider provider = PopProvider((_, call) => call == 1 ? popping : clean);
         ReadyWorkflow ready = ReadyWorkflow.Create(
             WorkPaths.NewCaseDirectory("pop-regenerate"),
             provider,
@@ -70,7 +71,7 @@ public sealed class NativePopRunTests
         byte[] second = PopWav(marker: 1500);
         byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
         ScriptedProvider provider = PopProvider(
-            call => call switch { 1 => first, 2 => second, _ => clean });
+            (_, call) => call switch { 1 => first, 2 => second, _ => clean });
         ReadyWorkflow ready = ReadyWorkflow.Create(
             WorkPaths.NewCaseDirectory("pop-double"),
             provider,
@@ -96,6 +97,70 @@ public sealed class NativePopRunTests
         Assert.Contains(chunkId, status.StageText, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_regeneration_that_throws_keeps_the_first_attempt_and_reports_the_kept_pop()
+    {
+        byte[] first = PopWav(marker: 1000);
+        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        string? regenerated = null;
+        ScriptedProvider provider = PopProvider((request, call) =>
+        {
+            if (call == 2)
+            {
+                regenerated = request.Text;
+                return first;
+            }
+            if (call == 3)
+            {
+                throw new TtsFailedException(
+                    "The regeneration service was unavailable.",
+                    TtsFailureKind.WorkerReported,
+                    TtsFailureCategory.ProviderUnavailable);
+            }
+            return clean;
+        });
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("pop-retry-failure"),
+            provider,
+            requestedConcurrency: 1,
+            voiceProvider: ScriptedProviderDescriptions.WavProviderId,
+            sampleDecoder: new WavPcmSampleDecoder());
+        var capture = new RunCapture(ready);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None, capture.Progress);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(9, provider.Requests.Count);
+        Assert.NotNull(regenerated);
+        string chunkId = capture.ChunkIdsByText[regenerated];
+        Assert.Equal("chunk-000001", chunkId);
+        Assert.Equal(ConversionTestSupport.Sha256Of(first), capture.HashesByChunkId[chunkId]);
+        Assert.Equal([chunkId], status.PopKeptChunks);
+        Assert.Contains(chunkId, status.StageText, StringComparison.Ordinal);
+        Assert.Empty(capture.TemporaryFiles);
+    }
+
+    [Fact]
+    public async Task A_decoder_runner_failure_is_no_pop_evidence_and_the_chunk_commits_without_regeneration()
+    {
+        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        ScriptedProvider provider = PopProvider((_, _) => clean);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("pop-decoder-failure"),
+            provider,
+            requestedConcurrency: 1,
+            voiceProvider: ScriptedProviderDescriptions.WavProviderId,
+            sampleDecoder: new ThrowingOpusSampleDecoder());
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(8, provider.Requests.Count);
+        Assert.Empty(status.PopKeptChunks);
+    }
+
     /// <summary>A one-second pop-carrying WAV: silence plus one sample at the pop threshold.</summary>
     private static byte[] PopWav(short marker = 0)
     {
@@ -113,7 +178,7 @@ public sealed class NativePopRunTests
     /// A WAV provider whose catalog names the fixture's voices, so the ready cast speaks through
     /// it and the pop gate decodes real WAV audio.
     /// </summary>
-    private static ScriptedProvider PopProvider(Func<int, byte[]> audioForCall)
+    private static ScriptedProvider PopProvider(Func<TtsSynthesisRequest, int, byte[]> audioForCall)
     {
         var calls = 0;
         return new ScriptedProvider(
@@ -125,7 +190,7 @@ public sealed class NativePopRunTests
                 (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
             (request, _, _) =>
             {
-                byte[] audio = audioForCall(Interlocked.Increment(ref calls));
+                byte[] audio = audioForCall(request, Interlocked.Increment(ref calls));
                 Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
                 File.WriteAllBytes(request.DestinationPath, audio);
                 return ScriptedProvider.WavResult(request, PopFrames);
@@ -143,6 +208,7 @@ public sealed class NativePopRunTests
         {
             if (report.Stage != "finalized" || !Directory.Exists(ready.Tree.Native))
                 return;
+            TemporaryFiles = Directory.GetFiles(ready.Tree.Native, "*.tmp");
             JsonNode snapshot = ConversionTestSupport.ReadNode(ready.Tree.Snapshot)!;
             foreach (JsonNode? chunk in snapshot["chunks"]!.AsArray())
             {
@@ -162,6 +228,14 @@ public sealed class NativePopRunTests
 
         public Dictionary<string, string> HashesByChunkId { get; } = new(StringComparer.Ordinal);
 
+        public string[] TemporaryFiles { get; private set; } = [];
+
         public IProgress<ConversionProgress> Progress { get; }
+    }
+
+    private sealed class ThrowingOpusSampleDecoder : ISampleDecoder
+    {
+        public DecodedSamples Decode(string path, CancellationToken cancellation) =>
+            throw new OpusEncodingException("The bundled FFmpeg could not start.");
     }
 }

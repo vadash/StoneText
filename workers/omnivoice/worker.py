@@ -21,6 +21,7 @@ import json
 import os
 import subprocess
 import sys
+import uuid
 import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -37,6 +38,8 @@ CUDA_UNAVAILABLE_REASON = "no usable CUDA device"
 SAMPLE_RATE = 24000
 
 MODEL_ID = "k2-fsa/OmniVoice"
+
+MODEL_REVISION_ENV = "STONETEXT_OMNIVOICE_REVISION"
 
 # The loaded runtime survives every request: loading the model costs seconds and its VRAM must
 # stay reserved for chunk-to-chunk latency.
@@ -119,7 +122,11 @@ def runtime():
     from omnivoice import OmniVoice
 
     torch.cuda.reset_peak_memory_stats()
-    model = OmniVoice.from_pretrained(MODEL_ID, device_map="cuda:0", dtype=torch.float16)
+    options = {"device_map": "cuda:0", "dtype": torch.float16}
+    revision = os.environ.get(MODEL_REVISION_ENV, "").strip()
+    if revision:
+        options["revision"] = revision
+    model = OmniVoice.from_pretrained(MODEL_ID, **options)
     _runtime = Runtime(torch, numpy, model)
     return _runtime
 
@@ -225,13 +232,20 @@ def render(state, text, instruct=None, ref_audio=None, ref_text=None):
 
 
 def write_wav(path, pcm):
-    """Writes the provider's one native format and returns its frame count and frame rate."""
-    with wave.open(path, "wb") as output:
-        output.setnchannels(1)
-        output.setsampwidth(2)
-        output.setframerate(SAMPLE_RATE)
-        output.writeframes(pcm)
-        return output.getnframes(), output.getframerate()
+    """Writes the provider's one native format atomically and returns its frame count and frame rate."""
+    temp = "%s.part-%d-%s" % (path, os.getpid(), uuid.uuid4().hex)
+    try:
+        with wave.open(temp, "wb") as output:
+            output.setnchannels(1)
+            output.setsampwidth(2)
+            output.setframerate(SAMPLE_RATE)
+            output.writeframes(pcm)
+            frames, framerate = output.getnframes(), output.getframerate()
+        os.replace(temp, path)
+        return frames, framerate
+    except BaseException:
+        discard(temp)
+        raise
 
 
 def synthesize(protocol_stream, request):
@@ -269,8 +283,6 @@ def synthesize(protocol_stream, request):
     try:
         frames, framerate = write_wav(dest, pcm)
     except OSError as error:
-        # Never leave a half-written WAV behind for the application to mistake for a result.
-        discard(dest)
         protocol_stream.send("error", correlation_id, category="local_output", message=str(error))
         return
 

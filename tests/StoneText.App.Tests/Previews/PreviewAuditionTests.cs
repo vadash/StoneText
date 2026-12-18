@@ -186,6 +186,30 @@ public sealed class PreviewAuditionTests
     }
 
     [Fact]
+    public async Task Stop_during_synthesis_keeps_the_cancellation_source_alive_until_play_unwinds()
+    {
+        string dataRoot = DataRoot("audition-stop-disposal");
+        var provider = new StopProbeProvider();
+        var player = new ScriptedPreviewPlayer();
+        PreviewAudition audition = Audition(dataRoot, provider, player);
+
+        Task play = audition.PlayAsync(Aria);
+        await provider.Entered;
+        Assert.Equal(Aria, audition.Preparing);
+
+        Exception? stopFailure = Record.Exception(audition.Stop);
+        provider.Release();
+        await play;
+
+        Assert.Null(stopFailure);
+        Assert.Null(provider.DisposedException);
+        Assert.True(provider.ObservedCancellation);
+        Assert.Null(audition.Preparing);
+        Assert.Null(audition.Playing);
+        Assert.False(File.Exists(EntryPath(dataRoot, provider, Aria)));
+    }
+
+    [Fact]
     public async Task A_playback_failure_reports_one_line_and_clears_playing_without_evicting_the_entry()
     {
         string dataRoot = DataRoot("audition-open-failed");
@@ -299,6 +323,47 @@ public sealed class PreviewAuditionTests
 
     private static TtsCatalogResult EmptyCatalog() =>
         new([], "fixture-catalog", DateTimeOffset.UnixEpoch);
+
+    /// <summary>
+    /// A provider whose synthesis waits for the test's release after a stop, then proves the
+    /// cancellation source was not disposed while playback still owns the run.
+    /// </summary>
+    private sealed class StopProbeProvider : ITtsProvider
+    {
+        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Entered => _entered.Task;
+
+        public ObjectDisposedException? DisposedException { get; private set; }
+
+        public bool ObservedCancellation { get; private set; }
+
+        public void Release() => _release.TrySetResult();
+
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation) => EmptyCatalog();
+
+        public TtsSynthesisResult Synthesize(
+            TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
+        {
+            _entered.TrySetResult();
+            _release.Task.GetAwaiter().GetResult();
+            try
+            {
+                _ = cancellation.WaitHandle;
+            }
+            catch (ObjectDisposedException exception)
+            {
+                DisposedException = exception;
+            }
+            ObservedCancellation = cancellation.IsCancellationRequested;
+            cancellation.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("A cancelled synthesis never returns a recording.");
+        }
+    }
 
     /// <summary>
     /// A provider whose synthesis holds the reply until the test releases it, so Preparing can be

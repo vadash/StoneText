@@ -102,7 +102,8 @@ public partial class MainWindow : Window
                 "Discard unfinished conversion",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning,
-                MessageBoxResult.No) == MessageBoxResult.Yes);
+                MessageBoxResult.No) == MessageBoxResult.Yes,
+            post: action => Dispatcher.BeginInvoke(action));
         _model.PickEpubPath = PickEpubPath;
         _model.PickCarryOverPath = PickCarryOverPath;
         _model.PickVoiceAudioPath = PickVoiceAudioPath;
@@ -235,52 +236,49 @@ public partial class MainWindow : Window
         _model.Casting.StopWarmup();
         _model.Casting.StopPreview();
         _model.Voice.CancelTranscription();
-        if (_model.IsConverting)
+        // A repeated close while a drain owns the window stays canceled and never subscribes again.
+        if (_drainingConversionForClose || _drainingAnalysisForClose)
         {
-            // A second close during the drain is canceled too: the window may only close once the
-            // conversion has fully settled, whatever the user clicks while synthesis runs.
             e.Cancel = true;
-            if (_drainingConversionForClose)
-                return;
+            return;
+        }
+        if (_workflow.TryBeginConversionDrain(OnConversionSettledForClose))
+        {
+            e.Cancel = true;
             _drainingConversionForClose = true;
             _model.SuppressConversionFailures = true;
-            _workflow.ConversionSettled += OnConversionSettledForClose;
             _workflow.CancelConversion();
             return;
         }
-
-        // Closing for real: the warm-up and any preview are stopped above, so nothing app-owned
-        // outlives the window.
-        if (!_model.IsAnalyzing)
+        if (_workflow.TryBeginAnalysisDrain(OnAnalysisSettledForClose))
         {
-            _model.Casting.PropertyChanged -= OnCastingPropertyChanged;
-            _model.Activity.PropertyChanged -= OnActivityPropertyChanged;
-            SavePlacement();
+            e.Cancel = true;
+            _drainingAnalysisForClose = true;
+            _model.SuppressAnalysisFailures = true;
+            _workflow.CancelAnalysis();
             return;
         }
-
-        // A second close during the drain is canceled too: the window may only close once the
-        // analysis has fully settled, whatever the user clicks while the worker is running.
-        e.Cancel = true;
-        if (_drainingAnalysisForClose)
-            return;
-
-        _drainingAnalysisForClose = true;
-        _model.SuppressAnalysisFailures = true;
-        _workflow.AnalysisSettled += OnAnalysisSettledForClose;
-        _workflow.CancelAnalysis();
+        _model.Casting.PropertyChanged -= OnCastingPropertyChanged;
+        _model.Activity.PropertyChanged -= OnActivityPropertyChanged;
+        SavePlacement();
     }
 
     private void OnConversionSettledForClose()
     {
-        _workflow.ConversionSettled -= OnConversionSettledForClose;
-        Dispatcher.BeginInvoke(Close);
+        Dispatcher.BeginInvoke(() =>
+        {
+            _drainingConversionForClose = false;
+            Close();
+        });
     }
 
     private void OnAnalysisSettledForClose()
     {
-        _workflow.AnalysisSettled -= OnAnalysisSettledForClose;
-        Dispatcher.BeginInvoke(Close);
+        Dispatcher.BeginInvoke(() =>
+        {
+            _drainingAnalysisForClose = false;
+            Close();
+        });
     }
 
     /// <summary>

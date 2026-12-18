@@ -3,13 +3,16 @@ using System.Text.Json;
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>
-/// Parses one Stage 2 reply into the pair ids the model accepted with high confidence. A malformed
-/// root, a missing result field, or an unknown or duplicate pair id is unusable, so the caller
-/// retries once and otherwise resolves the whole batch as no_match.
+/// Parses one Stage 2 reply into the accepted high-confidence pair ids and the rejected remainder:
+/// explicit non-match or low-confidence entries plus omitted expected pairs. A malformed root, a
+/// missing result field, or an unknown or duplicate pair id is unusable, so the caller retries once
+/// and otherwise resolves the whole batch as no_match.
 /// </summary>
 internal static class StageTwoResponse
 {
-    internal static HashSet<string> Parse(string json, IReadOnlyList<string> expectedPairIds)
+    internal static (HashSet<string> Accepted, HashSet<string> Rejected) Parse(
+        string json,
+        IReadOnlyList<string> expectedPairIds)
     {
         ArgumentNullException.ThrowIfNull(json);
         ArgumentNullException.ThrowIfNull(expectedPairIds);
@@ -51,7 +54,9 @@ internal static class StageTwoResponse
                 }
             }
 
-            return matched;
+            HashSet<string> rejected = new(expected, StringComparer.Ordinal);
+            rejected.ExceptWith(matched);
+            return (matched, rejected);
         }
         catch (JsonException exception)
         {

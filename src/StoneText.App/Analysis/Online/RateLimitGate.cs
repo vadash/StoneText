@@ -19,6 +19,7 @@ public sealed class RateLimitGate
     private readonly object _lock = new();
     private readonly Func<DateTimeOffset> _clock;
     private readonly Func<TimeSpan, CancellationToken, Task> _sleeper;
+    private TaskCompletionSource? _changed;
     private DateTimeOffset _cooldownUntil = DateTimeOffset.MinValue;
     private double _limit = double.PositiveInfinity;
     private int _ceiling;
@@ -78,12 +79,12 @@ public sealed class RateLimitGate
             DateTimeOffset deadline = _clock() + TimeSpan.FromMilliseconds(waitMs);
             _limit = 1;
             _successStreak = 0;
-            if (deadline <= _cooldownUntil)
+            if (deadline > _cooldownUntil)
             {
-                return;
+                _cooldownUntil = deadline;
             }
-            _cooldownUntil = deadline;
         }
+        SignalWaiters();
     }
 
     /// <summary>
@@ -109,6 +110,7 @@ public sealed class RateLimitGate
             }
             _limit = Math.Min(_limit + 1, _ceiling);
         }
+        SignalWaiters();
     }
 
     /// <summary>
@@ -117,6 +119,7 @@ public sealed class RateLimitGate
     /// <param name="next">The new ceiling, clamped to at least one.</param>
     public void SetCeiling(int next)
     {
+        bool changed = false;
         lock (_lock)
         {
             int clipped = Math.Max(1, next);
@@ -124,7 +127,12 @@ public sealed class RateLimitGate
             if (!double.IsPositiveInfinity(_limit) && _limit > clipped)
             {
                 _limit = clipped;
+                changed = true;
             }
+        }
+        if (changed)
+        {
+            SignalWaiters();
         }
     }
 
@@ -174,5 +182,36 @@ public sealed class RateLimitGate
                 _inFlight--;
             }
         }
+        SignalWaiters();
+    }
+
+    /// <summary>
+    /// Waits until a slot may be available; returns at once when a slot already frees under the lock
+    /// so a release between <see cref="TryEnterSlot"/> and this wait is never lost.
+    /// </summary>
+    internal async Task WaitForSlotChangeAsync(CancellationToken cancellationToken)
+    {
+        Task task;
+        lock (_lock)
+        {
+            if (_inFlight < _limit)
+            {
+                return;
+            }
+            _changed ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            task = _changed.Task;
+        }
+        await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private void SignalWaiters()
+    {
+        TaskCompletionSource? signal;
+        lock (_lock)
+        {
+            signal = _changed;
+            _changed = null;
+        }
+        signal?.TrySetResult();
     }
 }
