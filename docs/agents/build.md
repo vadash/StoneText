@@ -35,10 +35,11 @@ Run them from the repository root under `pwsh` (PowerShell 7.4 or later). Every 
 
 | Command | Does | Wall time |
 | --- | --- | --- |
-| `build/Invoke-Fetch.ps1` | materialize every fetch unit under `.work/cache`, once per unit; `-Force` runs every unit again | cold cache: download-bound; warm: seconds |
-| `build/Invoke-Fetch.ps1 -Force` | rerun every unit and rewrite the worker manifest | download-bound |
+| `build/Invoke-Fetch.ps1` | materialize every fetch unit under `.work/cache`, once per unit; `-Force` runs every unit again; compacts each shipped tree with `Invoke-BuildCompact` unless `-NoCompact` or `STONETEXT_NO_COMPACT=1` | cold cache: download-bound; warm: seconds |
+| `build/Invoke-Fetch.ps1 -Force` | rerun every unit, compact every shipped tree, and rewrite the worker manifest | download-bound |
+| `build/Invoke-Fetch.ps1 -PruneDownloads` | after every unit is ready, delete unreferenced archives from `.work/cache/downloads` (hardlink count 1, except the Python embed zip) | seconds |
 | `build/Invoke-Assemble.ps1` | relink the cache into `.work/portable/StoneText-win-x64` when a stamp moved, then publish; skip the relink when it did not | minutes warm; the 20-minute budget is shared with Publish |
-| `build/Invoke-Publish.ps1` | one self-contained `win-x64` publish into the assembled folder; `-DeadlineSeconds` defaults to 1200 | ~2-3 min warm |
+| `build/Invoke-Publish.ps1` | one self-contained `win-x64` publish into the assembled folder and a top-level compaction pass; `-DeadlineSeconds` defaults to 1200, `-NoCompact` / `STONETEXT_NO_COMPACT=1` skip compaction | ~2-3 min warm |
 | `build/Invoke-Test.ps1` | one Debug build, then the `Tier!=Slow` tier with `--no-build` | well inside 10 min |
 | `build/Invoke-Test.ps1 -Slow` | the same, then the slow tier | minutes-scale |
 | `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at `build/git-hooks`; the pre-push hook runs the tests only when an assemble marker exists | instant |
@@ -50,8 +51,10 @@ The source version comes from `Directory.Build.props` (`<Version>`). It stamps t
 - `Get-BuildLayout` returns `Repo`, `Work`, `Cache`, `CacheDownloads`, `CacheVendor`, `CachePython`, `CacheWorker`, `Scratch`, `Temp`, `Portable`, `PortableState`, and `Generation`.
 - `Initialize-BuildEnv -EntryPoint <name>` creates the layout and the per-entry-point temp at `.work/scratch/tmp/<name>`, then points `TEMP`, `TMP`, `DOTNET_CLI_HOME`, `DOTNET_BUNDLE_EXTRACT_BASE_DIR`, `NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, `PIP_CACHE_DIR`, `HF_HOME`, and `HF_HUB_CACHE` into the cache. The per-entry-point temp keeps two runs from sharing a directory.
 - `Invoke-Child` runs one child through `build/core/ProcessRunner.ps1` with a finite `-DeadlineSeconds`, throws on a nonzero exit, and prints a bounded output tail. `Invoke-Robocopy` runs one pass and fails only on exit 8 or higher.
+- `Invoke-BuildCompact -Path [-Algorithm xpress8k] [-TopLevelOnly] [-DeadlineSeconds]` runs `compact.exe` through `Invoke-Child` and compresses a directory's files with NTFS WOF (`xpress4k`, `xpress8k`, `xpress16k`, or `lzx`). Without `-TopLevelOnly` it recurses; Publish uses `-TopLevelOnly` so an incremental publish does not rescan the hard-linked trees. New files never inherit compression, so every materializing unit compacts after writing its tree.
 - `Get-BuildReady` / `Set-BuildReady` read and write a JSON marker with LF and no byte-order mark. An unreadable marker is a cache miss, never a failed build.
 - `Remove-BuildChildren -Root [-ExcludeDirs]` removes a root's children with one `robocopy /MIR /XJ` pass from a fresh empty stage; the root itself stays, junctions are not traversed, and excluded directories stay in place.
+- `New-BuildHardLink` / `New-BuildHardLinkTree` link one file or a whole tree through one in-memory C# `kernel32!CreateHardLinkW` helper (`build/core/HardLinks.ps1`), using `\\?\` extended paths and failing with both paths plus the Win32 error; `Move-BuildVendorTree` swaps a cache tree whole from a scratch tree on the same volume.
 
 ## Fetch units
 
@@ -78,9 +81,11 @@ Units run in this fixed order, each once, and the first failure aborts the run:
 | `phonon-cpu` | `.work/cache/vendor/cpu` |
 | `phonon-cuda` | `.work/cache/vendor/cuda` |
 
-A unit is one marker, `.work/cache/.state/<unit>.ready`. The marker records the unit's deterministic `inputHash` alongside its time, computed from the unit's defining inputs (ordered pin URLs for downloads, the runtime spec plus its constraints/requirements file, patch source and rail code for runtimes, model names and HF snapshot map for `models`, and the manifest bytes for `ffmpeg`/`calibre`/`phonon-*`). A unit is skipped only when the marker's `inputHash` matches the current unit and its final-artifact sentinel exists, so editing a pin, manifest, requirements file, or patch invalidates the affected unit automatically. When the marker is absent but the unit's final-artifact sentinel already exists (for a runtime: `workers/<spec>/protocol.py` and a non-empty `runtime/<spec>/packages`; for `models`: `spacy/en_core_web_sm/config.cfg`; for the vendor components: the last staged file), Fetch adopts it: the marker is written with the current `inputHash` and the unit is skipped, so a cache that predates the markers is not fetched again. Calibre sentinel adoption is intentionally unverified and records no version or hash; `-Force` reruns the hash check and administrative extraction. After a unit that actually ran, its marker is written and `.work/cache/.generation` is touched so Assemble sees the change.
+A unit is one marker, `.work/cache/.state/<unit>.ready`. The marker records the unit's deterministic `inputHash` alongside its time, computed from the unit's defining inputs (ordered pin URLs for downloads, the runtime spec plus its constraints/requirements file, patch source and rail code for runtimes, model names and HF snapshot map for `models`, and the manifest bytes plus `BuildKit.ps1` for `ffmpeg`/`calibre`/`phonon-*` because their units compact their trees). A unit is skipped only when the marker's `inputHash` matches the current unit and its final-artifact sentinel exists, so editing a pin, manifest, requirements file, or patch invalidates the affected unit automatically. When the marker is absent but the unit's final-artifact sentinel already exists (for a runtime: `workers/<spec>/protocol.py` and a non-empty `runtime/<spec>/packages`; for `models`: `spacy/en_core_web_sm/config.cfg`; for the vendor components: the last staged file), Fetch adopts it: the marker is written with the current `inputHash` and the unit is skipped, so a cache that predates the markers is not fetched again. Calibre sentinel adoption is intentionally unverified and records no version or hash; `-Force` reruns the hash check and administrative extraction. After a unit that actually ran, its shipped tree is compacted (except downloads and models, whose bytes are already compressed) and its marker is written; `.work/cache/.generation` is touched so Assemble sees the change.
 
-Every runtime unit strips console-script launchers and build artifacts before swapping its tree into the cache: `strip-build-artifacts` removes `*.lib`, `*.a`, and `*.pdb`, header-only `include/` trees, standalone C/C++ build sources under `include/` or `cmake/`, and package `tests/` directories, then drops the matching `RECORD` rows; it never removes `.py`/`.pyd`/`.dll`/`.so` data or the `testing` directories numpy, torch, and scipy import at runtime. The packages-only `runtime-shared-cu128` unit stages `torch==2.8.0+cu128` and `torchaudio==2.8.0+cu128` once; `omnivoice` and `stt` resolve the rest of their pinned closures with `--no-deps` and reach the shared tree through `../shared-cu128/packages` on their `._pth`.
+Every runtime is resolved, patched, stripped, and scaffolded directly in `.work/scratch/tmp/fetch/runtime-stage/<name>` and moved whole into `.work/cache/worker/runtime/<name>`: two directory entries per file (cache runtime and bundle), no intermediate cache vendor tree. Legacy `.work/cache/vendor/{booknlp,edge,omnivoice,stt,shared-cu128}` trees are removed at Fetch start; existing files stay alive through their runtime hardlinks. `strip-build-artifacts` removes `*.lib`, `*.a`, and `*.pdb`, header-only `include/` trees, standalone C/C++ build sources under `include/` or `cmake/`, `__pycache__` directories, and package `tests/` directories, then drops the matching `RECORD` rows; it never removes `.py`/`.pyd`/`.dll`/`.so` data or the `testing` directories numpy, torch, and scipy import at runtime. The packages-only `runtime-shared-cu128` unit stages `torch==2.8.0+cu128` and `torchaudio==2.8.0+cu128` once; `omnivoice` and `stt` resolve the rest of their pinned closures with `--no-deps` and reach the shared tree through `../shared-cu128/packages` on their `._pth`.
+
+Before a unit runs, its `EnsureDownloads` list restores missing archives through `Install-WorkerDownloadUnit` (for example `python`, `runtime-*` and `models`); `runtime-omnivoice` and `runtime-stt` restore both `wheels` and `python` because their pinned closures install `setuptools`, whose wheel belongs to the `python` download unit. FFmpeg, Calibre, and Phonon fetch through `Get-BuildDownload` directly. With `-PruneDownloads`, after every unit is ready, Fetch deletes `.whl`/`.zip`/`.msi`/`.gz` files under `.work/cache/downloads` whose hardlink count is 1, except the Python embed zip; hardlinked model files and anything the cache or bundle still shares are kept. A pruned download unit's marker is rewritten with `pruned: true` so the next Fetch skips it instead of re-downloading, while `EnsureDownloads` restores only the archives a later rebuild actually needs. Fetch checks every non-download unit's sentinel after pruning.
 
 The worker manifest is rewritten at the end of every run from the cache tree to `.work/cache/worker/worker-manifest.json`; it carries paths only, with no hashes, so the walk is cheap. It pins the shared CUDA package `RECORD`s and records `layout.sharedCu128` alongside the four runtime sections. Assemble copies it to the bundle root.
 
@@ -98,7 +103,7 @@ The bundle is up to date when the target exists and all three stamps match. Then
 4. creates `data/` when absent;
 5. writes the marker, then calls Publish.
 
-Publish is one `dotnet publish` of `src/StoneText.App` for `win-x64`, self-contained, at runtime `10.0.13`, into the target. It fails when the target carries no `StoneText.exe`. The build never publishes anywhere else, and the bundle is the only output.
+Publish is one `dotnet publish` of `src/StoneText.App` for `win-x64`, self-contained, at runtime `10.0.13`, into the target. It fails when the target carries no `StoneText.exe`. After it succeeds, `Invoke-BuildCompact -TopLevelOnly` compresses the top-level app files in place so the exe and managed DLLs share the WOF-compressed pages; the hard-linked trees are skipped because Fetch already compacted them in the cache. `-NoCompact` or `STONETEXT_NO_COMPACT=1` skips the pass. The build never publishes anywhere else, and the bundle is the only output.
 
 An app-only change runs `Invoke-Publish.ps1` alone: it overwrites the app in the existing bundle and keeps its `data/`. A version-only change is an app-only change, because the version is not a relink input: Assemble prints `portable up to date` and only publishes over the existing hardlinked trees. An Assemble relink wipes the bundle's children except `data/`, so the portable data folder survives every relink.
 
@@ -133,9 +138,9 @@ The pin records the archive by URL, archive root, staged path, tool and library 
 
 | Path | Writer | Cleaner |
 | --- | --- | --- |
-| `.work/cache/downloads` | Fetch Pins + Download.ps1 | none, trust-the-cache |
-| `.work/cache/vendor` | Fetch rail/Phonon/Ffmpeg/Calibre units | in-place replace only |
-| `.work/cache/worker` runtime+models+manifest | Fetch Stage/Assembly.ps1 | whole-tree rebuild on refetch |
+| `.work/cache/downloads` | Fetch Pins + Download.ps1 | Fetch `-PruneDownloads` deletes unreferenced archives (hardlink count 1, embed zip protected); hardlinked model files stay |
+| `.work/cache/vendor` | Fetch Phonon/Ffmpeg/Calibre units | in-place replace only; Python runtime vendor trees are retired and removed by Fetch |
+| `.work/cache/worker` runtime+models+manifest | Fetch Stage/Assembly.ps1 | whole-tree rebuild on refetch; runtime trees are resolved directly in scratch and swapped whole (2 directory entries per file) |
 | `.work/cache` nuget/dotnet-home/pip/hf + `.state`/`.generation` | tooling / Set-BuildReady | none, overwrite-only |
 | `.work/scratch/bin+obj` | MSBuild via Directory.Build.props | none, delete `.work` to reclaim |
 | `.work/scratch/tmp/<entry>` | Initialize-BuildEnv per entry | none, overwritten; test entry wiped at lane start |
@@ -169,7 +174,7 @@ One artifact group Fetch materializes as a single directory under the build cach
 The runtime, worker source, and model trees a portable bundle carries.
 
 **Portable bundle**:
-The distribution folder the build produces, named `StoneText-win-x64` under `.work/portable`; the name is fixed and carries no version, and the folder holds the hard-linked runtime and model trees, the copied Calibre runtime, and the published app.
+The distribution folder the build produces, named `StoneText-win-x64` under `.work/portable`; the name is fixed and carries no version, and the folder holds the hard-linked runtime, model, FFmpeg, Calibre, and Phonon trees and the published app.
 
 **Portable data folder**:
 The `data` folder beside a portable bundle's executable, chosen by an empty `data_root`.

@@ -7,21 +7,23 @@
     Loaded by build/bundle/WorkerInstall.ps1. Nothing here emits at load.
 
     Build-time acquisition only: every download lands in .work/cache/downloads through
-    build/Invoke-Fetch.ps1 and every wheel resolves from that cache into a fresh scratch tree,
-    which then replaces the runtime's cache vendor tree in one move. The released application
-    performs zero downloads at runtime.
+    build/Invoke-Fetch.ps1 and every wheel resolves from that cache into a fresh scratch runtime,
+    which then replaces the runtime's cache tree in one move. The released application performs
+    zero downloads at runtime.
 
-    The cache layout mirrors the portable <APP> folder:
-      .work/cache/worker/runtime/<name>/     embeddable CPython + linked packages (+ ._pth)
+    The cache layout mirrors the portable <APP> folder with two directory entries per file (cache
+    runtime and bundle):
+      .work/cache/worker/runtime/<name>/     embeddable CPython + packages (+ ._pth)
+      .work/cache/worker/runtime/shared-cu128/packages/ shared CUDA torch/torchaudio packages
       .work/cache/worker/workers/<name>/     worker source
       .work/cache/worker/models/booknlp/big/ three big checkpoints
       .work/cache/worker/models/huggingface/ pinned offline HF snapshots
       .work/cache/worker/models/spacy/       en_core_web_sm pipeline extracted from its wheel
 
-    The runtime packages directory links every file from the runtime's cache vendor tree, so a
-    staged runtime shares those bytes and holds no copy. A resolve builds that tree from an empty
-    scratch tree and invalidates the staged runtime before the swap, so a stale runtime is never
-    reused after the vendor tree changes.
+    A runtime is resolved, patched, stripped and scaffolded directly in
+    .work/scratch/tmp/fetch/runtime-stage/<name>, then moved whole into runtime/<name>, so no
+    file ever passes through a second cache tree and a crash never leaves a half-built runtime
+    adopted.
 
     The manifest carries paths and section data only: no byte counts, no hashes.
 
@@ -90,10 +92,10 @@ function Install-WorkerBuildPython {
     Assembles one worker runtime end to end into the cache worker root.
 
 .DESCRIPTION
-    One spec record, one pass: pip resolve into a fresh scratch tree, dedupe the dist-infos, the
-    owned patch, the console-script strip, the vendor swap into the cache, the embeddable
-    scaffold, the package links, the STT CUDA DLL links, the native DLL copies and the worker
-    source copy.
+    One spec record, one pass into one scratch runtime tree: the embeddable scaffold, the pip
+    resolve, the dist-info dedupe, the owned patch, the console-script strip, the build-artifact
+    strip, the STT CUDA DLL links, the native DLL copies and the worker source copy, then one
+    swap that moves the finished runtime and worker sources into the cache.
 
 .PARAMETER Repo
     The repository root.
@@ -115,17 +117,14 @@ function Install-WorkerRuntimeUnit {
     if (-not $spec) { throw "worker runtime spec not found: $SpecId" }
 
     $context = @{
-        Repo          = $Repo
-        Work          = $Paths.Work
-        Downloads     = $Paths.CacheDownloads
-        Temp          = $Paths.Temp
-        CacheVendor   = $Paths.CacheVendor
-        ScratchVendor = Join-Path $Paths.Temp 'vendor'
-        Bundle        = $Paths.CacheWorker
-        Runtime       = Join-Path $Paths.CacheWorker ("runtime/" + $spec.Name)
-        Workers       = Join-Path $Paths.CacheWorker ("workers/" + $spec.Name)
-        SharedCu128   = Join-Path $Paths.CacheWorker 'runtime/shared-cu128/packages'
-        BuildPython   = Join-Path $Paths.CachePython 'build/python.exe'
+        Repo        = $Repo
+        Work        = $Paths.Work
+        Downloads   = $Paths.CacheDownloads
+        Temp        = $Paths.Temp
+        Runtime     = Join-Path $Paths.CacheWorker ("runtime/" + $spec.Name)
+        Workers     = Join-Path $Paths.CacheWorker ("workers/" + $spec.Name)
+        SharedCu128 = Join-Path $Paths.CacheWorker 'runtime/shared-cu128/packages'
+        BuildPython = Join-Path $Paths.CachePython 'build/python.exe'
     }
     Invoke-WorkerRuntimeAssembly -Spec $spec -Context $context
 }

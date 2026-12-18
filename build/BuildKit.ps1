@@ -350,6 +350,48 @@ function Remove-BuildChildren {
 
 <#
 .SYNOPSIS
+    Compresses a directory's files with NTFS WOF through compact.exe.
+
+.DESCRIPTION
+    Runs compact.exe through the bounded child runner with a finite deadline. By default /s
+    recurses through the directory; -TopLevelOnly compacts only the files directly in Path so an
+    incremental publish stays fast without rescanning the hard-linked runtime and model trees.
+    New files never inherit compression, so every materializing writer compacts after staging.
+
+.PARAMETER Path
+    The directory whose files are compressed.
+
+.PARAMETER Algorithm
+    The WOF algorithm: xpress4k, xpress8k (default), xpress16k, or lzx.
+
+.PARAMETER TopLevelOnly
+    Compacts only files directly in Path instead of recursing.
+
+.PARAMETER DeadlineSeconds
+    The finite wall-clock deadline for the compact.exe child.
+#>
+function Invoke-BuildCompact {
+    param(
+        [Parameter(Mandatory = $true)] [string]$Path,
+        [ValidateSet('xpress4k', 'xpress8k', 'xpress16k', 'lzx')] [string]$Algorithm = 'xpress8k',
+        [switch]$TopLevelOnly,
+        [ValidateRange(1, [int]::MaxValue)] [int]$DeadlineSeconds = 600
+    )
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return }
+    if ($TopLevelOnly) {
+        Invoke-Child -Name 'compact' -FilePath 'compact.exe' `
+            -ArgumentList @('/c', '/i', '/q', "/exe:$Algorithm") `
+            -WorkingDirectory $Path -DeadlineSeconds $DeadlineSeconds | Out-Null
+    } else {
+        Invoke-Child -Name 'compact' -FilePath 'compact.exe' `
+            -ArgumentList @('/c', "/s:$Path", '/i', '/q', "/exe:$Algorithm") `
+            -DeadlineSeconds $DeadlineSeconds | Out-Null
+    }
+}
+
+<#
+.SYNOPSIS
     Reads a ready marker, or returns $null when it is absent or unreadable.
 
 .PARAMETER Path

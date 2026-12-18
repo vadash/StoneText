@@ -45,15 +45,27 @@ function Invoke-WorkerRuntimeAssembly {
     )
 
     $plan = @(Get-WorkerRuntimePlan -Spec $Spec -Context $Context)
-    $scratchVendor = Join-Path $Context.ScratchVendor $Spec.Name
+    $stageRoot = Join-Path $Context.Temp 'runtime-stage'
+    $scratchRuntime = Join-Path $stageRoot $Spec.Name
+    $scratchWorkers = Join-Path (Join-Path $stageRoot 'workers') $Spec.Name
 
-    # A resolve starts from an empty tree, so a tree from an earlier resolve can never keep
-    # distributions that the current pins no longer name.
-    Remove-Item -LiteralPath $scratchVendor -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Force -Path $scratchVendor | Out-Null
+    # A staged runtime always starts from empty scratch dirs, so no file from an earlier resolve
+    # can survive into the swap.
+    Remove-Item -LiteralPath $scratchRuntime, $scratchWorkers -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
 
     foreach ($step in $plan) {
         switch ($step.Kind) {
+            'scaffold' {
+                Remove-Item -LiteralPath $step.RuntimeDir -Recurse -Force -ErrorAction SilentlyContinue
+                New-Item -ItemType Directory -Force -Path $step.RuntimeDir | Out-Null
+                if (-not $step.PackagesOnly) {
+                    # Relative ._pth: stdlib zip, local packages, and the worker tree two levels up.
+                    # No "import site" line, so site is never imported; -I at launch adds the wall.
+                    Expand-Archive -Force $step.EmbedZip $step.RuntimeDir
+                    Set-Content -Path $step.PthPath -Value ($step.PthLines -join "`n") -Encoding ASCII
+                }
+            }
             'resolve' {
                 if ($step.Message) { Write-Host $step.Message }
                 $run = Invoke-TreeProcess -FilePath $step.Exe -ArgumentList $step.Arguments `
@@ -97,29 +109,14 @@ function Invoke-WorkerRuntimeAssembly {
                 $megabytes = [Math]::Round($stripped.Bytes / 1MB, 1)
                 Write-Host "$($step.SuccessPrefix) $($stripped.Files) files, $megabytes MB, $($stripped.Directories) directories, $($stripped.RecordRows) RECORD rows"
             }
-            'vendor-swap' {
-                Move-BuildVendorTree -Source $step.Source -Destination $step.Destination `
-                    -Invalidate @($step.Invalidate)
-            }
-            'scaffold' {
-                if ($step.PackagesOnly) {
-                    Remove-Item -LiteralPath $step.RuntimeDir -Recurse -Force -ErrorAction SilentlyContinue
-                    New-Item -ItemType Directory -Force -Path $step.RuntimeDir | Out-Null
-                } else {
-                    New-Item -ItemType Directory -Force -Path $step.Bundle | Out-Null
-                    Remove-Item $step.RuntimeDir, $step.WorkersDir -Recurse -Force -ErrorAction SilentlyContinue
-                    New-Item -ItemType Directory -Force -Path $step.RuntimeDir, $step.WorkersDir | Out-Null
-                    # Relative ._pth: stdlib zip, local packages, and the worker tree two levels up.
-                    # No "import site" line, so site is never imported; -I at launch adds the wall.
-                    Expand-Archive -Force $step.EmbedZip $step.RuntimeDir
-                    Set-Content -Path $step.PthPath -Value ($step.PthLines -join "`n") -Encoding ASCII
+            'cleanup' {
+                foreach ($dirName in @($step.ExcludeDirs)) {
+                    foreach ($directory in @(Get-ChildItem -LiteralPath $step.VendorDir -Directory -Recurse -Force -Filter $dirName -ErrorAction SilentlyContinue)) {
+                        Remove-Item -LiteralPath $directory.FullName -Recurse -Force
+                    }
                 }
-            }
-            'packages' {
-                New-BuildHardLinkTree -Source $step.Source -Destination $step.Destination `
-                    -ExcludeDirs @($step.ExcludeDirs)
-                foreach ($relative in @($step.RemoveAfterCopy)) {
-                    Remove-Item (Join-Path $step.RuntimeDir $relative) -Recurse -Force -ErrorAction SilentlyContinue
+                foreach ($relative in @($step.RemovePaths)) {
+                    Remove-Item -LiteralPath (Join-Path $step.RuntimeDir $relative) -Recurse -Force -ErrorAction SilentlyContinue
                 }
             }
             'cuda-dlls' {
@@ -152,10 +149,17 @@ function Invoke-WorkerRuntimeAssembly {
                 }
             }
             'worker-source' {
+                New-Item -ItemType Directory -Force -Path $step.WorkersDir | Out-Null
                 Copy-Item (Join-Path $step.SourceDir '*.py') $step.WorkersDir
                 Copy-Item $step.SharedProtocol $step.WorkersDir
                 foreach ($dataFile in @($step.DataFiles)) {
                     Copy-Item (Join-Path $step.SourceDir $dataFile) $step.WorkersDir
+                }
+            }
+            'runtime-swap' {
+                Move-BuildVendorTree -Source $step.Source -Destination $step.Destination -Invalidate @($step.Destination)
+                if ($step.Workers) {
+                    Move-BuildVendorTree -Source $step.WorkersSource -Destination $step.WorkersDestination -Invalidate @($step.WorkersDestination)
                 }
             }
         }

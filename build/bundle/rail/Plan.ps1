@@ -6,9 +6,11 @@ function Get-WorkerRuntimePlan {
 
     $expand = @{}
     foreach ($key in $Context.Keys) { $expand[$key] = [string]$Context[$key] }
-    $vendor = Expand-WorkerRuntimeTemplate -Value $Spec.VendorDir -Context $expand
-    $expand['Vendor'] = $vendor
-    $scratchVendor = Join-Path $Context.ScratchVendor $Spec.Name
+    $stageRoot = Join-Path $Context.Temp 'runtime-stage'
+    $scratchRuntime = Join-Path $stageRoot $Spec.Name
+    $scratchWorkers = Join-Path (Join-Path $stageRoot 'workers') $Spec.Name
+    $scratchVendor = Join-Path $scratchRuntime 'packages'
+    $expand['ScratchRuntime'] = $scratchRuntime
     $expand['ScratchVendor'] = $scratchVendor
     if ($Spec.ContainsKey('Constraints') -and $Spec.Constraints) {
         $expand['ConstraintsFile'] = Join-Path $expand['Repo'] ([string]$Spec.Constraints)
@@ -19,6 +21,25 @@ function Get-WorkerRuntimePlan {
     $packagesOnly = $Spec.ContainsKey('PackagesOnly') -and [bool]$Spec.PackagesOnly
 
     $plan = [System.Collections.Generic.List[object]]::new()
+
+    # Scaffold first, directly in the scratch runtime: the embeddable interpreter and its ._pth
+    # for a full runtime, or the empty packages root for a packages-only shared unit.
+    if ($packagesOnly) {
+        $plan.Add(@{
+                Kind         = 'scaffold'
+                PackagesOnly = $true
+                RuntimeDir   = $scratchRuntime
+            })
+    } else {
+        $plan.Add(@{
+                Kind         = 'scaffold'
+                PackagesOnly = $false
+                RuntimeDir   = $scratchRuntime
+                EmbedZip     = Expand-WorkerRuntimeTemplate -Value $Spec.EmbedZip -Context $expand
+                PthLines     = @(Expand-WorkerRuntimeList -Values @($Spec.PthLines) -Context $expand)
+                PthPath      = Join-Path $scratchRuntime 'python312._pth'
+            })
+    }
 
     foreach ($command in @($Spec.Resolve)) {
         $plan.Add(@{
@@ -69,59 +90,33 @@ function Get-WorkerRuntimePlan {
             SuccessPrefix = 'stripped console-script launchers:'
         })
 
-    # Static libraries, debug symbols, C/C++ headers, and package test suites dominate the file
-    # count and never load at runtime; drop them before the swap and sync the RECORD rows.
+    # Static libraries, debug symbols, C/C++ headers, bytecode caches, and package test suites
+    # dominate the file count and never load at runtime; drop them before the swap and sync the
+    # RECORD rows.
     $plan.Add(@{
             Kind          = 'strip-build-artifacts'
             Vendor        = $scratchVendor
             SuccessPrefix = 'stripped build artifacts:'
         })
 
-    # The cache tree changes only by this one move, and the staged runtime goes first, so a crash
-    # between the two cannot leave a runtime that still names the previous tree.
-    $plan.Add(@{
-            Kind        = 'vendor-swap'
-            Source      = $scratchVendor
-            Destination = $vendor
-            Invalidate  = @($runtimeDir)
-        })
-
-    if ($packagesOnly) {
+    if ($Spec.ContainsKey('Cleanup') -and $Spec.Cleanup) {
         $plan.Add(@{
-                Kind         = 'scaffold'
-                PackagesOnly = $true
-                RuntimeDir   = $runtimeDir
-            })
-    } else {
-        $plan.Add(@{
-                Kind         = 'scaffold'
-                PackagesOnly = $false
-                Bundle       = $expand['Bundle']
-                RuntimeDir   = $runtimeDir
-                WorkersDir   = $workersDir
-                EmbedZip     = Expand-WorkerRuntimeTemplate -Value $Spec.EmbedZip -Context $expand
-                PthLines     = @(Expand-WorkerRuntimeList -Values @($Spec.PthLines) -Context $expand)
-                PthPath      = Join-Path $runtimeDir 'python312._pth'
+                Kind        = 'cleanup'
+                VendorDir   = $scratchVendor
+                RuntimeDir  = $scratchRuntime
+                ExcludeDirs = @(Expand-WorkerRuntimeList -Values @($Spec.Cleanup.ExcludeDirs) -Context $expand)
+                RemovePaths = @(Expand-WorkerRuntimeList -Values @($Spec.Cleanup.RemovePaths) -Context $expand)
             })
     }
 
-    $plan.Add(@{
-            Kind            = 'packages'
-            Source          = $vendor
-            RuntimeDir      = $runtimeDir
-            Destination     = Join-Path $runtimeDir 'packages'
-            ExcludeDirs     = @(Expand-WorkerRuntimeList -Values @($Spec.PackageCopy.ExcludeDirs) -Context $expand)
-            RemoveAfterCopy = @(Expand-WorkerRuntimeList -Values @($Spec.PackageCopy.RemoveAfterCopy) -Context $expand)
-        })
-
     if (-not $packagesOnly) {
         # A CUDA-enabled wheel whose vendor RECORD cannot carry the toolkit DLLs (CTranslate2) gets
-        # them hard-linked from another runtime's vendor tree, so the bytes stay single on disk.
+        # them hard-linked from the shared CUDA package tree, so the bytes stay single on disk.
         if ($Spec.ContainsKey('CudaDlls') -and $Spec.CudaDlls) {
             $plan.Add(@{
                     Kind           = 'cuda-dlls'
                     SourceDir      = Expand-WorkerRuntimeTemplate -Value $Spec.CudaDlls.SourceDir -Context $expand
-                    DestinationDir = Join-Path $runtimeDir ([string]$Spec.CudaDlls.Destination)
+                    DestinationDir = Join-Path $scratchRuntime ([string]$Spec.CudaDlls.Destination)
                     Names          = @(Expand-WorkerRuntimeList -Values @($Spec.CudaDlls.Names) -Context $expand)
                 })
         }
@@ -133,8 +128,8 @@ function Get-WorkerRuntimePlan {
         }
         $plan.Add(@{
                 Kind                   = 'native-dlls'
-                RuntimeDir             = $runtimeDir
-                PackagesDir            = Join-Path $runtimeDir 'packages'
+                RuntimeDir             = $scratchRuntime
+                PackagesDir            = $scratchVendor
                 ExtraSearchDirs        = $extraSearchDirs
                 RequiredDlls           = @($Spec.NativeDlls)
                 OptionalDll            = $Spec.OptionalNativeDll
@@ -147,10 +142,21 @@ function Get-WorkerRuntimePlan {
                 Kind           = 'worker-source'
                 SourceDir      = Join-Path $expand['Repo'] $Spec.WorkerSource
                 SharedProtocol = Join-Path $expand['Repo'] $Spec.SharedProtocol
-                WorkersDir     = $workersDir
+                WorkersDir     = $scratchWorkers
                 DataFiles      = $dataFiles
             })
     }
+
+    # One swap moves the finished runtime (and its worker sources) into the cache whole; the
+    # cache keeps no intermediate vendor tree.
+    $plan.Add(@{
+            Kind               = 'runtime-swap'
+            Source             = $scratchRuntime
+            Destination        = $runtimeDir
+            Workers            = (-not $packagesOnly)
+            WorkersSource      = $scratchWorkers
+            WorkersDestination = $workersDir
+        })
 
     return @($plan)
 }

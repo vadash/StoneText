@@ -19,15 +19,38 @@
     One-time migration: .work/scratch/worker-bundle is moved to .work/cache/worker when the
     destination is absent. Both sit on one volume, so the move is a rename.
 
+    Every materializing unit compacts its shipped tree with Invoke-BuildCompact (NTFS WOF,
+    xpress8k by default) unless -NoCompact or STONETEXT_NO_COMPACT=1. Downloads and already
+    compressed model bytes are skipped; the Windows executable, Python wheels, and Calibre content
+    compress well.
+
+    -PruneDownloads deletes archived files in .work/cache/downloads whose hardlink count is 1,
+    except the Python embed zip and any archive still linked into a staged tree or the bundle.
+    Pruned download markers stay valid so a later Fetch does not re-download until a unit that
+    needs an archive verifies its downloads and restores them.
+
 .PARAMETER Force
     Runs every unit even when its marker and sentinel already exist.
+
+.PARAMETER PruneDownloads
+    After every unit is ready, removes unreferenced download archives (hardlink count 1).
+
+.PARAMETER NoCompact
+    Skips Invoke-BuildCompact after each unit. STONETEXT_NO_COMPACT=1 does the same.
+
+.PARAMETER CompactAlgorithm
+    The WOF algorithm passed to compact.exe: xpress4k, xpress8k (default), xpress16k, or lzx.
 
 .EXAMPLE
     pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Fetch.ps1
 #>
 [CmdletBinding()]
 param(
-    [switch]$Force
+    [switch]$Force,
+    [switch]$PruneDownloads,
+    [switch]$NoCompact,
+    [ValidateSet('xpress4k', 'xpress8k', 'xpress16k', 'lzx')]
+    [string]$CompactAlgorithm = 'xpress8k'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,11 +64,22 @@ $ErrorActionPreference = 'Stop'
 $paths = Initialize-BuildEnv -EntryPoint 'fetch'
 $repo = $paths.Repo
 $state = Join-Path $paths.Cache '.state'
+$compactEnabled = -not $NoCompact -and ([string]$env:STONETEXT_NO_COMPACT -ne '1')
 
 # One-time migration: same volume, instant, and only while the destination is absent.
 $legacyBundle = Join-Path $paths.Scratch 'worker-bundle'
 if ((Test-Path -LiteralPath $legacyBundle) -and -not (Test-Path -LiteralPath $paths.CacheWorker)) {
     Move-Item -LiteralPath $legacyBundle -Destination $paths.CacheWorker
+}
+
+# Python runtimes are staged directly under cache/worker/runtime now; legacy cache/vendor copies
+# would be a third directory entry for every file. Each file stays alive through its runtime.
+foreach ($legacy in @('booknlp', 'edge', 'omnivoice', 'stt', 'shared-cu128')) {
+    $legacyPath = Join-Path $paths.CacheVendor $legacy
+    if (Test-Path -LiteralPath $legacyPath) {
+        Remove-Item -LiteralPath $legacyPath -Recurse -Force
+        Write-Host "removed legacy vendor tree $legacyPath"
+    }
 }
 
 $downloadUnits = @{}
@@ -162,14 +196,15 @@ $pythonSignature = (@($pythonDownload.Files) | ForEach-Object {
 $pythonSignature += "`nstage=" + (Get-FetchFileHash -Path (Join-Path $PSScriptRoot 'bundle/worker-install/Stage.ps1'))
 
 $units.Add([pscustomobject]@{
-        Id        = 'python'
+        Id              = 'python'
         # The unit ships the interpreter plus the setuptools the sdist builds need, so the
         # sentinel is the setuptools tree, not python.exe: an interpreter that predates the
         # seed would otherwise adopt and skip it forever.
-        Sentinel  = Join-Path $paths.CachePython 'build/Lib/site-packages/setuptools'
-        Action    = { param($unused) Install-WorkerBuildPython -Paths $paths }
-        Unit      = $null
-        InputHash = Get-FetchTextHash -Text $pythonSignature
+        Sentinel        = Join-Path $paths.CachePython 'build/Lib/site-packages/setuptools'
+        Action          = { param($unused) Install-WorkerBuildPython -Paths $paths }
+        Unit            = $null
+        InputHash       = Get-FetchTextHash -Text $pythonSignature
+        EnsureDownloads = @('python')
     })
 
 foreach ($download in @(
@@ -188,8 +223,9 @@ foreach ($specId in @('booknlp', 'edge', 'shared-cu128', 'omnivoice', 'stt')) {
     $spec = $runtimeSpecs | Where-Object { $_.Name -eq $specId } | Select-Object -First 1
     if (-not $spec) { throw "worker runtime spec not found: $specId" }
     $packagesOnly = $spec.ContainsKey('PackagesOnly') -and [bool]$spec.PackagesOnly
+    $runtimeRoot = Join-Path (Join-Path $paths.CacheWorker 'runtime') $specId
     $runtimeWorkers = Join-Path (Join-Path $paths.CacheWorker 'workers') $specId
-    $runtimePackages = Join-Path (Join-Path $paths.CacheWorker 'runtime') (Join-Path $specId 'packages')
+    $runtimePackages = Join-Path $runtimeRoot 'packages'
     if ($packagesOnly) {
         # A packages-only runtime has no worker source; both shared torch packages are the
         # final artifacts after the hard-link step.
@@ -212,64 +248,75 @@ foreach ($specId in @('booknlp', 'edge', 'shared-cu128', 'omnivoice', 'stt')) {
         }
     }
     $units.Add([pscustomobject]@{
-            Id          = "runtime-$specId"
-            Sentinel    = $sentinel
-            PackagesDir = $runtimePackages
-            Confirm     = $confirm
-            Action      = { param($spec) Install-WorkerRuntimeUnit -Repo $repo -Paths $paths -SpecId $spec }
-            Unit        = $specId
-            InputHash   = Get-FetchRuntimeHash -RepoPath $repo -Spec $spec
+            Id              = "runtime-$specId"
+            Sentinel        = $sentinel
+            PackagesDir     = $runtimePackages
+            Confirm         = $confirm
+            Action          = { param($spec) Install-WorkerRuntimeUnit -Repo $repo -Paths $paths -SpecId $spec }
+            Unit            = $specId
+            InputHash       = Get-FetchRuntimeHash -RepoPath $repo -Spec $spec
+            CompactPath     = $runtimeRoot
+            EnsureDownloads = @(
+                if ($specId -eq 'booknlp') { 'spacy' }
+                elseif ($specId -in @('omnivoice', 'stt')) { 'wheels'; 'python' }
+                else { 'wheels' }
+            )
         })
 }
 
 $modelsSignature = ((@(Get-WorkerBookNlpModels) -join "`n") + "`n" +
     (ConvertTo-FetchCanonicalText @(Get-WorkerModelSnapshots)))
 $units.Add([pscustomobject]@{
-        Id        = 'models'
+        Id              = 'models'
         # config.cfg is the last file validated after the spaCy model extraction and flatten.
-        Sentinel  = Join-Path $paths.CacheWorker 'models/spacy/en_core_web_sm/config.cfg'
-        Action    = { param($unused) Install-WorkerModelsUnit -Paths $paths }
-        Unit      = $null
-        InputHash = Get-FetchTextHash -Text $modelsSignature
+        Sentinel        = Join-Path $paths.CacheWorker 'models/spacy/en_core_web_sm/config.cfg'
+        Action          = { param($unused) Install-WorkerModelsUnit -Paths $paths }
+        Unit            = $null
+        InputHash       = Get-FetchTextHash -Text $modelsSignature
+        EnsureDownloads = @('spacy', 'models-booknlp', 'hf-bert', 'hf-omni', 'hf-stt')
     })
 
+$buildKitHash = Get-FetchFileHash -Path (Join-Path $PSScriptRoot 'BuildKit.ps1')
 $ffmpegManifest = Join-Path $repo 'build/ffmpeg-manifest.json'
 $ffmpegPin = Get-Content -LiteralPath $ffmpegManifest -Raw | ConvertFrom-Json
 $ffmpegLastTool = [string](@($ffmpegPin.tools)[-1].name)
 $units.Add([pscustomobject]@{
-        Id        = 'ffmpeg'
-        Sentinel  = Join-Path $paths.CacheVendor "ffmpeg/bin/$ffmpegLastTool"
-        Action    = { param($unused) Install-FfmpegUnit -Paths $paths }
-        Unit      = $null
-        InputHash = Get-FetchFileHash -Path $ffmpegManifest
+        Id          = 'ffmpeg'
+        Sentinel    = Join-Path $paths.CacheVendor "ffmpeg/bin/$ffmpegLastTool"
+        Action      = { param($unused) Install-FfmpegUnit -Paths $paths }
+        Unit        = $null
+        InputHash   = Get-FetchTextHash -Text ((Get-FetchFileHash -Path $ffmpegManifest) + "`nbuild=" + $buildKitHash)
+        CompactPath = Join-Path $paths.CacheVendor 'ffmpeg'
     })
 
 # Sentinel adoption proves only that a nested converter exists. Install-CalibreUnit verifies the
 # official MSI hash; an adopted tree carries no version or hash claim in its marker.
 $calibreManifest = Join-Path $repo 'build/calibre-manifest.json'
 $units.Add([pscustomobject]@{
-        Id        = 'calibre'
-        Sentinel  = Join-Path $paths.CacheVendor 'calibre/PFiles64/Calibre2/ebook-convert.exe'
-        Action    = { param($unused) Install-CalibreUnit -Paths $paths }
-        Unit      = $null
-        InputHash = Get-FetchFileHash -Path $calibreManifest
+        Id          = 'calibre'
+        Sentinel    = Join-Path $paths.CacheVendor 'calibre/PFiles64/Calibre2/ebook-convert.exe'
+        Action      = { param($unused) Install-CalibreUnit -Paths $paths }
+        Unit        = $null
+        InputHash   = Get-FetchTextHash -Text ((Get-FetchFileHash -Path $calibreManifest) + "`nbuild=" + $buildKitHash)
+        CompactPath = Join-Path $paths.CacheVendor 'calibre'
     })
 
 $phononManifest = Join-Path $repo 'build/phonon-manifest.json'
 $phononPin = Get-Content -LiteralPath $phononManifest -Raw | ConvertFrom-Json
-$phononManifestHash = Get-FetchFileHash -Path $phononManifest
+$phononManifestHash = Get-FetchTextHash -Text ((Get-FetchFileHash -Path $phononManifest) + "`nbuild=" + $buildKitHash)
 foreach ($component in @('cpu', 'cuda')) {
     $componentPin = @($phononPin.components | Where-Object { [string]$_.id -eq $component }) | Select-Object -First 1
     if (-not $componentPin) { throw "phonon manifest pins no component '$component'." }
     $lastVoice = @($componentPin.catalog.voices)[-1]
     $lastVoiceFile = [System.IO.Path]::GetFileName([string]$lastVoice.filename)
     $units.Add([pscustomobject]@{
-            Id        = "phonon-$component"
+            Id          = "phonon-$component"
             # The last voice is the final file Install-PhononUnit writes before swapping the tree.
-            Sentinel  = Join-Path $paths.CacheVendor "$component/$($componentPin.catalog.directory)/$lastVoiceFile"
-            Action    = { param($name) Install-PhononUnit -Paths $paths -Component $name }
-            Unit      = $component
-            InputHash = $phononManifestHash
+            Sentinel    = Join-Path $paths.CacheVendor "$component/$($componentPin.catalog.directory)/$lastVoiceFile"
+            Action      = { param($name) Install-PhononUnit -Paths $paths -Component $name }
+            Unit        = $component
+            InputHash   = $phononManifestHash
+            CompactPath = Join-Path $paths.CacheVendor $component
         })
 }
 
@@ -288,9 +335,11 @@ foreach ($unit in $units) {
     $marker = Join-Path $state "$($unit.Id).ready"
     $ready = Get-BuildReady -Path $marker
     $materialized = Test-FetchUnitReady -Unit $unit
+    $prunedDownloads = $unit.Id -like 'downloads-*' -and $ready -and
+        $ready.PSObject.Properties['pruned'] -and [bool]$ready.pruned
 
     if (-not $Force) {
-        if ($ready -and ([string]$ready.inputHash -eq [string]$unit.InputHash) -and $materialized) {
+        if ($ready -and ([string]$ready.inputHash -eq [string]$unit.InputHash) -and ($materialized -or $prunedDownloads)) {
             Write-Host '    ready; skipping'
             continue
         }
@@ -304,7 +353,17 @@ foreach ($unit in $units) {
         }
     }
 
+    if ($unit.PSObject.Properties['EnsureDownloads'] -and $unit.EnsureDownloads) {
+        foreach ($moduleId in @($unit.EnsureDownloads)) {
+            Install-WorkerDownloadUnit -Paths $paths -Unit $downloadUnits[$moduleId]
+        }
+    }
+
     & $unit.Action $unit.Unit
+
+    if ($compactEnabled -and $unit.PSObject.Properties['CompactPath'] -and $unit.CompactPath) {
+        Invoke-BuildCompact -Path $unit.CompactPath -Algorithm $CompactAlgorithm -DeadlineSeconds 1800
+    }
 
     Set-BuildReady -Path $marker -Content ([ordered]@{
             time      = [DateTime]::UtcNow.ToString('o')
@@ -324,5 +383,51 @@ Write-WorkerManifest -Repo $repo -BundleRoot $paths.CacheWorker `
 $artifact = Join-Path $paths.CachePython 'build/python.exe'
 if (-not (Test-Path -LiteralPath $artifact -PathType Leaf)) {
     throw "fetch produced no $artifact."
+}
+
+if ($PruneDownloads) {
+    # Only prune once every unit's marker and sentinel agree; a partial fetch must never discard
+    # archives a later unit still needs.
+    foreach ($unit in $units) {
+        $marker = Join-Path $state "$($unit.Id).ready"
+        $ready = Get-BuildReady -Path $marker
+        $prunedDownload = $unit.Id -like 'downloads-*' -and $ready -and
+            $ready.PSObject.Properties['pruned'] -and [bool]$ready.pruned
+        if (-not $ready -or ([string]$ready.inputHash -ne [string]$unit.InputHash) -or
+            (-not ($prunedDownload -or (Test-FetchUnitReady -Unit $unit)))) {
+            throw "cannot prune downloads: unit '$($unit.Id)' is not ready."
+        }
+    }
+
+    $protected = 'python-3.12.10-embed-amd64.zip'
+    $pruned = 0
+    [long]$freed = 0
+    foreach ($file in @(Get-ChildItem -LiteralPath $paths.CacheDownloads -File -Recurse -Force)) {
+        if ($file.Name -ieq $protected) { continue }
+        if (-not ($file.Extension -in @('.whl', '.zip', '.msi', '.gz'))) { continue }
+        if ([StoneText.Build.HardLinkTree]::GetLinkCount($file.FullName) -gt 1) { continue }
+        $freed += $file.Length
+        Remove-Item -LiteralPath $file.FullName -Force
+        $pruned++
+    }
+    # A pruned download unit keeps its marker valid: EnsureDownloads restores only the archives a
+    # later rebuild actually needs, so the next Fetch does not re-download the whole cache.
+    foreach ($unit in @($units | Where-Object { $_.Id -like 'downloads-*' })) {
+        $marker = Join-Path $state "$($unit.Id).ready"
+        $ready = Get-BuildReady -Path $marker
+        if ($ready) {
+            Set-BuildReady -Path $marker -Content ([ordered]@{
+                    time      = [string]$ready.time
+                    inputHash = $unit.InputHash
+                    pruned    = $true
+                })
+        }
+    }
+    foreach ($unit in @($units | Where-Object { $_.Id -notlike 'downloads-*' })) {
+        if (-not (Test-FetchUnitReady -Unit $unit)) {
+            throw "pruning downloads broke the materialized unit '$($unit.Id)'."
+        }
+    }
+    Write-Host ("pruned downloads: {0} archives, {1} MB" -f $pruned, [Math]::Round($freed / 1MB, 1))
 }
 Write-Host 'cache is ready.'

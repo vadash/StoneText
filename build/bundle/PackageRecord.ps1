@@ -58,10 +58,11 @@ function Remove-VendoredConsoleScripts {
     return $dropped
 }
 
-# Removes C/C++ build artifacts and package test suites from a vendored packages tree, then
-# drops the RECORD rows whose files are gone so every distribution's RECORD stays internally
-# consistent. Never touches .py/.pyd/.dll/.so/data files, metadata, or the `testing` directories
-# numpy/torch/scipy import at runtime. Returns Files, Directories, Bytes, and RecordRows.
+# Removes C/C++ build artifacts, bytecode caches, and package test suites from a vendored
+# packages tree, then drops the RECORD rows whose files are gone so every distribution's RECORD
+# stays internally consistent. Never touches .py/.pyd/.dll/.so/data files, metadata, or the
+# `testing` directories numpy/torch/scipy import at runtime. Returns Files, Directories, Bytes,
+# and RecordRows.
 function Remove-VendoredBuildArtifacts {
     param([Parameter(Mandatory = $true)] [string]$PackagesRoot)
 
@@ -100,8 +101,14 @@ function Remove-VendoredBuildArtifacts {
     $directories = @(Get-ChildItem -LiteralPath $root -Directory -Recurse -Force | Sort-Object { $_.FullName.Length })
     foreach ($directory in $directories) {
         $relative = $directory.FullName.Substring($root.Length + 1)
-        if (Test-PackageMetadataPath -Relative $relative) { continue }
         if (Test-UnderDirectory -FullName $directory.FullName -Directories $markedDirectories) { continue }
+        # Bytecode caches are never metadata, even when pip leaves one under .dist-info.
+        if ($directory.Name -ieq '__pycache__') {
+            $markedDirectories.Add($directory.FullName)
+            [void]$markedSet.Add($directory.FullName)
+            continue
+        }
+        if (Test-PackageMetadataPath -Relative $relative) { continue }
         $mark = $false
         if ($directory.Name -ieq 'tests') {
             $mark = $true

@@ -4,13 +4,12 @@
 
 .DESCRIPTION
     One record per worker runtime. The record carries everything that differs between the
-    runtimes: the vendor cache, the worker source, the resolve commands, the owned patch, the
-    native DLLs, and the manifest section content. The rail expands the placeholders and runs the
-    same assembly steps for every record.
+    runtimes: the worker source, the resolve commands, the owned patch, the native DLLs, and the
+    manifest section content. The rail expands the placeholders and runs the same assembly steps
+    for every record.
 
-    Placeholders: {{ContextKey}} from the bundle context, {{Vendor}} for the runtime's cache
-    vendor tree, {{ScratchVendor}} for the fresh scratch tree a resolve writes and the swap then
-    moves into {{Vendor}}.
+    Placeholders: {{ContextKey}} from the bundle context, {{ScratchVendor}} for the fresh
+    packages tree a resolve writes directly inside the staged runtime.
 
     Adding a runtime means adding a record here. No assembly code lives in this file.
 #>
@@ -25,7 +24,6 @@ function Get-WorkerRuntimeSpecs {
         # bundle and broke every spaCy model load (explosion/spaCy#14058).
         @{
             Name                         = 'booknlp'
-            VendorDir                    = '{{CacheVendor}}/booknlp'
             Constraints                  = 'build/pip-booknlp-constraints.txt'
             WorkerSource                 = 'workers/booknlp'
             SharedProtocol               = 'workers/shared/protocol.py'
@@ -53,9 +51,9 @@ function Get-WorkerRuntimeSpecs {
                 }
             )
             DedupeDistInfos              = $true
-            PackageCopy                  = @{
-                ExcludeDirs     = @('__pycache__', 'en_core_web_sm-3.8.0.dist-info')
-                RemoveAfterCopy = @('packages/en_core_web_sm')
+            Cleanup                      = @{
+                ExcludeDirs = @('en_core_web_sm-3.8.0.dist-info')
+                RemovePaths = @('packages/en_core_web_sm')
             }
             Patch                        = @{
                 Directory       = 'build/patches/booknlp'
@@ -86,7 +84,6 @@ function Get-WorkerRuntimeSpecs {
         # this tree reproduces from the pins alone.
         @{
             Name                         = 'edge'
-            VendorDir                    = '{{CacheVendor}}/edge'
             WorkerSource                 = 'workers/edge'
             SharedProtocol               = 'workers/shared/protocol.py'
             EmbedZip                     = '{{Downloads}}/python-3.12.10-embed-amd64.zip'
@@ -107,10 +104,6 @@ function Get-WorkerRuntimeSpecs {
                 }
             )
             DedupeDistInfos              = $false
-            PackageCopy                  = @{
-                ExcludeDirs     = @('__pycache__')
-                RemoveAfterCopy = @()
-            }
             Patch                        = @{
                 Directory       = 'build/patches/edge'
                 Module          = 'select_96kbps_output'
@@ -143,7 +136,6 @@ function Get-WorkerRuntimeSpecs {
         @{
             Name                         = 'shared-cu128'
             PackagesOnly                 = $true
-            VendorDir                    = '{{CacheVendor}}/shared-cu128'
             Resolve                      = @(
                 @{
                     Arguments       = @('-m', 'pip', 'install', '--no-index', '--no-deps', '--find-links',
@@ -157,10 +149,6 @@ function Get-WorkerRuntimeSpecs {
                 }
             )
             DedupeDistInfos              = $true
-            PackageCopy                  = @{
-                ExcludeDirs     = @('__pycache__')
-                RemoveAfterCopy = @()
-            }
         }
 
         # CUDA-only TTS provider. torch and torchaudio come from the shared cu128 package tree;
@@ -170,7 +158,6 @@ function Get-WorkerRuntimeSpecs {
         # Patch.
         @{
             Name                         = 'omnivoice'
-            VendorDir                    = '{{CacheVendor}}/omnivoice'
             Constraints                  = 'build/pip-omnivoice-requirements.txt'
             WorkerSource                 = 'workers/omnivoice'
             WorkerData                   = @('catalog.jsonl')
@@ -191,10 +178,6 @@ function Get-WorkerRuntimeSpecs {
                 }
             )
             DedupeDistInfos              = $true
-            PackageCopy                  = @{
-                ExcludeDirs     = @('__pycache__')
-                RemoveAfterCopy = @()
-            }
             NativeDlls                   = @('vcruntime140.dll', 'vcruntime140_1.dll')
             OptionalNativeDll            = 'msvcp140.dll'
             MissingNativeDllErrorMessage = 'omnivoice embeddable runtime is missing'
@@ -226,7 +209,6 @@ function Get-WorkerRuntimeSpecs {
         # the same wheel the diarizer runs on, so no version drifts between them.
         @{
             Name                         = 'stt'
-            VendorDir                    = '{{CacheVendor}}/stt'
             Constraints                  = 'build/pip-stt-requirements.txt'
             WorkerSource                 = 'workers/stt'
             WorkerData                   = @('fixture.wav', 'fixture.m4a')
@@ -250,10 +232,6 @@ function Get-WorkerRuntimeSpecs {
                 }
             )
             DedupeDistInfos              = $true
-            PackageCopy                  = @{
-                ExcludeDirs     = @('__pycache__')
-                RemoveAfterCopy = @()
-            }
             CudaDlls                     = @{
                 SourceDir   = '{{SharedCu128}}/torch/lib'
                 Destination = '.'
