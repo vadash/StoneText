@@ -69,6 +69,7 @@ Units run in this fixed order, each once, and the first failure aborts the run:
 | `downloads-wheels` | every remaining pinned wheel |
 | `runtime-booknlp` | `.work/cache/worker/runtime/booknlp` |
 | `runtime-edge` | `.work/cache/worker/runtime/edge` |
+| `runtime-shared-cu128` | `.work/cache/worker/runtime/shared-cu128/packages` (the single CUDA torch/torchaudio package tree shared by `omnivoice` and `stt`) |
 | `runtime-omnivoice` | `.work/cache/worker/runtime/omnivoice` |
 | `runtime-stt` | `.work/cache/worker/runtime/stt` |
 | `models` | `.work/cache/worker/models` |
@@ -79,7 +80,9 @@ Units run in this fixed order, each once, and the first failure aborts the run:
 
 A unit is one marker, `.work/cache/.state/<unit>.ready`. The marker records the unit's deterministic `inputHash` alongside its time, computed from the unit's defining inputs (ordered pin URLs for downloads, the runtime spec plus its constraints/requirements file, patch source and rail code for runtimes, model names and HF snapshot map for `models`, and the manifest bytes for `ffmpeg`/`calibre`/`phonon-*`). A unit is skipped only when the marker's `inputHash` matches the current unit and its final-artifact sentinel exists, so editing a pin, manifest, requirements file, or patch invalidates the affected unit automatically. When the marker is absent but the unit's final-artifact sentinel already exists (for a runtime: `workers/<spec>/protocol.py` and a non-empty `runtime/<spec>/packages`; for `models`: `spacy/en_core_web_sm/config.cfg`; for the vendor components: the last staged file), Fetch adopts it: the marker is written with the current `inputHash` and the unit is skipped, so a cache that predates the markers is not fetched again. Calibre sentinel adoption is intentionally unverified and records no version or hash; `-Force` reruns the hash check and administrative extraction. After a unit that actually ran, its marker is written and `.work/cache/.generation` is touched so Assemble sees the change.
 
-The worker manifest is rewritten at the end of every run from the cache tree to `.work/cache/worker/worker-manifest.json`; it carries paths only, with no hashes, so the walk is cheap. Assemble copies it to the bundle root.
+Every runtime unit strips console-script launchers and build artifacts before swapping its tree into the cache: `strip-build-artifacts` removes `*.lib`, `*.a`, and `*.pdb`, header-only `include/` trees, standalone C/C++ build sources under `include/` or `cmake/`, and package `tests/` directories, then drops the matching `RECORD` rows; it never removes `.py`/`.pyd`/`.dll`/`.so` data or the `testing` directories numpy, torch, and scipy import at runtime. The packages-only `runtime-shared-cu128` unit stages `torch==2.8.0+cu128` and `torchaudio==2.8.0+cu128` once; `omnivoice` and `stt` resolve the rest of their pinned closures with `--no-deps` and reach the shared tree through `../shared-cu128/packages` on their `._pth`.
+
+The worker manifest is rewritten at the end of every run from the cache tree to `.work/cache/worker/worker-manifest.json`; it carries paths only, with no hashes, so the walk is cheap. It pins the shared CUDA package `RECORD`s and records `layout.sharedCu128` alongside the four runtime sections. Assemble copies it to the bundle root.
 
 One-time migration: `.work/scratch/worker-bundle` is moved to `.work/cache/worker` when the destination is absent. Both sit on one volume, so the move is a rename.
 
@@ -90,8 +93,8 @@ The target is `.work/portable/StoneText-win-x64`. The marker lives beside it at 
 The bundle is up to date when the target exists and all three stamps match. Then Assemble prints `portable up to date`, relinks nothing, and calls Publish. Otherwise it:
 
 1. removes any stray sibling under `.work/portable` other than the bundle folder and `.state`, then wipes the target's children with one `robocopy /MIR /XJ` pass that preserves `data/`;
-2. hardlinks `.work/cache/worker/runtime` and `.work/cache/worker/models` into the target;
-3. copies the worker sources, the FFmpeg tree, the complete Calibre2 tree with its GPL license and third-party/corresponding-source notice, both Phonon components, and the worker manifest in; every vendor tree comes from the cache (`Get-CalibreStagedTree`, `Get-FfmpegStagedBin`, `Get-PhononStagedTree`), never an `Install-*` unit, so Assemble never touches the network;
+2. hardlinks `.work/cache/worker/runtime`, `.work/cache/worker/models`, the FFmpeg bin tree, the complete Calibre2 tree, and both Phonon component trees from the cache into the target;
+3. copies only the edited worker sources and the worker manifest, and writes Calibre's GPL license and third-party/corresponding-source notice into the linked Calibre tree; every vendor tree comes from the cache (`Get-CalibreStagedTree`, `Get-FfmpegStagedBin`, `Get-PhononStagedTree`), never an `Install-*` unit, so Assemble never touches the network;
 4. creates `data/` when absent;
 5. writes the marker, then calls Publish.
 

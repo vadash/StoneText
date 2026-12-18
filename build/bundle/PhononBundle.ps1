@@ -27,9 +27,9 @@
     'voices/<voice_id>.safetensors' filename, which consumers resolve against the catalog's own
     directory.
 
-    Install-PhononUnit fills the vendor tree; Copy-PhononTree copies it to the pinned staged path
-    in the assembled bundle. Both read the same pin, so a component added there is installed and
-    staged rather than silently skipped. Nothing here downloads at product run time.
+    Install-PhononUnit fills the vendor tree; Copy-PhononTree hard-links it at the pinned staged
+    path in the assembled bundle. Both read the same pin, so a component added there is installed
+    and staged rather than silently skipped. Nothing here downloads at product run time.
 
     The parts live in build/bundle/phonon and are listed below in load order. This file is the unit
     callers dot-source; nothing outside it needs to know the parts exist.

@@ -6,7 +6,7 @@
     The portable bundle carries its own FFmpeg/FFprobe: no PATH lookup, no user install, no
     first-launch download. This module owns the one pin (build/ffmpeg-manifest.json), the cached
     archive under .work/cache/downloads, the staging copy under .work/cache/vendor/ffmpeg/bin,
-    and the exact-path copy into <bundle>/runtime/ffmpeg.
+    and the exact-path hard-link into <bundle>/runtime/ffmpeg.
 
     Install-FfmpegUnit fills the cache; Copy-FfmpegTree copies the pinned tools into an assembled
     release. Both read the same pin, so a tool renamed there is staged rather than silently
@@ -119,7 +119,7 @@ function Get-FfmpegStagedBin {
 
 <#
 .SYNOPSIS
-    Copies the pinned tools into <bundle>/runtime/ffmpeg.
+    Hard-links the pinned tools into <bundle>/runtime/ffmpeg.
 
 .PARAMETER Paths
     The build layout record: .Repo, .CacheDownloads and .CacheVendor are read.
@@ -139,9 +139,6 @@ function Copy-FfmpegTree {
     $pin = Get-FfmpegPin -ManifestPath (Join-Path $Paths.Repo ('build/' + $script:FfmpegManifestFileName))
     $bin = Get-FfmpegStagedBin -Paths $Paths
     $staged = Join-Path $Destination (([string]$pin.staged_path) -replace '/', '\')
-    New-Item -ItemType Directory -Force -Path $staged | Out-Null
-    foreach ($tool in @($pin.tools)) {
-        Copy-Item -LiteralPath (Join-Path $bin ([string]$tool.name)) -Destination (Join-Path $staged ([string]$tool.name)) -Force
-    }
+    New-BuildHardLinkTree -Source $bin -Destination $staged
     return $staged
 }

@@ -184,23 +184,38 @@ foreach ($download in @(
 }
 
 $runtimeSpecs = @(Get-WorkerRuntimeSpecs)
-foreach ($specId in @('booknlp', 'edge', 'omnivoice', 'stt')) {
+foreach ($specId in @('booknlp', 'edge', 'shared-cu128', 'omnivoice', 'stt')) {
     $spec = $runtimeSpecs | Where-Object { $_.Name -eq $specId } | Select-Object -First 1
     if (-not $spec) { throw "worker runtime spec not found: $specId" }
+    $packagesOnly = $spec.ContainsKey('PackagesOnly') -and [bool]$spec.PackagesOnly
     $runtimeWorkers = Join-Path (Join-Path $paths.CacheWorker 'workers') $specId
     $runtimePackages = Join-Path (Join-Path $paths.CacheWorker 'runtime') (Join-Path $specId 'packages')
+    if ($packagesOnly) {
+        # A packages-only runtime has no worker source; both shared torch packages are the
+        # final artifacts after the hard-link step.
+        $sentinel = Join-Path $runtimePackages 'torchaudio/__init__.py'
+        $confirm = {
+            param($unit)
+            (Test-Path -LiteralPath $unit.PackagesDir -PathType Container) -and
+            (Test-Path -LiteralPath (Join-Path $unit.PackagesDir 'torch/__init__.py') -PathType Leaf) -and
+            (Test-Path -LiteralPath (Join-Path $unit.PackagesDir 'torchaudio/__init__.py') -PathType Leaf)
+        }
+    } else {
+        # worker-source runs last and writes protocol.py; packages must also be non-empty, so a
+        # half-built runtime can never be adopted.
+        $sentinel = Join-Path $runtimeWorkers 'protocol.py'
+        $confirm = {
+            param($unit)
+            (Test-Path -LiteralPath $unit.PackagesDir -PathType Container) -and
+            (@(Get-ChildItem -LiteralPath $unit.PackagesDir -Force -ErrorAction SilentlyContinue |
+                    Select-Object -First 1).Count -gt 0)
+        }
+    }
     $units.Add([pscustomobject]@{
             Id          = "runtime-$specId"
-            # worker-source runs last and writes protocol.py; packages must also be non-empty, so a
-            # half-built runtime can never be adopted.
-            Sentinel    = Join-Path $runtimeWorkers 'protocol.py'
+            Sentinel    = $sentinel
             PackagesDir = $runtimePackages
-            Confirm     = {
-                param($unit)
-                (Test-Path -LiteralPath $unit.PackagesDir -PathType Container) -and
-                (@(Get-ChildItem -LiteralPath $unit.PackagesDir -Force -ErrorAction SilentlyContinue |
-                        Select-Object -First 1).Count -gt 0)
-            }
+            Confirm     = $confirm
             Action      = { param($spec) Install-WorkerRuntimeUnit -Repo $repo -Paths $paths -SpecId $spec }
             Unit        = $specId
             InputHash   = Get-FetchRuntimeHash -RepoPath $repo -Spec $spec

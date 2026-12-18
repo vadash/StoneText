@@ -88,10 +88,31 @@ public sealed partial class SttBundlePinTests
                 $"requirement '{requirement}' has no pinned artifact");
         }
 
-        Assert.Contains(requirements, line => line.StartsWith("torch==", StringComparison.Ordinal));
-        Assert.Contains(requirements, line => line.StartsWith("torchaudio==", StringComparison.Ordinal));
         Assert.Contains(requirements, line => line.StartsWith("pyannote.audio==", StringComparison.Ordinal));
         Assert.Contains(requirements, line => line.StartsWith("docopt==", StringComparison.Ordinal));
+
+        // torch and torchaudio are staged once in the shared CUDA runtime, which stt reaches
+        // through ../shared-cu128/packages on its ._pth instead of duplicating the wheels.
+        Assert.DoesNotContain(requirements, line =>
+            line.StartsWith("torch==", StringComparison.Ordinal) ||
+            line.StartsWith("torchaudio==", StringComparison.Ordinal));
+        string runtimeSpecs = File.ReadAllText(Path.Combine(WorkPaths.RepoRoot, "build", "bundle", "WorkerRuntimes.ps1"));
+        Match shared = SharedRuntimeSpec().Match(runtimeSpecs);
+        Assert.True(shared.Success, "WorkerRuntimes.ps1 declares no shared-cu128 runtime spec");
+        string sharedBody = shared.Groups["body"].Value;
+        Match stt = SttRuntimeSpec().Match(runtimeSpecs);
+        Assert.True(stt.Success, "WorkerRuntimes.ps1 declares no stt runtime spec");
+        Assert.Contains("'../shared-cu128/packages'", stt.Groups["body"].Value, StringComparison.Ordinal);
+        string[] sharedRequirements = [.. SharedTorchRequirement().Matches(sharedBody).Select(match => match.Groups["req"].Value)];
+        foreach (string requirement in sharedRequirements)
+        {
+            (string distribution, string version) = SplitRequirement(requirement);
+            Assert.True(
+                artifacts.Any(a => MatchesArtifact(a, distribution, version)),
+                $"shared requirement '{requirement}' has no pinned artifact");
+        }
+        Assert.Contains(sharedRequirements, line => line.StartsWith("torch==", StringComparison.Ordinal));
+        Assert.Contains(sharedRequirements, line => line.StartsWith("torchaudio==", StringComparison.Ordinal));
     }
 
     private static Dictionary<string, (string Url, bool Gated)> ReadPins()
@@ -161,4 +182,13 @@ public sealed partial class SttBundlePinTests
 
     [GeneratedRegex("""^(?<dist>.+?)-(?<ver>\d[^-]*)""")]
     private static partial Regex ArtifactName();
+
+    [GeneratedRegex("""Name\s*=\s*'shared-cu128'(?<body>.*?)Name\s*=\s*'omnivoice'""", RegexOptions.Singleline)]
+    private static partial Regex SharedRuntimeSpec();
+
+    [GeneratedRegex("""'(?<req>(?:torch|torchaudio)==[^']+)'""")]
+    private static partial Regex SharedTorchRequirement();
+
+    [GeneratedRegex("""Name\s*=\s*'stt'(?<body>.*?)Manifest\s*=\s*@\{""", RegexOptions.Singleline)]
+    private static partial Regex SttRuntimeSpec();
 }

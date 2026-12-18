@@ -136,9 +136,36 @@ function Get-WorkerRuntimeSpecs {
             }
         }
 
-        # CUDA-only TTS provider. torch and torchaudio come from the pinned cu128 index; the
-        # whole package closure is pinned in build/pip-omnivoice-requirements.txt and installed
-        # --no-index from the download cache. It owns its vendor tree, so it never shares the
+        # Shared CUDA torch stack: omnivoice and stt pin the same torch/torchaudio cu128 wheels, so
+        # staging them once under runtime/shared-cu128/packages keeps a single copy of the
+        # multi-gigabyte torch tree in both the cache and the bundle. Packages only: no
+        # interpreter, worker source, or manifest section of its own.
+        @{
+            Name                         = 'shared-cu128'
+            PackagesOnly                 = $true
+            VendorDir                    = '{{CacheVendor}}/shared-cu128'
+            Resolve                      = @(
+                @{
+                    Arguments       = @('-m', 'pip', 'install', '--no-index', '--no-deps', '--find-links',
+                        '{{Downloads}}', '--target', '{{ScratchVendor}}',
+                        'torch==2.8.0+cu128', 'torchaudio==2.8.0+cu128')
+                    DeadlineSeconds = 1800
+                    LogName         = 'pip-shared-cu128'
+                    ErrorMessage    = 'shared CUDA torch package resolution failed'
+                    Message         = 'resolving shared CUDA torch packages into {{ScratchVendor}}'
+                    TailLines       = 5
+                }
+            )
+            DedupeDistInfos              = $true
+            PackageCopy                  = @{
+                ExcludeDirs     = @('__pycache__')
+                RemoveAfterCopy = @()
+            }
+        }
+
+        # CUDA-only TTS provider. torch and torchaudio come from the shared cu128 package tree;
+        # the whole remaining closure is pinned in build/pip-omnivoice-requirements.txt and
+        # installed --no-deps --no-index from the download cache, so it never shares the
         # analysis runtime's CPU torch. The provider ships upstream bytes, so it declares no
         # Patch.
         @{
@@ -149,11 +176,13 @@ function Get-WorkerRuntimeSpecs {
             WorkerData                   = @('catalog.jsonl')
             SharedProtocol               = 'workers/shared/protocol.py'
             EmbedZip                     = '{{Downloads}}/python-3.12.10-embed-amd64.zip'
-            PthLines                     = @('python312.zip', '.', 'packages', '../../workers/omnivoice')
+            PthLines                     = @('python312.zip', '.', 'packages', '../shared-cu128/packages', '../../workers/omnivoice')
+            NativeDllSearchDirs          = @('{{SharedCu128}}')
             Resolve                      = @(
                 @{
-                    Arguments       = @('-m', 'pip', 'install', '--no-index', '--find-links', '{{Downloads}}',
-                        '--target', '{{ScratchVendor}}', '-r', '{{Repo}}/build/pip-omnivoice-requirements.txt')
+                    Arguments       = @('-m', 'pip', 'install', '--no-index', '--no-deps', '--find-links',
+                        '{{Downloads}}', '--target', '{{ScratchVendor}}', '-r',
+                        '{{Repo}}/build/pip-omnivoice-requirements.txt')
                     DeadlineSeconds = 1800
                     LogName         = 'pip-omnivoice'
                     ErrorMessage    = 'omnivoice vendored package resolution failed'
@@ -188,9 +217,9 @@ function Get-WorkerRuntimeSpecs {
 
         # CUDA-first speech-to-text: faster-whisper on ctranslate2 with float16 on the visible
         # device and int8 on CPU as the fallback, then pyannote speaker-diarization-3.1 on the
-        # same torch. The package closure is pinned in build/pip-stt-requirements.txt and
-        # installed --no-index from the download cache. It ships upstream bytes, so it declares
-        # no Patch.
+        # shared torch package tree. The remaining closure is pinned in
+        # build/pip-stt-requirements.txt and installed --no-deps --no-index from the download
+        # cache. It ships upstream bytes, so it declares no Patch.
         #
         # CTranslate2 loads cuBLAS lazily, so its own wheel cannot start a CUDA run on Windows
         # without the runtime DLLs beside it. They come from the vendored torch's lib folder,
@@ -203,13 +232,14 @@ function Get-WorkerRuntimeSpecs {
             WorkerData                   = @('fixture.wav', 'fixture.m4a')
             SharedProtocol               = 'workers/shared/protocol.py'
             EmbedZip                     = '{{Downloads}}/python-3.12.10-embed-amd64.zip'
-            PthLines                     = @('python312.zip', '.', 'packages', '../../workers/stt')
+            PthLines                     = @('python312.zip', '.', 'packages', '../shared-cu128/packages', '../../workers/stt')
+            NativeDllSearchDirs          = @('{{SharedCu128}}')
             Resolve                      = @(
                 @{
                     # docopt ships as an sdist, and pip never forwards --find-links into its
                     # isolated build env, so it builds with the invoking interpreter, whose
                     # setuptools the build unit seeds from the same cache. Wheels are unaffected.
-                    Arguments       = @('-m', 'pip', 'install', '--no-index', '--no-build-isolation',
+                    Arguments       = @('-m', 'pip', 'install', '--no-index', '--no-deps', '--no-build-isolation',
                         '--find-links', '{{Downloads}}',
                         '--target', '{{ScratchVendor}}', '-r', '{{ConstraintsFile}}')
                     DeadlineSeconds = 900
@@ -225,7 +255,7 @@ function Get-WorkerRuntimeSpecs {
                 RemoveAfterCopy = @()
             }
             CudaDlls                     = @{
-                SourceDir   = '{{CacheVendor}}/stt/torch/lib'
+                SourceDir   = '{{SharedCu128}}/torch/lib'
                 Destination = '.'
                 Names       = @('cublas64_12.dll', 'cublasLt64_12.dll', 'cudart64_12.dll')
             }

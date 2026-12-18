@@ -92,18 +92,28 @@ function Invoke-WorkerRuntimeAssembly {
                 $dropped = Remove-VendoredConsoleScripts -PackagesRoot $step.Vendor
                 Write-Host "$($step.SuccessPrefix) $dropped RECORD rows, bin tree removed"
             }
+            'strip-build-artifacts' {
+                $stripped = Remove-VendoredBuildArtifacts -PackagesRoot $step.Vendor
+                $megabytes = [Math]::Round($stripped.Bytes / 1MB, 1)
+                Write-Host "$($step.SuccessPrefix) $($stripped.Files) files, $megabytes MB, $($stripped.Directories) directories, $($stripped.RecordRows) RECORD rows"
+            }
             'vendor-swap' {
                 Move-BuildVendorTree -Source $step.Source -Destination $step.Destination `
                     -Invalidate @($step.Invalidate)
             }
             'scaffold' {
-                New-Item -ItemType Directory -Force -Path $step.Bundle | Out-Null
-                Remove-Item $step.RuntimeDir, $step.WorkersDir -Recurse -Force -ErrorAction SilentlyContinue
-                New-Item -ItemType Directory -Force -Path $step.RuntimeDir, $step.WorkersDir | Out-Null
-                # Relative ._pth: stdlib zip, local packages, and the worker tree two levels up.
-                # No "import site" line, so site is never imported; -I at launch adds the wall.
-                Expand-Archive -Force $step.EmbedZip $step.RuntimeDir
-                Set-Content -Path $step.PthPath -Value ($step.PthLines -join "`n") -Encoding ASCII
+                if ($step.PackagesOnly) {
+                    Remove-Item -LiteralPath $step.RuntimeDir -Recurse -Force -ErrorAction SilentlyContinue
+                    New-Item -ItemType Directory -Force -Path $step.RuntimeDir | Out-Null
+                } else {
+                    New-Item -ItemType Directory -Force -Path $step.Bundle | Out-Null
+                    Remove-Item $step.RuntimeDir, $step.WorkersDir -Recurse -Force -ErrorAction SilentlyContinue
+                    New-Item -ItemType Directory -Force -Path $step.RuntimeDir, $step.WorkersDir | Out-Null
+                    # Relative ._pth: stdlib zip, local packages, and the worker tree two levels up.
+                    # No "import site" line, so site is never imported; -I at launch adds the wall.
+                    Expand-Archive -Force $step.EmbedZip $step.RuntimeDir
+                    Set-Content -Path $step.PthPath -Value ($step.PthLines -join "`n") -Encoding ASCII
+                }
             }
             'packages' {
                 New-BuildHardLinkTree -Source $step.Source -Destination $step.Destination `
@@ -128,9 +138,15 @@ function Invoke-WorkerRuntimeAssembly {
                     }
                 }
                 # Native extension wheels need the C++ runtime beside python.exe; ship it when
-                # any vendored wheel carries it.
-                $optional = Get-ChildItem -Path $step.PackagesDir -Filter $step.OptionalDll -Recurse `
-                    -ErrorAction SilentlyContinue | Select-Object -First 1
+                # any vendored wheel carries it, including a shared runtime tree.
+                $optional = $null
+                foreach ($searchRoot in @($step.PackagesDir) + @($step.ExtraSearchDirs)) {
+                    if ([string]::IsNullOrWhiteSpace([string]$searchRoot)) { continue }
+                    if (-not (Test-Path -LiteralPath ([string]$searchRoot) -PathType Container)) { continue }
+                    $optional = Get-ChildItem -Path ([string]$searchRoot) -Filter $step.OptionalDll -Recurse `
+                        -ErrorAction SilentlyContinue | Select-Object -First 1
+                    if ($optional) { break }
+                }
                 if ($optional -and -not (Test-Path (Join-Path $step.RuntimeDir $step.OptionalDll))) {
                     Copy-Item $optional.FullName (Join-Path $step.RuntimeDir $step.OptionalDll)
                 }

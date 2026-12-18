@@ -5,8 +5,8 @@
 .DESCRIPTION
     Install-CalibreUnit verifies the official MSI hash, extracts it with an administrative
     install into .work/cache/vendor/calibre, and checks the nested converter and runtime files.
-    Copy-CalibreTree copies the complete Calibre2 tree into <bundle>/runtime/calibre and writes
-    the license and corresponding-source notice. Nothing downloads at product run time.
+    Copy-CalibreTree hard-links the complete Calibre2 tree into <bundle>/runtime/calibre and
+    writes the license and corresponding-source notice. Nothing downloads at product run time.
 #>
 
 $script:CalibreManifestFileName = 'calibre-manifest.json'
@@ -88,10 +88,7 @@ function Copy-CalibreTree {
     $calibre = Get-CalibrePaths -Paths $Paths
     $source = Get-CalibreStagedTree -Paths $Paths
     $staged = Join-Path $Destination (([string]$calibre.Pin.staged_path) -replace '/', '\')
-    New-Item -ItemType Directory -Force -Path $staged | Out-Null
-    Invoke-Robocopy -Name 'calibre-bundle' -Source $source -Destination $staged `
-        -ArgumentList @('/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1') `
-        -DeadlineSeconds $script:BuildRobocopyDeadlineSeconds | Out-Null
+    New-BuildHardLinkTree -Source $source -Destination $staged
 
     foreach ($relative in @($calibre.Pin.required_paths)) {
         $path = Join-Path $staged ([string]$relative)

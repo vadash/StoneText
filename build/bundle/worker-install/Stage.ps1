@@ -124,6 +124,7 @@ function Install-WorkerRuntimeUnit {
         Bundle        = $Paths.CacheWorker
         Runtime       = Join-Path $Paths.CacheWorker ("runtime/" + $spec.Name)
         Workers       = Join-Path $Paths.CacheWorker ("workers/" + $spec.Name)
+        SharedCu128   = Join-Path $Paths.CacheWorker 'runtime/shared-cu128/packages'
         BuildPython   = Join-Path $Paths.CachePython 'build/python.exe'
     }
     Invoke-WorkerRuntimeAssembly -Spec $spec -Context $context
@@ -216,7 +217,9 @@ function Copy-WorkerSources {
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     # The single protocol source is vendored into each shipped worker tree under the name the
     # worker imports, exactly as the runtime assembly does.
-    foreach ($spec in @(Get-WorkerRuntimeSpecs)) {
+    foreach ($spec in @(Get-WorkerRuntimeSpecs | Where-Object {
+                -not ($_.ContainsKey('PackagesOnly') -and $_.PackagesOnly)
+            })) {
         Copy-Item -LiteralPath (Join-Path $Repo $spec.SharedProtocol) `
             -Destination (Join-Path $Destination ($spec.WorkerSource + '/protocol.py')) -Force
     }
@@ -247,7 +250,9 @@ function Write-WorkerManifest {
         [Parameter(Mandatory)] [string]$Destination
     )
 
-    $specs = @(Get-WorkerRuntimeSpecs)
+    $specs = @(Get-WorkerRuntimeSpecs | Where-Object {
+            -not ($_.ContainsKey('PackagesOnly') -and $_.PackagesOnly)
+        })
     $pins = [System.Collections.Generic.List[object]]::new()
     $patches = [System.Collections.Generic.List[object]]::new()
 
@@ -273,8 +278,9 @@ function Write-WorkerManifest {
             huggingface = 'models/huggingface (offline refs/snapshots cache)'
             spacy       = 'models/spacy/en_core_web_sm'
             edge        = 'runtime/edge (embeddable CPython, vendored edge-tts) + workers/edge'
-            omnivoice   = 'runtime/omnivoice (embeddable CPython, vendored CUDA torch) + workers/omnivoice'
+            omnivoice   = 'runtime/omnivoice (embeddable CPython, shared CUDA torch) + workers/omnivoice'
             stt         = 'runtime/stt (embeddable CPython, vendored faster-whisper, CUDA-first) + workers/stt'
+            sharedCu128 = 'runtime/shared-cu128/packages (shared CUDA torch/torchaudio packages linked by omnivoice and stt)'
         }
     }
 
@@ -332,6 +338,18 @@ function Write-WorkerManifest {
                     targets = @($targets)
                 })
         }
+    }
+    # The shared CUDA torch/torchaudio tree is linked by both omnivoice and stt, so its package
+    # RECORDs are pinned here for startup validation even though it has no section of its own.
+    $sharedPackagesRoot = Join-Path $BundleRoot 'runtime/shared-cu128/packages'
+    if (-not (Test-Path -LiteralPath $sharedPackagesRoot -PathType Container)) {
+        throw "shared CUDA package tree is missing: $sharedPackagesRoot - run build/Invoke-Fetch.ps1"
+    }
+    foreach ($distInfo in @(Get-ChildItem -LiteralPath $sharedPackagesRoot -Directory -Filter '*.dist-info' -Force | Sort-Object Name)) {
+        $parts = ($distInfo.Name -replace '\.dist-info$', '') -split '-'
+        $distribution = $parts[0..($parts.Count - 2)] -join '-'
+        $version = $parts[-1]
+        Add-WorkerManifestPin -Pins $pins -Path "runtime/shared-cu128/packages/$($distInfo.Name)/RECORD" -What "shared CUDA package RECORD: $distribution $version"
     }
     $manifest.patches = @($patches)
 

@@ -404,7 +404,7 @@ function Get-PhononStagedTree {
 
 <#
 .SYNOPSIS
-    Copies one component's vendor tree to its pinned staged path under an assembled bundle.
+    Hard-links one component's vendor tree at its pinned staged path under an assembled bundle.
 
 .PARAMETER Paths
     The build layout record: .Repo and .CacheVendor are read.
@@ -429,10 +429,6 @@ function Copy-PhononTree {
     $pin = Get-PhononPin -ManifestPath (Join-Path $Paths.Repo 'build/phonon-manifest.json')
     $pinComponent = Get-PhononComponent -Pin $pin -Component $Component
     $staged = Join-Path $Destination (([string]$pinComponent.staged_path) -replace '/', '\')
-    New-Item -ItemType Directory -Force -Path $staged | Out-Null
-
-    foreach ($entry in @(Get-ChildItem -LiteralPath $root -Force)) {
-        Copy-Item -LiteralPath $entry.FullName -Destination $staged -Recurse -Force
-    }
+    New-BuildHardLinkTree -Source $root -Destination $staged -ExcludeDirs @('extract')
     return $staged
 }
