@@ -51,7 +51,7 @@ The source version comes from `Directory.Build.props` (`<Version>`). It stamps t
 - `Initialize-BuildEnv -EntryPoint <name>` creates the layout and the per-entry-point temp at `.work/scratch/tmp/<name>`, then points `TEMP`, `TMP`, `DOTNET_CLI_HOME`, `DOTNET_BUNDLE_EXTRACT_BASE_DIR`, `NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, `PIP_CACHE_DIR`, `HF_HOME`, and `HF_HUB_CACHE` into the cache. The per-entry-point temp keeps two runs from sharing a directory.
 - `Invoke-Child` runs one child through `build/core/ProcessRunner.ps1` with a finite `-DeadlineSeconds`, throws on a nonzero exit, and prints a bounded output tail. `Invoke-Robocopy` runs one pass and fails only on exit 8 or higher.
 - `Get-BuildReady` / `Set-BuildReady` read and write a JSON marker with LF and no byte-order mark. An unreadable marker is a cache miss, never a failed build.
-- `Remove-BuildChildren -Root` removes a root's children with one `robocopy /MIR` pass from a fresh empty stage; the root itself stays.
+- `Remove-BuildChildren -Root [-ExcludeDirs]` removes a root's children with one `robocopy /MIR /XJ` pass from a fresh empty stage; the root itself stays, junctions are not traversed, and excluded directories stay in place.
 
 ## Fetch units
 
@@ -59,7 +59,7 @@ Units run in this fixed order, each once, and the first failure aborts the run:
 
 | Unit | Materializes |
 | --- | --- |
-| `downloads-python` | the Python embed zip, `get-pip.py`, and the pip wheel in `.work/cache/downloads` |
+| `downloads-python` | the Python embed zip, `get-pip.py`, the pip wheel, and the setuptools wheel (needed by the build interpreter's sdist seed) in `.work/cache/downloads`; runs before `python` |
 | `python` | the build interpreter at `.work/cache/python/build/python.exe` |
 | `downloads-booknlp` | the BookNLP checkpoints |
 | `downloads-hf-bert` | the BERT snapshots |
@@ -77,7 +77,7 @@ Units run in this fixed order, each once, and the first failure aborts the run:
 | `phonon-cpu` | `.work/cache/vendor/cpu` |
 | `phonon-cuda` | `.work/cache/vendor/cuda` |
 
-A unit is one marker, `.work/cache/.state/<unit>.ready`. A marker means the unit is materialized and is skipped. When the marker is absent but the unit's sentinel path already exists, Fetch adopts it: the marker is written and the unit is skipped, so a cache that predates the markers is not fetched again. Calibre sentinel adoption is intentionally unverified and records no version or hash; `-Force` reruns the hash check and administrative extraction. After a unit that actually ran, its marker is written and `.work/cache/.generation` is touched so Assemble sees the change.
+A unit is one marker, `.work/cache/.state/<unit>.ready`. The marker records the unit's deterministic `inputHash` alongside its time, computed from the unit's defining inputs (ordered pin URLs for downloads, the runtime spec plus its constraints/requirements file, patch source and rail code for runtimes, model names and HF snapshot map for `models`, and the manifest bytes for `ffmpeg`/`calibre`/`phonon-*`). A unit is skipped only when the marker's `inputHash` matches the current unit and its final-artifact sentinel exists, so editing a pin, manifest, requirements file, or patch invalidates the affected unit automatically. When the marker is absent but the unit's final-artifact sentinel already exists (for a runtime: `workers/<spec>/protocol.py` and a non-empty `runtime/<spec>/packages`; for `models`: `spacy/en_core_web_sm/config.cfg`; for the vendor components: the last staged file), Fetch adopts it: the marker is written with the current `inputHash` and the unit is skipped, so a cache that predates the markers is not fetched again. Calibre sentinel adoption is intentionally unverified and records no version or hash; `-Force` reruns the hash check and administrative extraction. After a unit that actually ran, its marker is written and `.work/cache/.generation` is touched so Assemble sees the change.
 
 The worker manifest is rewritten at the end of every run from the cache tree to `.work/cache/worker/worker-manifest.json`; it carries paths only, with no hashes, so the walk is cheap. Assemble copies it to the bundle root.
 
@@ -85,19 +85,19 @@ One-time migration: `.work/scratch/worker-bundle` is moved to `.work/cache/worke
 
 ## Assemble and Publish
 
-The target is `.work/portable/StoneText-win-x64`. The marker lives beside it at `.work/portable/.state/StoneText-win-x64.ready` and records three stamps: the newest write time under `workers/`, the newest write time of the pin files (`build/bundle/worker-install/Pins.ps1`, `build/bundle/WorkerRuntimes.ps1`, `build/ffmpeg-manifest.json`, `build/calibre-manifest.json`, `build/bundle/CalibreBundle.ps1`), and the cache generation. It records no version.
+The target is `.work/portable/StoneText-win-x64`. The marker lives beside it at `.work/portable/.state/StoneText-win-x64.ready` and records three stamps: the newest write time under `workers/`, the newest write time of the pin files (`build/bundle/worker-install/Pins.ps1`, `build/bundle/WorkerRuntimes.ps1`, `build/ffmpeg-manifest.json`, `build/calibre-manifest.json`, `build/phonon-manifest.json`, `build/pip-booknlp-constraints.txt`, `build/pip-omnivoice-requirements.txt`, `build/pip-stt-requirements.txt`, `build/bundle/CalibreBundle.ps1`, and every file under `build/patches/`), and the cache generation. It records no version.
 
 The bundle is up to date when the target exists and all three stamps match. Then Assemble prints `portable up to date`, relinks nothing, and calls Publish. Otherwise it:
 
-1. wipes `.work/portable` with one `robocopy /MIR` pass, so exactly one bundle folder exists;
+1. removes any stray sibling under `.work/portable` other than the bundle folder and `.state`, then wipes the target's children with one `robocopy /MIR /XJ` pass that preserves `data/`;
 2. hardlinks `.work/cache/worker/runtime` and `.work/cache/worker/models` into the target;
-3. copies the worker sources, the FFmpeg tree, the complete Calibre2 tree with its GPL license and third-party/corresponding-source notice, both Phonon components, and the worker manifest in;
-4. creates an empty `data/`;
+3. copies the worker sources, the FFmpeg tree, the complete Calibre2 tree with its GPL license and third-party/corresponding-source notice, both Phonon components, and the worker manifest in; every vendor tree comes from the cache (`Get-CalibreStagedTree`, `Get-FfmpegStagedBin`, `Get-PhononStagedTree`), never an `Install-*` unit, so Assemble never touches the network;
+4. creates `data/` when absent;
 5. writes the marker, then calls Publish.
 
 Publish is one `dotnet publish` of `src/StoneText.App` for `win-x64`, self-contained, at runtime `10.0.13`, into the target. It fails when the target carries no `StoneText.exe`. The build never publishes anywhere else, and the bundle is the only output.
 
-An app-only change runs `Invoke-Publish.ps1` alone: it overwrites the app in the existing bundle and keeps its `data/`. A version-only change is an app-only change, because the version is not a relink input: Assemble prints `portable up to date` and only publishes over the existing hardlinked trees. An Assemble relink wipes `.work/portable`, and the bundle's `data/` with it.
+An app-only change runs `Invoke-Publish.ps1` alone: it overwrites the app in the existing bundle and keeps its `data/`. A version-only change is an app-only change, because the version is not a relink input: Assemble prints `portable up to date` and only publishes over the existing hardlinked trees. An Assemble relink wipes the bundle's children except `data/`, so the portable data folder survives every relink.
 
 ## Budgets
 
@@ -139,7 +139,7 @@ The pin records the archive by URL, archive root, staged path, tool and library 
 | `.work/scratch/tmp/tests` incl workflow-child | WorkflowChildFixture TEMP + child build | test lane wipe at start |
 | `.work/scratch/test-run` incl worker-runtime/edge-runtime/omnivoice cases | WorkPaths.NewCaseDirectory + fixtures | test lane wipe at start |
 | `.work/scratch/smoke` | smoke harness | leaf-only, none at root |
-| `.work/portable` bundle | Assemble hardlink+copy, Publish overlay | Remove-BuildChildren in Assemble |
+| `.work/portable` bundle | Assemble hardlink+copy, Publish overlay | Remove-BuildChildren in Assemble (target children except `data/`) |
 | retired: `scratch/release`, `checks`, `probe-golden`, `containment`, `agent` | no writer anywhere | one-off delete |
 
 Deleting `.work` is the full rebuild.

@@ -1,3 +1,43 @@
+# Parses the version segment of a .dist-info directory name into comparable chunks: numeric
+# chunks compare as integers, everything else ordinally, and shorter versions pad with zero.
+function Compare-DistInfoName {
+    param(
+        [Parameter(Mandatory = $true)] [string]$Left,
+        [Parameter(Mandatory = $true)] [string]$Right
+    )
+
+    function Get-VersionChunks {
+        param([string]$Name)
+        $stem = $Name -replace '\.dist-info$', ''
+        $split = $stem.LastIndexOf('-')
+        $version = if ($split -ge 0) { $stem.Substring($split + 1) } else { $stem }
+        return , @($version -split '[.\-+_]')
+    }
+
+    $leftChunks = Get-VersionChunks -Name $Left
+    $rightChunks = Get-VersionChunks -Name $Right
+    $count = [Math]::Max($leftChunks.Count, $rightChunks.Count)
+    for ($index = 0; $index -lt $count; $index++) {
+        $leftValue = if ($index -lt $leftChunks.Count) { [string]$leftChunks[$index] } else { '0' }
+        $rightValue = if ($index -lt $rightChunks.Count) { [string]$rightChunks[$index] } else { '0' }
+        [long]$leftNumber = 0
+        [long]$rightNumber = 0
+        $leftIsNumber = [long]::TryParse($leftValue, [ref]$leftNumber)
+        $rightIsNumber = [long]::TryParse($rightValue, [ref]$rightNumber)
+        if ($leftIsNumber -and $rightIsNumber) {
+            if ($leftNumber -lt $rightNumber) { return -1 }
+            if ($leftNumber -gt $rightNumber) { return 1 }
+        } elseif ($leftIsNumber -ne $rightIsNumber) {
+            return $(if ($leftIsNumber) { -1 } else { 1 })
+        } else {
+            $comparison = [string]::CompareOrdinal($leftValue, $rightValue)
+            if ($comparison -lt 0) { return -1 }
+            if ($comparison -gt 0) { return 1 }
+        }
+    }
+    return 0
+}
+
 function Invoke-WorkerRuntimeAssembly {
     param(
         [Parameter(Mandatory)] [hashtable]$Spec,
@@ -23,13 +63,17 @@ function Invoke-WorkerRuntimeAssembly {
                 if ($step.TailLines -gt 0) { Get-Content -LiteralPath $step.StdoutFile -Tail $step.TailLines | Write-Host }
             }
             'dedupe' {
-                # pip --target can leave two versions of one distribution; the lexicographically last
-                # dist-info RECORD is the one kept, which is the newest only when the version sorts
-                # that way — recheck the keep whenever a pinned package version moves.
+                # pip --target can leave two versions of one distribution; the newest version tuple
+                # is the one kept, compared segment by segment rather than lexicographically.
                 foreach ($group in @(Get-ChildItem -LiteralPath $step.VendorDir -Directory -Filter '*.dist-info' |
                             Group-Object { ($_.Name -replace '\.dist-info$', '') -replace '-[^-]+$', '' })) {
                     if ($group.Count -gt 1) {
-                        $keep = $group.Group | Sort-Object Name | Select-Object -Last 1
+                        $keep = $null
+                        foreach ($candidate in @($group.Group)) {
+                            if ($null -eq $keep -or (Compare-DistInfoName -Left $candidate.Name -Right $keep.Name) -gt 0) {
+                                $keep = $candidate
+                            }
+                        }
                         foreach ($stale in @($group.Group | Where-Object { $_.FullName -ne $keep.FullName })) {
                             Write-Host "removing stale dist-info $($stale.Name) (superseded by $($keep.Name))"
                             Remove-Item $stale.FullName -Recurse -Force

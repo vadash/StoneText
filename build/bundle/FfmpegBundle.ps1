@@ -51,7 +51,7 @@ function Install-FfmpegUnit {
     $pin = Get-FfmpegPin -ManifestPath (Join-Path $Paths.Repo ('build/' + $script:FfmpegManifestFileName))
     $tools = @($pin.tools)
     $bin = Join-Path $Paths.CacheVendor 'ffmpeg/bin'
-    New-Item -ItemType Directory -Force -Path $Paths.CacheDownloads, $bin | Out-Null
+    New-Item -ItemType Directory -Force -Path $Paths.CacheDownloads | Out-Null
 
     $archiveName = [System.IO.Path]::GetFileName(([uri]$pin.url).AbsolutePath)
     if ([string]::IsNullOrWhiteSpace($archiveName)) {
@@ -60,24 +60,58 @@ function Install-FfmpegUnit {
     $archive = Join-Path $Paths.CacheDownloads $archiveName
     Get-BuildDownload -Uri ([string]$pin.url) -Path $archive -Label "FFmpeg archive $archiveName" | Out-Null
 
-    $toolsPresent = $true
-    foreach ($tool in $tools) {
-        if (-not (Test-Path -LiteralPath (Join-Path $bin $tool.name) -PathType Leaf)) {
-            $toolsPresent = $false
-            break
-        }
+    # Invoke-Fetch gates skipping with its ready marker, so reaching this unit always means a
+    # clean rebuild. The extract tree lives under scratch, never beside the staged binaries.
+    $extract = Join-Path $Paths.Temp 'ffmpeg-extract'
+    $scratch = Join-Path $Paths.Temp 'ffmpeg-stage'
+    foreach ($directory in @($extract, $scratch)) {
+        if (Test-Path -LiteralPath $directory) { Remove-Item -LiteralPath $directory -Recurse -Force }
     }
-    if (-not $toolsPresent) {
-        $extract = Join-Path $Paths.CacheVendor 'ffmpeg/extract'
-        if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
-        New-Item -ItemType Directory -Force -Path $extract | Out-Null
+    New-Item -ItemType Directory -Force -Path $extract | Out-Null
+    try {
         Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
         $sourceBin = Join-Path (Join-Path $extract (($pin.archive_root -replace '/', '\'))) 'bin'
         if (-not (Test-Path -LiteralPath $sourceBin -PathType Container)) {
             throw "Pinned FFmpeg archive layout is unexpected: $sourceBin is missing after extraction."
         }
+        New-Item -ItemType Directory -Force -Path $scratch | Out-Null
         foreach ($tool in $tools) {
-            Copy-Item -LiteralPath (Join-Path $sourceBin $tool.name) -Destination (Join-Path $bin $tool.name) -Force
+            Copy-Item -LiteralPath (Join-Path $sourceBin ([string]$tool.name)) `
+                -Destination (Join-Path $scratch ([string]$tool.name)) -Force
+        }
+    } finally {
+        if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
+    }
+    Move-BuildVendorTree -Source $scratch -Destination $bin
+
+    $legacyExtract = Join-Path $Paths.CacheVendor 'ffmpeg/extract'
+    if (Test-Path -LiteralPath $legacyExtract) {
+        Remove-Item -LiteralPath $legacyExtract -Recurse -Force
+    }
+    return $bin
+}
+
+<#
+.SYNOPSIS
+    Resolves the staged FFmpeg bin folder without downloading or extracting.
+
+.PARAMETER Paths
+    The build layout record: .Repo and .CacheVendor are read.
+
+.OUTPUT
+    The absolute directory holding the pinned tools.
+#>
+function Get-FfmpegStagedBin {
+    param([Parameter(Mandatory)] $Paths)
+
+    $pin = Get-FfmpegPin -ManifestPath (Join-Path $Paths.Repo ('build/' + $script:FfmpegManifestFileName))
+    $bin = Join-Path $Paths.CacheVendor 'ffmpeg/bin'
+    if (-not (Test-Path -LiteralPath $bin -PathType Container)) {
+        throw 'FFmpeg cache is not ready - run build/Invoke-Fetch.ps1'
+    }
+    foreach ($tool in @($pin.tools)) {
+        if (-not (Test-Path -LiteralPath (Join-Path $bin ([string]$tool.name)) -PathType Leaf)) {
+            throw 'FFmpeg cache is not ready - run build/Invoke-Fetch.ps1'
         }
     }
     return $bin
@@ -103,7 +137,7 @@ function Copy-FfmpegTree {
     )
 
     $pin = Get-FfmpegPin -ManifestPath (Join-Path $Paths.Repo ('build/' + $script:FfmpegManifestFileName))
-    $bin = Install-FfmpegUnit -Paths $Paths
+    $bin = Get-FfmpegStagedBin -Paths $Paths
     $staged = Join-Path $Destination (([string]$pin.staged_path) -replace '/', '\')
     New-Item -ItemType Directory -Force -Path $staged | Out-Null
     foreach ($tool in @($pin.tools)) {

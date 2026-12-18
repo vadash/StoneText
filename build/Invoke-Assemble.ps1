@@ -9,12 +9,14 @@
     relinked and only Publish runs. The application version is not an input, so a version-only
     change republishes over the existing bundle without rebuilding the trees.
 
-    Otherwise .work/portable is wiped with one robocopy /MIR pass, the target is recreated, the
-    worker runtime and models trees are hard-linked from the cache, the worker sources and the
-    FFmpeg, the complete Calibre tree with its license and notice, and the Phonon trees are copied
-    in, the worker manifest is copied to the bundle root, an empty data folder is created, and the
-    marker is written before Publish runs. On both paths a present repo-root .env is copied to the
-    bundle root, replacing any existing copy; an absent .env skips silently and leaves the target untouched.
+    Otherwise stray siblings under .work/portable are removed and the target's children are wiped
+    with one robocopy /MIR pass (junction-safe, preserving data/), the worker runtime and models
+    trees are hard-linked from the cache, the worker sources and the FFmpeg, the complete Calibre
+    tree with its license and notice, and the Phonon trees are copied in, the worker manifest is
+    copied to the bundle root, an empty data folder is created when absent, and the marker is
+    written before Publish runs. Assemble reads only the cache: it never downloads or extracts.
+    On both paths a present repo-root .env is copied to the bundle root, replacing any existing
+    copy; an absent .env skips silently and leaves the target untouched.
 
     Assemble plus Publish share one twenty-minute wall-clock budget; the remaining seconds are
     handed to Publish as its child deadline.
@@ -84,13 +86,23 @@ if (Test-Path -LiteralPath $workersRoot) {
         Measure-Object -Property LastWriteTimeUtc -Maximum).Maximum
 }
 
-$pinsNewest = Get-NewestWriteTime -Path @(
+$pinFiles = @(
     (Join-Path $repo 'build/bundle/worker-install/Pins.ps1'),
     (Join-Path $repo 'build/bundle/WorkerRuntimes.ps1'),
     (Join-Path $repo 'build/ffmpeg-manifest.json'),
     (Join-Path $repo 'build/calibre-manifest.json'),
+    (Join-Path $repo 'build/phonon-manifest.json'),
+    (Join-Path $repo 'build/pip-booknlp-constraints.txt'),
+    (Join-Path $repo 'build/pip-omnivoice-requirements.txt'),
+    (Join-Path $repo 'build/pip-stt-requirements.txt'),
     (Join-Path $repo 'build/bundle/CalibreBundle.ps1')
 )
+$patchesRoot = Join-Path $repo 'build/patches'
+if (Test-Path -LiteralPath $patchesRoot -PathType Container) {
+    $pinFiles += @(Get-ChildItem -LiteralPath $patchesRoot -Recurse -File -Force |
+        ForEach-Object { $_.FullName })
+}
+$pinsNewest = Get-NewestWriteTime -Path $pinFiles
 
 $stamps = [ordered]@{
     workers    = Format-BuildStamp $workersNewest
@@ -109,8 +121,18 @@ if ($ready -and (Test-Path -LiteralPath $target -PathType Container)) {
 if ($upToDate) {
     Write-Host 'portable up to date'
 } else {
-    Remove-BuildChildren -Root $paths.Portable
-    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    New-Item -ItemType Directory -Force -Path $paths.Portable, $target | Out-Null
+    foreach ($entry in @(Get-ChildItem -LiteralPath $paths.Portable -Force)) {
+        if ($entry.Name -eq $script:BuildPortableFolder -or $entry.Name -eq '.state') { continue }
+        if ($entry.PSIsContainer -and -not ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+            Remove-BuildChildren -Root $entry.FullName
+            Remove-Item -LiteralPath $entry.FullName -Force
+        } else {
+            Remove-Item -LiteralPath $entry.FullName -Force
+        }
+    }
+    # Wipe the target's children except data/, which holds the user's local dev books and DB.
+    Remove-BuildChildren -Root $target -ExcludeDirs @('data')
 
     New-BuildHardLinkTree -Source $runtimeRoot -Destination (Join-Path $target 'runtime')
     New-BuildHardLinkTree -Source (Join-Path $paths.CacheWorker 'models') -Destination (Join-Path $target 'models')

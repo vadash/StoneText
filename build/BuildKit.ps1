@@ -7,9 +7,10 @@
     the bounded child runner, the robocopy rule, and the ready markers, so no entry point
     re-derives any of them.
 
-    The build trusts the cache: a fetch unit is skipped when its marker exists, and a child's exit
-    code plus one artifact existing at the end are the only checks. A suspected corruption is
-    answered by deleting .work and fetching again, never by a hash, size, or manifest gate.
+    The build trusts the cache: a fetch unit is skipped only when its marker records the current
+    input hash and its final artifact exists, and a child's exit code plus one artifact existing
+    at the end are the only checks. A suspected corruption is answered by deleting .work and
+    fetching again, never by a hash, size, or manifest gate.
 
     TEMP/TMP is redirected inside .work before ProcessRunner's Add-Type compiles, because the
     compiler writes a scratch file through the host's temp path. Every later variable is
@@ -283,13 +284,21 @@ function Invoke-Robocopy {
 
 .DESCRIPTION
     The root itself stays; only its contents are removed. One mirror pass from an empty directory
-    is the whole delete, so there is no per-entry walk and no partial-delete loop.
+    is the whole delete, so there is no per-entry walk and no partial-delete loop. /XJ keeps the
+    pass from traversing junctions and deleting their targets; -ExcludeDirs keeps named children
+    (and everything under them) in place.
 
 .PARAMETER Root
     The directory whose children are removed. It is created when absent.
+
+.PARAMETER ExcludeDirs
+    Directory names (or absolute paths) to leave untouched, relative to Root when not rooted.
 #>
 function Remove-BuildChildren {
-    param([Parameter(Mandatory = $true)] [string]$Root)
+    param(
+        [Parameter(Mandatory = $true)] [string]$Root,
+        [string[]]$ExcludeDirs = @()
+    )
 
     if (-not (Test-Path -LiteralPath $Root)) {
         New-Item -ItemType Directory -Force -Path $Root | Out-Null
@@ -298,9 +307,41 @@ function Remove-BuildChildren {
 
     $stage = Join-Path $script:BuildKitTemp ('empty-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
+    $arguments = @('/MIR', '/XJ', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1')
+    $excludedPaths = [System.Collections.Generic.List[string]]::new()
+    foreach ($exclude in @($ExcludeDirs)) {
+        if ([string]::IsNullOrWhiteSpace([string]$exclude)) { continue }
+        $path = if ([System.IO.Path]::IsPathRooted([string]$exclude)) {
+            [string]$exclude
+        } else {
+            Join-Path $Root ([string]$exclude)
+        }
+        $excludedPaths.Add([System.IO.Path]::GetFullPath($path).TrimEnd('\'))
+        $arguments += @('/XD', $path)
+    }
     try {
+        # robocopy /XJ still purges through a junction on Windows, so remove reparse points
+        # (junctions and symlinks) first: deleting the link leaves the target untouched.
+        foreach ($item in @(Get-ChildItem -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue)) {
+            if (-not ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { continue }
+            $full = [System.IO.Path]::GetFullPath($item.FullName)
+            $skip = $false
+            foreach ($excludedPath in $excludedPaths) {
+                if ($full.Equals($excludedPath, [System.StringComparison]::OrdinalIgnoreCase) -or
+                    $full.StartsWith($excludedPath + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $skip = $true
+                    break
+                }
+            }
+            if ($skip) { continue }
+            if ($item.PSIsContainer) {
+                [System.IO.Directory]::Delete($item.FullName, $false)
+            } else {
+                [System.IO.File]::Delete($item.FullName)
+            }
+        }
         Invoke-Robocopy -Name 'clear' -Source $stage -Destination $Root `
-            -ArgumentList @('/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1') `
+            -ArgumentList $arguments `
             -DeadlineSeconds $script:BuildRobocopyDeadlineSeconds | Out-Null
     } finally {
         if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }

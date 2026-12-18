@@ -144,6 +144,7 @@ function Get-WorkerRuntimeSpecs {
         @{
             Name                         = 'omnivoice'
             VendorDir                    = '{{CacheVendor}}/omnivoice'
+            Constraints                  = 'build/pip-omnivoice-requirements.txt'
             WorkerSource                 = 'workers/omnivoice'
             WorkerData                   = @('catalog.jsonl')
             SharedProtocol               = 'workers/shared/protocol.py'

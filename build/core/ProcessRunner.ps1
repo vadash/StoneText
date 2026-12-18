@@ -108,12 +108,6 @@ namespace StoneText.Build
 "@ | Out-Null
 }
 
-function Format-TreeArgument {
-    param([string]$Value)
-    if ($Value -and $Value.Contains(' ')) { return '"' + $Value + '"' }
-    return $Value
-}
-
 # Formats a captured stream as a bounded tail for inclusion in a failure message. The full
 # content always goes to the caller's stdout/stderr files; the message only needs the signal.
 function Format-RunnerDiagnostics {
@@ -145,8 +139,9 @@ function Start-TreeProcess {
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $FilePath
-    $quoted = @($ArgumentList | ForEach-Object { Format-TreeArgument $_ })
-    $psi.Arguments = ($quoted -join ' ')
+    foreach ($argument in @($ArgumentList)) {
+        $psi.ArgumentList.Add([string]$argument)
+    }
     $psi.UseShellExecute = $false
     # CreateNoWindow keeps a hidden CLI launch from flashing a console on the user's desktop.
     $psi.CreateNoWindow = $true

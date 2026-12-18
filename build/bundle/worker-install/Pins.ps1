@@ -249,7 +249,7 @@ function Get-WorkerDownloadUnits {
     foreach ($id in $order) { $files[$id] = [System.Collections.Generic.List[string]]::new() }
 
     foreach ($name in (Get-WorkerPins).Keys) {
-        $id = if ($name -eq 'python-3.12.10-embed-amd64.zip' -or $name -eq 'get-pip.py' -or $name -like 'pip-*.whl') {
+        $id = if ($name -eq 'python-3.12.10-embed-amd64.zip' -or $name -eq 'get-pip.py' -or $name -like 'pip-*.whl' -or $name -like 'setuptools-*.whl') {
             'python'
         } elseif ($name -like '*.model') {
             'models-booknlp'

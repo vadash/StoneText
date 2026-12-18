@@ -57,29 +57,32 @@ function Install-WorkerBuildPython {
 
     $downloads = $Paths.CacheDownloads
     $buildPythonDir = Join-Path $Paths.CachePython 'build'
-    $buildPython = Join-Path $buildPythonDir 'python.exe'
-    if (-not (Test-Path -LiteralPath $buildPython -PathType Leaf)) {
-        New-Item -ItemType Directory -Force -Path $buildPythonDir | Out-Null
-        Expand-Archive -Force (Join-Path $downloads 'python-3.12.10-embed-amd64.zip') $buildPythonDir
-        Set-Content -Path (Join-Path $buildPythonDir 'python312._pth') -Value "python312.zip`n.`nLib\site-packages`nimport site" -Encoding ASCII
-        # get-pip bootstraps pip, and --no-index --find-links makes it install the pinned wheel from
-        # the cache instead of whatever PyPI serves today.
-        $bootstrap = Invoke-TreeProcess -FilePath $buildPython -ArgumentList @(
-            (Join-Path $downloads 'get-pip.py'),
-            '--no-index', '--find-links', $downloads, 'pip==26.2.2') `
-            -WorkingDirectory $buildPythonDir -DeadlineSeconds 1800 `
-            -StdoutFile (Join-Path $Paths.Temp 'get-pip.out') -StderrFile (Join-Path $Paths.Temp 'get-pip.err')
-        if ($bootstrap.ExitCode -ne 0) { throw "pip bootstrap failed (exit $($bootstrap.ExitCode)): $($bootstrap.StdErr)" }
-        Get-Content (Join-Path $Paths.Temp 'get-pip.out') -Tail 1 | Write-Host
-    }
+    # Invoke-Fetch gates skipping with its ready marker, so reaching this unit always rebuilds
+    # cleanly from the planted archive before swapping the interpreter into place whole.
+    $scratch = Join-Path $Paths.Temp 'python-build'
+    if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+    Expand-Archive -Force (Join-Path $downloads 'python-3.12.10-embed-amd64.zip') $scratch
+    Set-Content -Path (Join-Path $scratch 'python312._pth') -Value "python312.zip`n.`nLib\site-packages`nimport site" -Encoding ASCII
+    $buildPython = Join-Path $scratch 'python.exe'
+    # get-pip bootstraps pip, and --no-index --find-links makes it install the pinned wheel from
+    # the cache instead of whatever PyPI serves today.
+    $bootstrap = Invoke-TreeProcess -FilePath $buildPython -ArgumentList @(
+        (Join-Path $downloads 'get-pip.py'),
+        '--no-index', '--find-links', $downloads, 'pip==26.2.2') `
+        -WorkingDirectory $scratch -DeadlineSeconds 1800 `
+        -StdoutFile (Join-Path $Paths.Temp 'get-pip.out') -StderrFile (Join-Path $Paths.Temp 'get-pip.err')
+    if ($bootstrap.ExitCode -ne 0) { throw "pip bootstrap failed (exit $($bootstrap.ExitCode)): $($bootstrap.StdErr)" }
+    Get-Content (Join-Path $Paths.Temp 'get-pip.out') -Tail 1 | Write-Host
     # The one sdist in the closures (docopt) builds with --no-build-isolation, which uses this
     # interpreter, so its setuptools must live here. Same --no-index --find-links pinning as above.
     $seed = Invoke-TreeProcess -FilePath $buildPython -ArgumentList @(
         '-m', 'pip', 'install', '--no-index', '--find-links', $downloads, 'setuptools==84.2.1') `
-        -WorkingDirectory $buildPythonDir -DeadlineSeconds 1800 `
+        -WorkingDirectory $scratch -DeadlineSeconds 1800 `
         -StdoutFile (Join-Path $Paths.Temp 'seed-setuptools.out') -StderrFile (Join-Path $Paths.Temp 'seed-setuptools.err')
     if ($seed.ExitCode -ne 0) { throw "build setuptools seed failed (exit $($seed.ExitCode)): $($seed.StdErr)" }
     Get-Content (Join-Path $Paths.Temp 'seed-setuptools.out') -Tail 1 | Write-Host
+    Move-BuildVendorTree -Source $scratch -Destination $buildPythonDir
 }
 
 <#
