@@ -161,12 +161,14 @@ internal sealed class PhononChild
                 if (cancellation.IsCancellationRequested)
                 {
                     KillAndReap(child, destinationPath);
+                    job.Terminate();
                     WaitForReadersAfterTermination(stdout, stderr);
                     throw new OperationCanceledException($"Synthesizing voice '{voiceId}' was cancelled.", cancellation);
                 }
                 if (elapsed.Elapsed > Options.Deadline)
                 {
                     KillAndReap(child, destinationPath);
+                    job.Terminate();
                     WaitForReadersAfterTermination(stdout, stderr);
                     throw new TtsFailedException(
                         PhononFailure.DeadlineMessage(Options, voiceId),
