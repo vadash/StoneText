@@ -202,7 +202,7 @@ public sealed partial class BookWorkflow
                 VoiceReference? voice = assignment?.Voice;
                 VoiceCatalogRecord? record = voice is null
                     ? null
-                    : facts.Catalog?.Records.FirstOrDefault(candidate => candidate.Reference == voice);
+                    : VoiceFacts.RecordFor(facts.Catalog, voice);
                 if (voice is not null && record is { Available: true })
                     continue;
 

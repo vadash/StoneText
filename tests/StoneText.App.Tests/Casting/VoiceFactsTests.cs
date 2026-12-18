@@ -67,6 +67,18 @@ public sealed class VoiceFactsTests
     }
 
     [Fact]
+    public void A_repeated_catalog_reference_resolves_to_the_first_record()
+    {
+        var providers = new TtsProviderRegistry(Fake("edge"));
+        VoiceCatalogRecord first = Record(Aria, VoiceGender.Female);
+        VoiceCatalogRecord second = Record(Aria, VoiceGender.Male);
+        var catalog = Catalog(first, second);
+
+        Assert.Same(first, VoiceFacts.RecordFor(catalog, Aria));
+        Assert.Same(first, VoiceFacts.For(Aria, catalog, providers).Record);
+    }
+
+    [Fact]
     public void An_undescribed_provider_is_available_with_no_policy_and_no_record()
     {
         var catalog = Catalog(Record(Aria, VoiceGender.Female));

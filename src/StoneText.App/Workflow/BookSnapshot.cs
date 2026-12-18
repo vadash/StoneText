@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
@@ -63,6 +64,8 @@ internal sealed record BookSnapshot(
     CarriedCastLayer? CarriedCast,
     CarryOverReview? CarryOverReview = null)
 {
+    private static readonly ConditionalWeakTable<BookSnapshot, ChapterIndex> ChapterIndexes = new();
+
     /// <summary>Whether a live import exists, so the book has chapters and a cast.</summary>
     public bool HasImport => Import is not null;
 
@@ -116,11 +119,43 @@ internal sealed record BookSnapshot(
     /// of a replaced book. A cleared book publishes an empty list, so a row read afterwards shows
     /// the cleared state instead of a chapter the book dropped.
     /// </summary>
-    public IReadOnlyList<ChapterInclusion> Chapters =>
-        Import is { } import
-            ? import.Chapters
-                .Select(chapter => new ChapterInclusion(
-                    import.ConversionId, chapter.SpinePosition, chapter.Title, chapter.Included))
-                .ToArray()
-            : [];
+    public IReadOnlyList<ChapterInclusion> Chapters => IndexFor(this).Chapters;
+
+    /// <summary>
+    /// The chapter at the given conversion and Calibre position, or null when this snapshot does
+    /// not hold it. The lookup is built once per snapshot, so a chapter row reads inclusion
+    /// without scanning the chapter list on every binding update.
+    /// </summary>
+    internal ChapterInclusion? ChapterOf(string conversionId, int spinePosition) =>
+        IndexFor(this).ByKey.TryGetValue((conversionId, spinePosition), out ChapterInclusion? inclusion)
+            ? inclusion
+            : null;
+
+    private static ChapterIndex IndexFor(BookSnapshot snapshot) =>
+        ChapterIndexes.GetValue(snapshot, static key => new ChapterIndex(key.Import));
+
+    private sealed class ChapterIndex
+    {
+        internal ChapterIndex(ImportResult? import)
+        {
+            ChapterInclusion[] chapters = new ChapterInclusion[import?.Chapters.Count ?? 0];
+            ByKey = new Dictionary<(string ConversionId, int SpinePosition), ChapterInclusion>(chapters.Length);
+            if (import is not null)
+            {
+                int position = 0;
+                foreach (Chapter chapter in import.Chapters)
+                {
+                    var inclusion = new ChapterInclusion(
+                        import.ConversionId, chapter.SpinePosition, chapter.Title, chapter.Included);
+                    chapters[position++] = inclusion;
+                    ByKey.TryAdd((inclusion.ConversionId, inclusion.SpinePosition), inclusion);
+                }
+            }
+            Chapters = chapters;
+        }
+
+        internal IReadOnlyList<ChapterInclusion> Chapters { get; }
+
+        internal Dictionary<(string ConversionId, int SpinePosition), ChapterInclusion> ByKey { get; }
+    }
 }

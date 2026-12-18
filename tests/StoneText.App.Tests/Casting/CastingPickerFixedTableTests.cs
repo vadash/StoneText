@@ -287,6 +287,18 @@ public sealed class CastingPickerFixedTableTests
         Assert.Equal(["custom-cherie"], casting.Rows.Select(row => row.VoiceId).ToArray());
     }
 
+    [Fact]
+    public async Task The_name_filter_matches_a_custom_accent_label_not_only_its_description()
+    {
+        CastingViewModel casting = (await ReadyCustomScreen("picker-custom-accent-filter")).Casting;
+
+        casting.NameFilter = "FR ACCENT";
+
+        CastingRowViewModel row = Assert.Single(casting.Rows);
+        Assert.Equal("custom-cherie", row.VoiceId);
+        Assert.Equal("FR accent", row.AccentLabel);
+    }
+
     private static TtsCatalogResult CustomPhononCatalog() => new(
         [
             CustomRow("custom-cherie", VoiceGender.Female, "FR", "French seductress."),

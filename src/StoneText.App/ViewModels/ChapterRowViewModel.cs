@@ -22,9 +22,7 @@ internal sealed class ChapterRowViewModel(ChapterInclusion chapter, BookWorkflow
 
     public bool Included
     {
-        get => workflow.ReadSnapshot().Chapters
-            .FirstOrDefault(candidate => candidate.Names(chapter.ConversionId, chapter.SpinePosition))
-            ?.Included ?? false;
+        get => workflow.ReadSnapshot().ChapterOf(chapter.ConversionId, chapter.SpinePosition)?.Included ?? false;
         set
         {
             if (Included == value)

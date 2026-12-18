@@ -192,10 +192,22 @@ internal static class CastingEligibility
         CastRole forRole,
         VoiceReference voice,
         CastSnapshot snapshot,
-        TtsProviderRegistry providers)
+        TtsProviderRegistry providers) =>
+        Assess(forRole, voice, snapshot, providers, CastVoiceLookup.For(snapshot.RoleStates));
+
+    /// <summary>
+    /// The same verdict with the snapshot's holder lookup already built, so a picker rebuild or
+    /// sync judges every row without walking the role list again.
+    /// </summary>
+    internal static VoiceVerdict Assess(
+        CastRole forRole,
+        VoiceReference voice,
+        CastSnapshot snapshot,
+        TtsProviderRegistry providers,
+        CastVoiceLookup lookup)
     {
         VoiceFacts.VoiceFact facts = VoiceFacts.For(voice, snapshot.Catalog, providers);
-        CastRole? fallbackOwner = FallbackOwnerOf(snapshot.RoleStates, voice, forRole);
+        CastRole? fallbackOwner = lookup.FallbackOwnerOf(voice, forRole);
         bool roleGone = snapshot.StateOf(forRole) is null;
         bool outOfScope = IsFallbackRole(forRole) && !ServesFallback(forRole.Kind, facts);
         VoiceRefusal? refusal = roleGone
@@ -234,7 +246,7 @@ internal static class CastingEligibility
         {
             mark = new VoiceMark(VoiceMarkKind.OutOfScope, null, refusal?.Reason);
         }
-        else if (HolderOf(snapshot.RoleStates, voice, forRole) is { } holder)
+        else if (lookup.HolderOf(voice, forRole) is { } holder)
         {
             mark = new VoiceMark(VoiceMarkKind.Held, holder.DisplayName, null);
         }
@@ -278,18 +290,6 @@ internal static class CastingEligibility
         CastRoleKind.FallbackMale => "Only a male fallback voice can be picked.",
         _ => "",
     };
-
-    /// <summary>
-    /// The fallback role other than the given one that holds the voice, or null when none does.
-    /// A fallback voice is reserved for its row, so no ordinary role may take it.
-    /// </summary>
-    internal static CastRole? FallbackOwnerOf(
-        IReadOnlyList<CastRoleState> roleStates,
-        VoiceReference voice,
-        CastRole forRole) =>
-        roleStates.FirstOrDefault(state => state.Role.RoleKey != forRole.RoleKey
-            && state.Assignment?.Voice == voice
-            && IsFallbackRole(state.Role))?.Role;
 
     internal static bool IsFallbackRole(CastRole role) =>
         role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale;
@@ -339,16 +339,79 @@ internal static class CastingEligibility
     }
 
     /// <summary>
-    /// The role other than the given one that holds the voice, or null when none does. Any holder
-    /// counts because the assignment seam takes the voice from an automatic holder too, by
-    /// relocating it.
+    /// The ordered holder lookup for one cast snapshot: the first role in snapshot order that
+    /// holds a voice, and the first fallback role that does. A picker rebuild or sync builds it
+    /// once and judges every row without scanning the role list again.
     /// </summary>
-    private static CastRole? HolderOf(
-        IReadOnlyList<CastRoleState> roleStates,
-        VoiceReference voice,
-        CastRole forRole) =>
-        roleStates.FirstOrDefault(state => state.Role.RoleKey != forRole.RoleKey
-            && state.Assignment?.Voice == voice)?.Role;
+    internal sealed class CastVoiceLookup
+    {
+        private readonly Dictionary<VoiceReference, List<CastRole>> _holders;
+        private readonly Dictionary<VoiceReference, List<CastRole>> _fallbackHolders;
+
+        private CastVoiceLookup(
+            Dictionary<VoiceReference, List<CastRole>> holders,
+            Dictionary<VoiceReference, List<CastRole>> fallbackHolders)
+        {
+            _holders = holders;
+            _fallbackHolders = fallbackHolders;
+        }
+
+        internal static CastVoiceLookup For(IReadOnlyList<CastRoleState> roleStates)
+        {
+            var holders = new Dictionary<VoiceReference, List<CastRole>>();
+            var fallbackHolders = new Dictionary<VoiceReference, List<CastRole>>();
+            foreach (CastRoleState state in roleStates)
+            {
+                if (state.Assignment is not { } assignment)
+                    continue;
+                Add(holders, assignment.Voice, state.Role);
+                if (IsFallbackRole(state.Role))
+                    Add(fallbackHolders, assignment.Voice, state.Role);
+            }
+            return new CastVoiceLookup(holders, fallbackHolders);
+        }
+
+        /// <summary>
+        /// The role other than the given one that holds the voice, or null when none does. Any
+        /// holder counts because the assignment seam takes the voice from an automatic holder too,
+        /// by relocating it.
+        /// </summary>
+        internal CastRole? HolderOf(VoiceReference voice, CastRole forRole) =>
+            FirstOtherThan(_holders, voice, forRole);
+
+        /// <summary>
+        /// The fallback role other than the given one that holds the voice, or null when none does.
+        /// A fallback voice is reserved for its row, so no ordinary role may take it.
+        /// </summary>
+        internal CastRole? FallbackOwnerOf(VoiceReference voice, CastRole forRole) =>
+            FirstOtherThan(_fallbackHolders, voice, forRole);
+
+        private static CastRole? FirstOtherThan(
+            Dictionary<VoiceReference, List<CastRole>> index,
+            VoiceReference voice,
+            CastRole forRole)
+        {
+            if (!index.TryGetValue(voice, out List<CastRole>? roles))
+                return null;
+            foreach (CastRole role in roles)
+            {
+                if (role.RoleKey != forRole.RoleKey)
+                    return role;
+            }
+            return null;
+        }
+
+        private static void Add(
+            Dictionary<VoiceReference, List<CastRole>> index,
+            VoiceReference voice,
+            CastRole role)
+        {
+            if (!index.TryGetValue(voice, out List<CastRole>? roles))
+                index[voice] = [role];
+            else
+                roles.Add(role);
+        }
+    }
 
     private static string GenderName(CastRoleKind kind) =>
         kind == CastRoleKind.FallbackFemale ? "female" : "male";

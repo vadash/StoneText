@@ -72,14 +72,21 @@ internal sealed class CastingRowViewModel(
     /// unknown label of the normalized accent. The name filter and the accessible name read
     /// this, so the raw code is searchable and spoken.
     /// </summary>
-    public string AccentLabel => AccentCode is { Length: > 0 }
-        ? $"{AccentCode} accent"
-        : Accent switch
-        {
-            VoiceAccent.Us => "US accent",
-            VoiceAccent.Uk => "UK accent",
-            _ => "unknown accent",
-        };
+    public string AccentLabel => AccentLabelFor(Accent, AccentCode);
+
+    /// <summary>
+    /// The accent line both the row and the picker's pre-filter read, so a custom voice's raw code
+    /// and the fallback labels stay the same before and after the row exists.
+    /// </summary>
+    internal static string AccentLabelFor(VoiceAccent accent, string? accentCode) =>
+        accentCode is { Length: > 0 }
+            ? $"{accentCode} accent"
+            : accent switch
+            {
+                VoiceAccent.Us => "US accent",
+                VoiceAccent.Uk => "UK accent",
+                _ => "unknown accent",
+            };
 
     /// <summary>
     /// The provider's multilingual mark. Automatic casting never chooses the voice, while a manual

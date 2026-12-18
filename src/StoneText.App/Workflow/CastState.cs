@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using StoneText.App.Analysis;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
@@ -135,7 +136,7 @@ internal static class CastReset
             if (choice is null)
                 continue;
             var voice = new VoiceReference(choice.Provider, choice.VoiceId);
-            if (!catalog.Records.Any(record => record.Reference == voice))
+            if (VoiceFacts.RecordFor(catalog, voice) is null)
                 continue;
             if (CastingEligibility.IsFallbackRole(role)
                 && !CastingEligibility.IsFallbackVoice(role.Kind, voice, catalog, providers))
@@ -200,9 +201,26 @@ internal sealed record CastSnapshot(
     TtsCatalogResult? Catalog,
     AccentSelection Accents)
 {
-    /// <summary>The state of the role with this identity, or null when this snapshot does not have it.</summary>
-    public CastRoleState? StateOf(CastRole role) =>
-        RoleStates.FirstOrDefault(state => state.Role.RoleKey == role.RoleKey);
+    private static readonly ConditionalWeakTable<CastSnapshot, Dictionary<string, CastRoleState>> RoleIndexes = new();
+
+    /// <summary>
+    /// The state of the role with this identity, or null when this snapshot does not have it. The
+    /// role-key index is built once per snapshot, so a picker sync reads each row without scanning
+    /// the role list again.
+    /// </summary>
+    public CastRoleState? StateOf(CastRole role)
+    {
+        Dictionary<string, CastRoleState> index = RoleIndexes.GetValue(
+            this,
+            static snapshot =>
+            {
+                var built = new Dictionary<string, CastRoleState>(StringComparer.Ordinal);
+                foreach (CastRoleState state in snapshot.RoleStates)
+                    built.TryAdd(state.Role.RoleKey, state);
+                return built;
+            });
+        return index.TryGetValue(role.RoleKey, out CastRoleState? state) ? state : null;
+    }
 
     /// <summary>
     /// Whether any role other than the given one holds the voice, whatever the provenance of

@@ -342,7 +342,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private static VoiceCatalogRecord? CatalogRecordOf(CastSnapshot snapshot, VoiceReference? voice) =>
         voice is null
             ? null
-            : snapshot.Catalog?.Records.FirstOrDefault(record => record.Reference == voice);
+            : VoiceFacts.RecordFor(snapshot.Catalog, voice);
 
     /// <summary>
     /// Re-syncs every mirrored value from one book read's cast snapshot, so the rows, the
@@ -422,9 +422,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         CastAssignment? activeAssignment = activeRole is null
             ? null
             : snapshot.StateOf(activeRole)?.Assignment;
+        CastingEligibility.CastVoiceLookup voiceLookup =
+            CastingEligibility.CastVoiceLookup.For(snapshot.RoleStates);
         foreach (CastingRowViewModel row in Rows)
         {
-            SyncRowMark(row, snapshot, activeRole);
+            SyncRowMark(row, snapshot, activeRole, voiceLookup);
             row.IsCurrentChoice = activeAssignment is not null && activeAssignment.Voice == row.Reference;
         }
         RefreshPickerTitle(snapshot);

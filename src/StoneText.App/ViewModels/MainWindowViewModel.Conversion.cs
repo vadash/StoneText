@@ -31,6 +31,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     private string _conversionFailureText = "";
 
+    // Production reports arrive on the dispatcher queue serialized before one another; an inline
+    // progress bridge can run a report on the reporting thread while the start or settle sync runs
+    // on the caller's thread, so the whole status publication must hold one gate.
+    private readonly object _conversionStatusGate = new();
+
     /// <summary>
     /// The visible failure line of the settled attempt, as the conversion status composes it.
     /// Empty when the attempt did not fail, and it stays visible after settling.
@@ -279,27 +284,30 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     private void SyncConversionStatus()
     {
-        BookSnapshot book = _workflow.ReadSnapshot();
-        ConversionStatus status = book.Conversion;
-        // A completed conversion no longer has a book: its import, analysis, and cast are gone
-        // with the working data, so the surfaces clear instead of showing the finished book.
-        if (status.Phase == ConversionPhase.Completed)
+        lock (_conversionStatusGate)
         {
-            Rows.Clear();
-            ReviewRows.Clear();
-            Casting.ResetForNewImport();
+            BookSnapshot book = _workflow.ReadSnapshot();
+            ConversionStatus status = book.Conversion;
+            // A completed conversion no longer has a book: its import, analysis, and cast are gone
+            // with the working data, so the surfaces clear instead of showing the finished book.
+            if (status.Phase == ConversionPhase.Completed)
+            {
+                Rows.Clear();
+                ReviewRows.Clear();
+                Casting.ResetForNewImport();
+            }
+            // The cleanup-pending settlement already ends the run with its one Warning row. The page
+            // line keeps the detailed reason, which may name a path, so it must not become an Error row.
+            SetConversionFailureText(status.FailureText, note: status.Phase != ConversionPhase.CleanupPending);
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsConverting)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
+            SyncShellStatus();
+            ConversionStatus captured = status;
+            _marshal(() => NoteConversionActivity(captured));
         }
-        // The cleanup-pending settlement already ends the run with its one Warning row. The page
-        // line keeps the detailed reason, which may name a path, so it must not become an Error row.
-        SetConversionFailureText(status.FailureText, note: status.Phase != ConversionPhase.CleanupPending);
-        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsConverting)));
-        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
-        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));
-        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
-        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
-        SyncShellStatus();
-        ConversionStatus captured = status;
-        _marshal(() => NoteConversionActivity(captured));
     }
 
     /// <summary>

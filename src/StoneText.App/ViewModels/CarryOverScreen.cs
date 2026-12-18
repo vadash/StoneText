@@ -98,7 +98,7 @@ internal sealed record CarryOverScreen(
     {
         if (voice is null)
             return "—";
-        VoiceCatalogRecord? record = book.Catalog?.Records.FirstOrDefault(candidate => candidate.Reference == voice);
+        VoiceCatalogRecord? record = VoiceFacts.RecordFor(book.Catalog, voice);
         return VoiceDisplay.ProviderVoiceName(voice, record);
     }
 }

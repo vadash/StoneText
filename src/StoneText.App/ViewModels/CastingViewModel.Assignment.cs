@@ -97,16 +97,21 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             AccentSelection accentSelection = AccentSelection;
             HashSet<VoiceReference> eligible = EligibleOffer(catalog, snapshot);
             VoiceReference? ownChoice = activeState?.Assignment?.Voice;
+            CastingEligibility.CastVoiceLookup voiceLookup =
+                CastingEligibility.CastVoiceLookup.For(snapshot.RoleStates);
+            string filter = NameFilter.Trim();
             foreach (VoiceCatalogRecord record in catalog.Records)
             {
                 if (ColumnOf(record.Reference.Provider) is not { } index || !available[index])
                     continue;
                 if (!CastingEligibility.AccentAllows(accentSelection, record))
                     continue;
-                CastingRowViewModel row = CreateRow(record);
-                if (!NameMatches(row))
+                string note = _document.NoteFor(record.Reference) ?? record.Description ?? "";
+                string accentLabel = CastingRowViewModel.AccentLabelFor(record.Accent, record.AccentCode);
+                if (!NameMatches(record, note, accentLabel, filter))
                     continue;
-                SyncRowMark(row, snapshot, activeRole);
+                CastingRowViewModel row = CreateRow(record);
+                SyncRowMark(row, snapshot, activeRole, voiceLookup);
                 if (activeRole is not null
                     && !eligible.Contains(record.Reference)
                     && ownChoice != record.Reference
@@ -209,7 +214,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// availability is the row's display fact. Without an active role the row is audition only,
     /// so it carries no mark and is never selectable.
     /// </summary>
-    private void SyncRowMark(CastingRowViewModel row, CastSnapshot snapshot, CastRole? activeRole)
+    private void SyncRowMark(
+        CastingRowViewModel row,
+        CastSnapshot snapshot,
+        CastRole? activeRole,
+        CastingEligibility.CastVoiceLookup lookup)
     {
         if (activeRole is null)
         {
@@ -219,24 +228,23 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             return;
         }
         CastingEligibility.VoiceVerdict verdict =
-            CastingEligibility.Assess(activeRole, row.Reference, snapshot, _providers);
+            CastingEligibility.Assess(activeRole, row.Reference, snapshot, _providers, lookup);
         row.SetMark(verdict.Mark);
         row.RefusalReason = verdict.Refusal?.Reason;
         row.IsSelectable = row.IsAvailable && row.RefusalReason is null;
     }
 
     /// <summary>
-    /// Whether the row survives the name filter: the trimmed filter is empty, or it appears,
-    /// case-insensitively, in the display name, the accent label, or the voice note.
+    /// Whether the record survives the name filter before a row is allocated: the trimmed filter
+    /// is empty, or it appears, case-insensitively, in the display name, the accent label, or the
+    /// voice note. The fields are the same ones the row would show.
     /// </summary>
-    private bool NameMatches(CastingRowViewModel row)
-    {
-        string filter = NameFilter.Trim();
-        return filter.Length == 0
-            || row.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase)
-            || row.AccentLabel.Contains(filter, StringComparison.OrdinalIgnoreCase)
-            || row.NoteText.Contains(filter, StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool NameMatches(
+        VoiceCatalogRecord record, string note, string accentLabel, string filter) =>
+        filter.Length == 0
+        || record.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || accentLabel.Contains(filter, StringComparison.OrdinalIgnoreCase)
+        || note.Contains(filter, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The provider's column, or null when the registry has no column for its id.</summary>
     private int? ColumnOf(string provider)

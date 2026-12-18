@@ -29,6 +29,7 @@ internal sealed class BookState
     private readonly object _gate = new();
     private readonly Func<BookFacts, CastSnapshot> _readCast;
     private readonly BookFacts _facts;
+    private BookSnapshot? _cachedSnapshot;
 
     internal BookState(ConversionStatus initialStatus, Func<BookFacts, CastSnapshot> readCast)
     {
@@ -56,14 +57,36 @@ internal sealed class BookState
     internal void Update(Action<BookFacts> change)
     {
         lock (_gate)
-            change(_facts);
+        {
+            _cachedSnapshot = null;
+            try
+            {
+                change(_facts);
+            }
+            finally
+            {
+                // A change that reads a snapshot mid-mutation must not leave that partial snapshot cached.
+                _cachedSnapshot = null;
+            }
+        }
     }
 
     /// <summary>Applies one change under the gate and returns what the change computed.</summary>
     internal T Update<T>(Func<BookFacts, T> change)
     {
         lock (_gate)
-            return change(_facts);
+        {
+            _cachedSnapshot = null;
+            try
+            {
+                return change(_facts);
+            }
+            finally
+            {
+                // A change that reads a snapshot mid-mutation must not leave that partial snapshot cached.
+                _cachedSnapshot = null;
+            }
+        }
     }
 
     /// <summary>Reads one value from the whole facts bag under the gate, without changing it.</summary>
@@ -129,7 +152,16 @@ internal sealed class BookState
         {
             if (LockCore() is not null)
                 return SnapshotCore();
-            change(_facts);
+            _cachedSnapshot = null;
+            try
+            {
+                change(_facts);
+            }
+            finally
+            {
+                // A change that reads a snapshot mid-mutation must not leave that partial snapshot cached.
+                _cachedSnapshot = null;
+            }
             return SnapshotCore();
         }
     }
@@ -146,6 +178,7 @@ internal sealed class BookState
             if (!_facts.AnalysisAttempted)
             {
                 _facts.AnalysisAttempted = true;
+                _cachedSnapshot = null;
                 return;
             }
             string outcome = hasCommittedResult
@@ -169,6 +202,7 @@ internal sealed class BookState
                 throw new InvalidOperationException("An analysis run is already active; one analysis may run at a time.");
             var run = new RunScope(EndAnalysisRun);
             _facts.AnalysisRun = run;
+            _cachedSnapshot = null;
             return run;
         }
     }
@@ -194,6 +228,7 @@ internal sealed class BookState
                 throw new InvalidOperationException("A conversion run is already active; one conversion may run at a time.");
             var run = new RunScope(EndConversionRun);
             _facts.ConversionRun = run;
+            _cachedSnapshot = null;
             return run;
         }
     }
@@ -252,21 +287,27 @@ internal sealed class BookState
     private void EndAnalysisRun()
     {
         lock (_gate)
+        {
             _facts.AnalysisRun = null;
+            _cachedSnapshot = null;
+        }
         AnalysisSettled?.Invoke();
     }
 
     private void EndConversionRun()
     {
         lock (_gate)
+        {
             _facts.ConversionRun = null;
+            _cachedSnapshot = null;
+        }
         ConversionSettled?.Invoke();
     }
 
     private BookLock? LockCore() =>
         BookSnapshot.LockOf(_facts.ConversionStarted, _facts.ConversionRun is not null, _facts.UnfinishedWork);
 
-    private BookSnapshot SnapshotCore() => new(
+    private BookSnapshot SnapshotCore() => _cachedSnapshot ??= new(
         _facts.Import,
         _facts.Analysis,
         _facts.Catalog,
