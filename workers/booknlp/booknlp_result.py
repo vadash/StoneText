@@ -41,17 +41,28 @@ def _identity_key(character):
     return (0, numeric, "")
 
 
-def _read_tsv(path):
+def _iter_rows(path):
+    """Yield tab-split TSV rows in file order, skipping blank lines and the header."""
     with open(path, encoding="utf-8") as stream:
-        return [line.rstrip("\n").split("\t") for line in stream if line.strip()]
+        header = True
+        for line in stream:
+            if not line.strip():
+                continue
+            if header:
+                header = False
+                continue
+            yield line.rstrip("\n").split("\t")
+
+
+def _iter_quotes(quotes_path):
+    """Yield each quotation record row in file order."""
+    yield from _iter_rows(quotes_path)
 
 
 def _token_offsets(tokens_path):
     """token_id within document -> (start_char, end_char_exclusive) in code points."""
     offsets = {}
-    for index, row in enumerate(_read_tsv(tokens_path)):
-        if index == 0:
-            continue  # header: paragraph_ID ... byte_onset byte_offset ...
+    for row in _iter_rows(tokens_path):
         if len(row) < 8:
             raise NormalizationError("tokens row with %d columns: %r" % (len(row), row))
         token_id = int(row[3])
@@ -66,21 +77,25 @@ def _utf16_positions(text):
     return [index for index, character in enumerate(text) if ord(character) > 0xFFFF]
 
 
-def _chapter_index(boundaries, offset):
-    for index, (start, end) in enumerate(boundaries):
-        if start <= offset < end:
-            return index
+def _chapter_index(boundaries, offset, starts=None):
+    if starts is None:
+        starts = [start for start, _ in boundaries]
+    index = bisect.bisect_right(starts, offset) - 1
+    if index >= 0 and offset < boundaries[index][1]:
+        return index
     return None
 
 
-def _span_dict(index, quote_start, quote_end, chapters, boundaries, converters, token_offsets):
+def _span_dict(index, quote_start, quote_end, chapters, boundaries, converters, token_offsets, starts=None):
     """The chapter-local UTF-16 span dict for one quotation record row, plus the chapter's
     local code-point range for sampling."""
     start = token_offsets[int(quote_start)][0]
     end = token_offsets[int(quote_end)][1]
-    chapter_index = _chapter_index(boundaries, start)
-    if chapter_index is None or not (boundaries[chapter_index][0] <= end <= boundaries[chapter_index][1]):
+    chapter_index = _chapter_index(boundaries, start, starts)
+    if chapter_index is None:
         raise NormalizationError("quotation record %d spans outside one chapter: %d-%d" % (index, start, end))
+    if end > boundaries[chapter_index][1]:
+        end = boundaries[chapter_index][1]
     chapter = chapters[chapter_index]
     local_start = start - boundaries[chapter_index][0]
     local_end = end - boundaries[chapter_index][0]
@@ -105,6 +120,7 @@ def build_result(input_path, output_dir, book_id):
         boundaries.append((start, cursor))
         cursor += len(CHAPTER_SEPARATOR)
 
+    starts = [start for start, _ in boundaries]
     tokens_path = os.path.join(output_dir, "%s.tokens" % book_id)
     quotes_path = os.path.join(output_dir, "%s.quotes" % book_id)
     book_path = os.path.join(output_dir, "%s.book" % book_id)
@@ -124,14 +140,19 @@ def build_result(input_path, output_dir, book_id):
     spans = defaultdict(list)
     samples = defaultdict(list)
     unknown_spans = []
-    for index, row in enumerate(_read_tsv(quotes_path)):
-        if index == 0:
-            continue  # header: quote_start quote_end mention_start mention_end mention_phrase char_id quote
+    for index, row in enumerate(_iter_quotes(quotes_path), start=1):
         if len(row) < 7:
             raise NormalizationError("quotes row with %d columns: %r" % (len(row), row))
         char_id = row[5]
+        try:
+            quote_start = int(row[0])
+            quote_end = int(row[1])
+        except ValueError:
+            continue
+        if quote_start not in token_offsets or quote_end not in token_offsets:
+            continue
         span, chapter_index, local_start, local_end = _span_dict(
-            index, row[0], row[1], chapters, boundaries, converters, token_offsets)
+            index, quote_start, quote_end, chapters, boundaries, converters, token_offsets, starts)
         if char_id == UNATTRIBUTED:
             # Unattributed dialogue still occupies a dialogue turn for proximity casting, so
             # its span is collected under the top-level unknown_spans list. It never becomes

@@ -30,8 +30,19 @@ class AnalysisError(Exception):
     pass
 
 
+class AnalysisCancelled(Exception):
+    pass
+
+
+def _raise_if_cancelled(cancelled):
+    if cancelled.is_set():
+        raise AnalysisCancelled()
+
+
 def write_json(path, payload):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    directory = os.path.dirname(path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as stream:
         json.dump(payload, stream, ensure_ascii=False)
 
@@ -101,6 +112,7 @@ def run(input_path, output_dir, result_path, models_root, cancelled, progress=No
     input_path = os.path.abspath(input_path)
     output_dir = os.path.abspath(output_dir)
     models_root = os.path.abspath(models_root)
+    _raise_if_cancelled(cancelled)
 
     def report(percent, stage):
         if progress is not None:
@@ -125,6 +137,7 @@ def run(input_path, output_dir, result_path, models_root, cancelled, progress=No
     with open(book_txt, "w", encoding="utf-8", newline="") as stream:
         stream.write(concatenated_text(chapters))
     report(5, "input ready")
+    _raise_if_cancelled(cancelled)
 
     from booknlp.booknlp import BookNLP
 
@@ -141,11 +154,12 @@ def run(input_path, output_dir, result_path, models_root, cancelled, progress=No
         raise AnalysisError(
             "could not load the BookNLP checkpoints from %s: the bundled assets are corrupt "
             "or incomplete and nothing was downloaded (%s)" % (big_dir, error)) from None
-    if cancelled.is_set():
-        raise KeyboardInterrupt
+    _raise_if_cancelled(cancelled)
     report(40, "models loaded")
     report(45, "analyzing text")
+    _raise_if_cancelled(cancelled)
     nlp.process(book_txt, output_dir, "book")
+    _raise_if_cancelled(cancelled)
     report(90, "writing results")
 
     measurements = {

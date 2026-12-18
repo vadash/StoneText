@@ -137,7 +137,11 @@ def run_analysis(request, correlation_id, protocol_stream, cancelled, shutting_d
     # Torch was already imported (and the 4/1 policy applied) before the reader thread started;
     # run() only needs the coarse phase progress callback from here on.
 
-    measurements = analysis.run(input_path, output_dir, result_path, models_root, cancelled, report)
+    try:
+        measurements = analysis.run(input_path, output_dir, result_path, models_root, cancelled, report)
+    except analysis.AnalysisCancelled:
+        protocol_stream.send("cancelled", correlation_id)
+        return
     if cancelled.is_set() or shutting_down.is_set():
         # Results of a cancelled or shutting-down run are discarded; nothing commits after
         # either. (The app side additionally deletes any racing commit in its cancel path.)
