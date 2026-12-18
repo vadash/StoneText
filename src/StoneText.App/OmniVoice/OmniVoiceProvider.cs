@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using StoneText.App.Conversion;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
@@ -40,19 +39,8 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
 
     private readonly OmniVoiceProviderOptions _options;
     private readonly Lazy<ComputeCapabilityProbeResult> _capability;
-    private readonly object _lane = new();
-
-    // Waiters can still be blocked when Dispose runs, and SemaphoreSlim has no kernel handle
-    // unless AvailableWaitHandle is read, so the request semaphore and lifetime source stay
-    // undisposed: disposing them mid-wait is what would surface ObjectDisposedException.
-    private readonly SemaphoreSlim _requests;
-    private readonly CancellationTokenSource _lifetime = new();
-    private readonly Queue<ResidentWorker> _idle = new();
-    private readonly HashSet<ResidentWorker> _rented = [];
+    private readonly ResidentWorkerPool _pool;
     private readonly ConcurrentDictionary<string, string> _lastReferenceClip = new(StringComparer.Ordinal);
-    private long _generation;
-    private Timer? _idleTimer;
-    private bool _disposed;
 
     public OmniVoiceProvider(OmniVoiceProviderOptions options)
     {
@@ -60,7 +48,12 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
         ArgumentNullException.ThrowIfNull(options.CapabilityProbe);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.WorkerCount, 1);
         _options = options;
-        _requests = new SemaphoreSlim(options.WorkerCount, options.WorkerCount);
+        _pool = new ResidentWorkerPool(
+            options.WorkerCount,
+            options.IdleTimeout,
+            options.WorkerLifetime,
+            "The OmniVoice provider was disposed.",
+            NewWorker);
         // At most one question per provider, and only after every staged asset is present.
         _capability = new Lazy<ComputeCapabilityProbeResult>(
             () => options.CapabilityProbe.Probe(NvidiaSmiComputeCapabilityProbe.ProbeDeadline),
@@ -175,11 +168,11 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
 
         // Acquired before the try: a cancelled or disposed wait never owns a permit, so EndRequest
         // releases only a successful acquisition while the provider is live.
-        WaitForRequestSlot(cancellation);
+        _pool.WaitForRequestSlot(cancellation);
         ResidentWorker? worker = null;
         try
         {
-            worker = Rent();
+            worker = _pool.Rent();
             WorkerClientDone done;
             try
             {
@@ -200,7 +193,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
         }
         finally
         {
-            EndRequest(worker);
+            _pool.EndRequest(worker);
         }
     }
 
@@ -249,211 +242,12 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     }
 
     /// <summary>
-    /// Waits for one of the provider's request slots. A disposed provider cancels the wait instead
-    /// of disposing the semaphore under a waiter, so Dispose never surfaces ObjectDisposedException
-    /// to a thread waiting for capacity.
-    /// </summary>
-    private void WaitForRequestSlot(CancellationToken cancellation)
-    {
-        lock (_lane)
-        {
-            if (_disposed)
-                throw DisposedError(cancellation);
-        }
-        using CancellationTokenSource linked =
-            CancellationTokenSource.CreateLinkedTokenSource(cancellation, _lifetime.Token);
-        try
-        {
-            _requests.Wait(linked.Token);
-        }
-        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-        {
-            throw DisposedError(cancellation);
-        }
-    }
-
-    private static OperationCanceledException DisposedError(CancellationToken cancellation) =>
-        new("The OmniVoice provider was disposed.", cancellation);
-
-    /// <summary>
     /// Disposes idle resident workers so the next request starts a fresh one, and retires every
     /// rented worker so it is disposed when its in-flight request returns. The provider stays usable.
     /// </summary>
-    public void ReleaseWorkers()
-    {
-        ResidentWorker[] idle;
-        lock (_lane)
-        {
-            _generation++;
-            CancelIdleTimerLocked();
-            idle = [.. _idle];
-            _idle.Clear();
-        }
-        foreach (ResidentWorker worker in idle)
-            worker.Dispose();
-    }
+    public void ReleaseWorkers() => _pool.ReleaseWorkers();
 
-    public void Dispose()
-    {
-        ResidentWorker[] idle;
-        lock (_lane)
-        {
-            if (_disposed)
-                return;
-            _disposed = true;
-            _generation++;
-            CancelIdleTimerLocked();
-            idle = [.. _idle];
-            _idle.Clear();
-        }
-        _lifetime.Cancel();
-        foreach (ResidentWorker worker in idle)
-            worker.Dispose();
-    }
-
-    /// <summary>
-    /// Takes a worker for one request: an idle one first, otherwise a new resident worker in the
-    /// current generation. An idle worker that has reached its lifetime is disposed instead of
-    /// rented. A new worker spawns lazily on its first send, so renting costs no process start.
-    /// </summary>
-    private ResidentWorker Rent()
-    {
-        List<ResidentWorker> retired = [];
-        ResidentWorker rented;
-        lock (_lane)
-        {
-            if (_disposed)
-                throw DisposedError(CancellationToken.None);
-            long now = Stopwatch.GetTimestamp();
-            rented = null!;
-            while (_idle.Count > 0)
-            {
-                ResidentWorker idle = _idle.Dequeue();
-                if (Retired(idle, now))
-                {
-                    retired.Add(idle);
-                    continue;
-                }
-                idle.IdleSince = 0;
-                _rented.Add(idle);
-                rented = idle;
-                break;
-            }
-            if (rented is null)
-            {
-                rented = NewWorker(_generation);
-                _rented.Add(rented);
-            }
-        }
-        foreach (ResidentWorker worker in retired)
-            worker.Dispose();
-        return rented;
-    }
-
-    /// <summary>
-    /// Ends one request under the pool lock: a worker from a released generation or one that
-    /// expired is disposed, otherwise it returns to the idle queue, then the request slot frees.
-    /// A disposed provider disposes its returned worker and does not release a slot no waiter may use.
-    /// </summary>
-    private void EndRequest(ResidentWorker? worker)
-    {
-        ResidentWorker? retired = null;
-        lock (_lane)
-        {
-            if (worker is not null)
-                _rented.Remove(worker);
-            if (_disposed)
-            {
-                retired = worker;
-            }
-            else
-            {
-                if (worker is not null)
-                {
-                    if (worker.Generation != _generation || Retired(worker, Stopwatch.GetTimestamp()))
-                    {
-                        retired = worker;
-                    }
-                    else
-                    {
-                        worker.IdleSince = Stopwatch.GetTimestamp();
-                        _idle.Enqueue(worker);
-                        ScheduleIdleTimerLocked();
-                    }
-                }
-                _requests.Release();
-            }
-        }
-        retired?.Dispose();
-    }
-
-    /// <summary>True once a worker has reached its configured lifetime since creation.</summary>
-    private bool Expired(ResidentWorker worker) => worker.Age.Elapsed >= _options.WorkerLifetime;
-
-    /// <summary>True once an idle worker has waited past the idle timeout or its maximum age.</summary>
-    private bool Retired(ResidentWorker worker, long now) =>
-        Expired(worker)
-        || (worker.IdleSince != 0
-            && Stopwatch.GetElapsedTime(worker.IdleSince, now) >= _options.IdleTimeout);
-
-    /// <summary>Schedules one idle sweep at the earliest idle or lifetime deadline of a queued worker.</summary>
-    private void ScheduleIdleTimerLocked()
-    {
-        if (_disposed)
-            return;
-        if (_idle.Count == 0)
-        {
-            _idleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-            return;
-        }
-        long now = Stopwatch.GetTimestamp();
-        TimeSpan wait = TimeSpan.MaxValue;
-        foreach (ResidentWorker worker in _idle)
-        {
-            TimeSpan idle = worker.IdleSince == 0
-                ? _options.IdleTimeout
-                : _options.IdleTimeout - Stopwatch.GetElapsedTime(worker.IdleSince, now);
-            TimeSpan age = _options.WorkerLifetime - worker.Age.Elapsed;
-            if (idle < wait)
-                wait = idle;
-            if (age < wait)
-                wait = age;
-        }
-        if (wait < TimeSpan.Zero)
-            wait = TimeSpan.Zero;
-        _idleTimer ??= new Timer(static state => ((OmniVoiceProvider)state!).SweepIdle(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        _idleTimer.Change(wait, Timeout.InfiniteTimeSpan);
-    }
-
-    /// <summary>Retires idle workers whose idle timeout or lifetime elapsed, disposing them outside the lock.</summary>
-    private void SweepIdle()
-    {
-        List<ResidentWorker> retired = [];
-        lock (_lane)
-        {
-            if (_disposed || _idle.Count == 0)
-                return;
-            long now = Stopwatch.GetTimestamp();
-            int count = _idle.Count;
-            for (int index = 0; index < count; index++)
-            {
-                ResidentWorker worker = _idle.Dequeue();
-                if (Retired(worker, now))
-                    retired.Add(worker);
-                else
-                    _idle.Enqueue(worker);
-            }
-            ScheduleIdleTimerLocked();
-        }
-        foreach (ResidentWorker worker in retired)
-            worker.Dispose();
-    }
-
-    private void CancelIdleTimerLocked()
-    {
-        _idleTimer?.Dispose();
-        _idleTimer = null;
-    }
+    public void Dispose() => _pool.Dispose();
 
     /// <summary>
     /// The result for a completed round: the duration is read from the file the worker wrote. A
@@ -706,31 +500,4 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
 
     /// <summary>The launch facts the resident session shares with every worker client.</summary>
     private sealed record OmniVoiceLaunch : WorkerLaunchOptions;
-
-    /// <summary>One resident worker: the kill-on-close job its children join and the protocol
-    /// conversation over it. Closing either kills the child, so both are disposed together.</summary>
-    private sealed class ResidentWorker(JobObject job, ResidentWorkerClient client, long generation) : IDisposable
-    {
-        private int _disposed;
-
-        public ResidentWorkerClient Client { get; } = client;
-
-        /// <summary>The provider's release generation when this worker was created; a later
-        /// release retires it when its request returns.</summary>
-        public long Generation { get; } = generation;
-
-        /// <summary>Time since the provider created this worker; the process starts lazily.</summary>
-        public Stopwatch Age { get; } = Stopwatch.StartNew();
-
-        /// <summary>Stopwatch timestamp of the most recent return to the idle queue, or 0 while rented.</summary>
-        public long IdleSince { get; set; }
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-                return;
-            Client.Dispose();
-            job.Dispose();
-        }
-    }
 }

@@ -37,6 +37,24 @@ internal static class ProcessObservation
         return published();
     }
 
+    /// <summary>True while the operating-system process with this pid exists and has not exited.</summary>
+    public static bool ProcessAlive(int pid)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Both levels as the operating system reports them for a live process.</summary>
     public static (uint CpuClass, int IoLevel) Read(int processId)
     {

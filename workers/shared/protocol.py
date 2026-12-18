@@ -14,9 +14,17 @@ parse_request takes the ops tuple its worker serves, so one source serves every 
 
 import json
 import os
+import queue
 import sys
+import threading
+from collections import OrderedDict
 
 PROTOCOL_VERSION = 1
+
+# A cancel id that arrives before its request is activated can be remembered until the
+# request shows up; bound that memory so a stream of never-served cancel ids cannot grow it
+# without limit.
+MAX_PENDING_CANCELS = 1024
 
 
 class ProtocolError(Exception):
@@ -68,3 +76,97 @@ def parse_request(line, allowed_ops):
     if request.get("op") not in allowed_ops:
         raise ProtocolError("unknown op: %r" % (request.get("op"),))
     return request
+
+
+def cancel_correlation_id(line):
+    """The id of a valid cancel control line, or None for any other line."""
+    try:
+        request = parse_request(line, ("cancel",))
+    except ProtocolError:
+        return None
+    return request["id"]
+
+
+class RequestRouter:
+    """Stdin read loop and cancel routing for one serving worker.
+
+    Ordinary request lines are queued on `requests` (EOF is a trailing None); valid cancel
+    lines are intercepted here. Cancel is a control signal, not a queued request: the worker's
+    main loop is blocked inside the running operation, so a queued cancel would only run after
+    the result were committed. A matching active cancel invokes `interrupt(handle)` from the
+    reader thread, so `interrupt` must apply the worker's thread-safe cancellation mechanism.
+    A cancel for a queued or not-yet-read id is remembered pending until `activate` applies it.
+
+    `served_ops` names the ordinary ops used to track queued ids; `handle` is opaque to this
+    router and is handed back to `interrupt` or the worker when a cancel applies.
+    """
+
+    def __init__(self, served_ops, interrupt):
+        self.requests = queue.Queue()
+        self._served_ops = tuple(served_ops)
+        self._interrupt = interrupt
+        self._lock = threading.Lock()
+        self._active_id = None
+        self._active_handle = None
+        self._pending = OrderedDict()
+        self._queued = set()
+
+    def start(self):
+        threading.Thread(target=self._read_stdin, daemon=True).start()
+        return self
+
+    def activate(self, correlation_id, handle):
+        """Makes correlation_id active; returns whether a pending cancel applies immediately."""
+        with self._lock:
+            self._queued.discard(correlation_id)
+            self._active_id = correlation_id
+            self._active_handle = handle
+            if correlation_id in self._pending:
+                del self._pending[correlation_id]
+                return True
+            return False
+
+    def finish(self, correlation_id):
+        """Clears the active registration and pending state for a finished request."""
+        with self._lock:
+            self._active_id = None
+            self._active_handle = None
+            self._pending.pop(correlation_id, None)
+            self._queued.discard(correlation_id)
+
+    def _remember_pending(self, cancel_id):
+        if cancel_id in self._pending:
+            return
+        if len(self._pending) >= MAX_PENDING_CANCELS:
+            self._pending.popitem(last=False)
+        self._pending[cancel_id] = None
+
+    def _route_cancel(self, cancel_id):
+        handle = None
+        with self._lock:
+            if self._active_id == cancel_id:
+                handle = self._active_handle
+            elif cancel_id in self._queued or self._active_id is None:
+                self._remember_pending(cancel_id)
+        if handle is not None:
+            self._interrupt(handle)
+
+    def _read_stdin(self):
+        for line in sys.stdin:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            cancel_id = cancel_correlation_id(stripped)
+            if cancel_id is not None:
+                self._route_cancel(cancel_id)
+                continue
+            request_id = None
+            try:
+                request_id = parse_request(stripped, self._served_ops)["id"]
+            except ProtocolError:
+                request_id = None
+            if request_id is not None:
+                with self._lock:
+                    self._queued.add(request_id)
+            self.requests.put(stripped)
+        self.requests.put(None)

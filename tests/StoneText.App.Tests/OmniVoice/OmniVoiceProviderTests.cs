@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using StoneText.App.OmniVoice;
 using StoneText.App.Phonon;
@@ -150,7 +149,7 @@ public sealed class OmniVoiceProviderTests
         int firstPid = RequestPid(fixture, 0);
 
         Assert.True(
-            SpinWait.SpinUntil(() => !ProcessAlive(firstPid), TimeSpan.FromSeconds(5)),
+            SpinWait.SpinUntil(() => !ProcessObservation.ProcessAlive(firstPid), TimeSpan.FromSeconds(5)),
             "the idle worker process did not retire after its idle timeout");
         TtsSynthesisResult second = Chunk(provider, fixture, "second");
 
@@ -590,23 +589,6 @@ public sealed class OmniVoiceProviderTests
             .Where(entry => entry.Event == "request")
             .ElementAt(index)
             .Pid;
-
-    private static bool ProcessAlive(int pid)
-    {
-        try
-        {
-            using Process process = Process.GetProcessById(pid);
-            return !process.HasExited;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
-    }
 
     private static void WaitForLoggedRequests(OmniVoiceFixture fixture, int count)
     {

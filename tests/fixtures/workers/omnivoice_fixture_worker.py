@@ -17,14 +17,13 @@ logged and before it answers, so two requests sent together stay in flight toget
 import json
 import msvcrt
 import os
-import queue
 import sys
 import threading
 import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from protocol import ProtocolError, ProtocolStream, parse_request, redirect_stdout_to_stderr
+from protocol import ProtocolError, ProtocolStream, RequestRouter, parse_request, redirect_stdout_to_stderr
 
 OPS = ("synthesize",)
 
@@ -127,50 +126,11 @@ def synthesize(stream, request, cancel_event):
     )
 
 
-def cancel_correlation_id(line):
-    try:
-        request = parse_request(line, ("cancel",))
-    except ProtocolError:
-        return None
-    return request["id"]
-
-
 def main(stream):
-    requests = queue.Queue()
-    state_lock = threading.Lock()
-    active = {"id": None, "event": None}
-    pending_cancels = set()
-    queued_ids = set()
-
-    def read_stdin():
-        for line in sys.stdin:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            cancel_id = cancel_correlation_id(stripped)
-            if cancel_id is not None:
-                with state_lock:
-                    if active["id"] == cancel_id:
-                        event = active["event"]
-                        if event is not None:
-                            event.set()
-                    elif cancel_id in queued_ids or active["id"] is None:
-                        pending_cancels.add(cancel_id)
-                continue
-            request_id = None
-            try:
-                request_id = parse_request(stripped, OPS)["id"]
-            except ProtocolError:
-                request_id = None
-            if request_id is not None:
-                with state_lock:
-                    queued_ids.add(request_id)
-            requests.put(stripped)
-        requests.put(None)
-
-    threading.Thread(target=read_stdin, daemon=True).start()
+    router = RequestRouter(OPS, lambda cancel_event: cancel_event.set())
+    router.start()
     while True:
-        line = requests.get()
+        line = router.requests.get()
         if line is None:
             return 0
         try:
@@ -183,21 +143,12 @@ def main(stream):
             return 2
         correlation_id = request["id"]
         cancel_event = threading.Event()
-        with state_lock:
-            queued_ids.discard(correlation_id)
-            active["id"] = correlation_id
-            active["event"] = cancel_event
-            if correlation_id in pending_cancels:
-                pending_cancels.discard(correlation_id)
-                cancel_event.set()
+        if router.activate(correlation_id, cancel_event):
+            cancel_event.set()
         try:
             synthesize(stream, request, cancel_event)
         finally:
-            with state_lock:
-                active["id"] = None
-                active["event"] = None
-                pending_cancels.discard(correlation_id)
-                queued_ids.discard(correlation_id)
+            router.finish(correlation_id)
 
 
 if __name__ == "__main__":

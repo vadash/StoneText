@@ -324,10 +324,10 @@ internal sealed class ResidentWorkerClient : IDisposable
                 };
             }
 
-            string? line = session.Lines.Read(ReadPoll);
-            if (ReferenceEquals(line, TimeoutSentinel))
+            ClassifiedLine reading = ReadClassifiedLine(session, ReadPoll);
+            if (reading.Kind == LineKind.Timeout)
                 continue;
-            if (line is null)
+            if (reading.Kind == LineKind.EndOfStream)
             {
                 bool exited = session.Child.WaitForExit(5_000);
                 throw Fatal(session, new WorkerClientStopException(
@@ -342,65 +342,56 @@ internal sealed class ResidentWorkerClient : IDisposable
             }
 
             sawLine = true;
-            WorkerLine parsed;
-            try
+            switch (reading.Kind)
             {
-                parsed = ParseEvent(line, session.StderrTail);
-            }
-            catch (WorkerClientStopException malformed)
-            {
-                throw Fatal(session, malformed);
-            }
-            if (parsed.Protocol != _expectedProtocol)
-            {
-                _transport.TerminateJob();
-                throw Fatal(session, new WorkerClientStopException(
-                    WorkerStopReason.ProtocolMismatch,
-                    "",
-                    Tail(session.StderrTail))
-                {
-                    SpokenProtocol = parsed.Protocol,
-                });
-            }
-
-            switch (parsed.Event)
-            {
-                case "done":
+                case LineKind.Malformed:
+                    throw Fatal(session, reading.Malformed!);
+                case LineKind.ProtocolMismatch:
+                    _transport.TerminateJob();
+                    throw Fatal(session, new WorkerClientStopException(
+                        WorkerStopReason.ProtocolMismatch,
+                        "",
+                        Tail(session.StderrTail))
+                    {
+                        SpokenProtocol = reading.Parsed!.Protocol,
+                    });
+                case LineKind.Done:
                     // A done event belongs to exactly one request. An id that does not match the
                     // client-issued correlation id is a protocol fault: never completion.
-                    if (!string.Equals(parsed.Id, correlationId, StringComparison.Ordinal))
+                    if (!string.Equals(reading.Parsed!.Id, correlationId, StringComparison.Ordinal))
                     {
                         throw Fatal(session, new WorkerClientStopException(
                             WorkerStopReason.CorrelationMismatch,
                             "",
                             Tail(session.StderrTail))
                         {
-                            DoneCorrelationId = parsed.Id,
+                            DoneCorrelationId = reading.Parsed!.Id,
                         });
                     }
-                    return Finish(session, parsed, line, committedResultFile);
-                case "progress":
-                    Progress?.Invoke(parsed.Percent ?? 0, parsed.Stage ?? "");
+                    return Finish(session, reading.Parsed!, reading.RawLine!, committedResultFile);
+                case LineKind.Progress:
+                    Progress?.Invoke(reading.Parsed!.Percent ?? 0, reading.Parsed!.Stage ?? "");
                     continue;
-                case "error":
+                case LineKind.Error:
                     // The worker names a per-request failure and keeps serving, so this ends the
                     // round only: the same process takes the next request.
                     throw new WorkerClientStopException(
                         WorkerStopReason.WorkerErrorEvent,
-                        parsed.Message ?? "(no detail)",
+                        reading.Parsed!.Message ?? "(no detail)",
                         Tail(session.StderrTail))
                     {
-                        RawEventLine = line,
+                        RawEventLine = reading.RawLine,
                     };
-                case "started":
+                case LineKind.Started:
                     throw Fatal(session, new WorkerClientStopException(
                         WorkerStopReason.SecondHandshake,
                         "",
                         Tail(session.StderrTail)));
-                default:
+                case LineKind.Cancelled:
+                case LineKind.Unknown:
                     throw Fatal(session, new WorkerClientStopException(
                         WorkerStopReason.UnknownEvent,
-                        Truncate(line),
+                        Truncate(reading.RawLine!),
                         Tail(session.StderrTail)));
             }
         }
@@ -438,50 +429,86 @@ internal sealed class ResidentWorkerClient : IDisposable
                 throw CancelStop(session);
             }
 
-            string? line = session.Lines.Read(remaining < ReadPoll ? remaining : ReadPoll);
-            if (ReferenceEquals(line, TimeoutSentinel))
-                continue;
-            if (line is null)
+            ClassifiedLine reading = ReadClassifiedLine(session, remaining < ReadPoll ? remaining : ReadPoll);
+            switch (reading.Kind)
             {
-                HardStop(session);
-                throw CancelStop(session);
-            }
-
-            WorkerLine parsed;
-            try
-            {
-                parsed = ParseEvent(line, session.StderrTail);
-            }
-            catch (WorkerClientStopException)
-            {
-                HardStop(session);
-                throw CancelStop(session);
-            }
-            if (parsed.Protocol != _expectedProtocol)
-            {
-                HardStop(session);
-                throw CancelStop(session);
-            }
-            switch (parsed.Event)
-            {
-                case "progress":
+                case LineKind.Timeout:
+                case LineKind.Progress:
                     continue;
-                case "cancelled":
-                case "done":
-                case "error":
-                    if (!string.Equals(parsed.Id, correlationId, StringComparison.Ordinal))
+                case LineKind.Cancelled:
+                case LineKind.Done:
+                case LineKind.Error:
+                    if (!string.Equals(reading.Parsed!.Id, correlationId, StringComparison.Ordinal))
                     {
                         HardStop(session);
                         throw CancelStop(session);
                     }
                     throw CancelStop(session);
-                case "started":
-                default:
+                case LineKind.EndOfStream:
+                case LineKind.Malformed:
+                case LineKind.ProtocolMismatch:
+                case LineKind.Started:
+                case LineKind.Unknown:
                     HardStop(session);
                     throw CancelStop(session);
             }
         }
     }
+
+    /// <summary>
+    /// Reads one stdout line and classifies it into a timeout, end of stream, parse or protocol
+    /// failure, or protocol event. The caller owns its deadline and maps each outcome to the
+    /// normal round's or cooperative cancellation's stop semantics.
+    /// </summary>
+    private ClassifiedLine ReadClassifiedLine(Session session, TimeSpan wait)
+    {
+        string? line = session.Lines.Read(wait);
+        if (ReferenceEquals(line, TimeoutSentinel))
+            return new ClassifiedLine(LineKind.Timeout);
+        if (line is null)
+            return new ClassifiedLine(LineKind.EndOfStream);
+        try
+        {
+            WorkerLine parsed = ParseEvent(line, session.StderrTail);
+            if (parsed.Protocol != _expectedProtocol)
+                return new ClassifiedLine(LineKind.ProtocolMismatch, RawLine: line, Parsed: parsed);
+            return new ClassifiedLine(ClassifyEvent(parsed.Event), RawLine: line, Parsed: parsed);
+        }
+        catch (WorkerClientStopException malformed)
+        {
+            return new ClassifiedLine(LineKind.Malformed, RawLine: line, Malformed: malformed);
+        }
+    }
+
+    private static LineKind ClassifyEvent(string? workerEvent) => workerEvent switch
+    {
+        "progress" => LineKind.Progress,
+        "done" => LineKind.Done,
+        "cancelled" => LineKind.Cancelled,
+        "error" => LineKind.Error,
+        "started" => LineKind.Started,
+        _ => LineKind.Unknown,
+    };
+
+    private enum LineKind
+    {
+        Timeout,
+        EndOfStream,
+        Malformed,
+        ProtocolMismatch,
+        Progress,
+        Done,
+        Cancelled,
+        Error,
+        Started,
+        Unknown,
+    }
+
+    private readonly record struct ClassifiedLine(
+        LineKind Kind,
+        string? RawLine = null,
+        WorkerLine? Parsed = null,
+        WorkerClientStopException? Malformed = null);
 
     private void HardStop(Session session)
     {

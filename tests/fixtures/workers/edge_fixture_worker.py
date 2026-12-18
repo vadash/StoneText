@@ -30,7 +30,6 @@ conversion-recovery smoke can change them between runs without rewording a comma
 import asyncio
 import json
 import os
-import queue
 import sys
 import threading
 import time
@@ -391,56 +390,22 @@ async def resident_synthesize(mode, stream, request):
 
 
 def run_resident(mode, stream):
-    requests = queue.Queue()
-    state_lock = threading.Lock()
-    active = {"task": None, "id": None}
-    pending_cancels = set()
-    queued_ids = set()
     loop_holder = {}
 
-    def cancel_correlation_id(line):
-        try:
-            request = protocol.parse_request(line, ("cancel",))
-        except protocol.ProtocolError:
-            return None
-        return request["id"]
+    def interrupt_active(task):
+        if task.done():
+            return
+        loop = loop_holder.get("loop")
+        if loop is not None:
+            loop.call_soon_threadsafe(task.cancel)
 
-    def read_stdin():
-        for line in sys.stdin:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            cancel_id = cancel_correlation_id(stripped)
-            if cancel_id is not None:
-                task = None
-                matches = False
-                with state_lock:
-                    if active["id"] == cancel_id:
-                        task = active["task"]
-                        matches = True
-                    elif cancel_id in queued_ids or active["id"] is None:
-                        pending_cancels.add(cancel_id)
-                if matches and task is not None and not task.done():
-                    loop = loop_holder.get("loop")
-                    if loop is not None:
-                        loop.call_soon_threadsafe(task.cancel)
-                continue
-            request_id = None
-            try:
-                request_id = protocol.parse_request(stripped, ("catalog", "synthesize"))["id"]
-            except protocol.ProtocolError:
-                request_id = None
-            if request_id is not None:
-                with state_lock:
-                    queued_ids.add(request_id)
-            requests.put(stripped)
-        requests.put(None)
+    router = protocol.RequestRouter(("catalog", "synthesize"), interrupt_active)
 
     async def main_async():
         loop = asyncio.get_running_loop()
         loop_holder["loop"] = loop
         while True:
-            line = await loop.run_in_executor(None, requests.get)
+            line = await loop.run_in_executor(None, router.requests.get)
             if line is None:
                 return 0
             try:
@@ -457,15 +422,7 @@ def run_resident(mode, stream):
             task = asyncio.ensure_future(
                 resident_catalog(stream, request) if op == "catalog" else resident_synthesize(mode, stream, request)
             )
-            cancel_now = False
-            with state_lock:
-                queued_ids.discard(correlation_id)
-                active["task"] = task
-                active["id"] = correlation_id
-                if correlation_id in pending_cancels:
-                    pending_cancels.discard(correlation_id)
-                    cancel_now = True
-            if cancel_now:
+            if router.activate(correlation_id, task):
                 task.cancel()
             try:
                 await task
@@ -483,13 +440,9 @@ def run_resident(mode, stream):
                 resident_log("error", request, op=op)
                 stream.send("error", correlation_id, category="synthesis", message=str(error))
             finally:
-                with state_lock:
-                    active["task"] = None
-                    active["id"] = None
-                    pending_cancels.discard(correlation_id)
-                    queued_ids.discard(correlation_id)
+                router.finish(correlation_id)
 
-    threading.Thread(target=read_stdin, daemon=True).start()
+    router.start()
     return asyncio.run(main_async())
 
 

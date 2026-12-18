@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using StoneText.App.Edge;
@@ -114,7 +113,7 @@ public sealed class EdgeResidentTests
         Chunk(provider, caseDirectory, "first");
         int firstPid = RequestPid(logPath, 0);
         Assert.True(
-            SpinWait.SpinUntil(() => !ProcessAlive(firstPid), TimeSpan.FromSeconds(5)),
+            SpinWait.SpinUntil(() => !ProcessObservation.ProcessAlive(firstPid), TimeSpan.FromSeconds(5)),
             "the idle worker process did not retire after its idle timeout");
         Chunk(provider, caseDirectory, "second");
         int secondPid = RequestPid(logPath, 1);
@@ -196,23 +195,6 @@ public sealed class EdgeResidentTests
             .Where(entry => entry.Event == "request" && entry.Op == "synthesize")
             .ElementAt(index)
             .Pid;
-
-    private static bool ProcessAlive(int pid)
-    {
-        try
-        {
-            using Process process = Process.GetProcessById(pid);
-            return !process.HasExited;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
-    }
 
     private sealed record EdgeLogEntry(string Event, int Pid, string? Op, string? Id, string? Dest);
 }
