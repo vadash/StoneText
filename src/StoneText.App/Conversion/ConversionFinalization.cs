@@ -39,11 +39,21 @@ internal static class ConversionFinalization
         // rebuilt bytes on every generation.
         string? previousContentSha256 = recovery.Finalization?.ContentSha256;
         IReadOnlyList<RecoveryPart> parts = recovery.Parts;
-        foreach (RecoveryPart part in parts)
+        bool[] present = new bool[parts.Count];
+        Parallel.For(
+            0,
+            parts.Count,
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount, 8)) },
+            index =>
+            {
+                RecoveryPart part = parts[index];
+                present[index] = MatchesRecordedPart(Path.Combine(bookDirectory, part.FileName), part);
+            });
+        for (int index = 0; index < parts.Count; index++)
         {
-            string path = Path.Combine(bookDirectory, part.FileName);
-            if (MatchesRecordedPart(path, part))
+            if (present[index])
                 continue;
+            RecoveryPart part = parts[index];
             throw new ConversionFailedException(
                 ConversionStage.Finalize,
                 $"The exported part '{part.FileName}' is missing or changed, so finalization cannot confirm the exported book. "

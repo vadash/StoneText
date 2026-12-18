@@ -67,8 +67,7 @@ internal interface IOpusPartEncoder : IDisposable
 /// encodes that one output stream once: mono, VBR on, the frozen nominal bitrate and compression
 /// level, application audio, and no min/max rate or thread tuning. Metadata starts empty, so no
 /// inherited chapter or EPUB tag survives; only the numeric title and a consecutive track number
-/// are written. The result is probed with the bundled FFprobe and decoded once more with FFmpeg
-/// before it can be committed.
+/// are written. The result is probed with the bundled FFprobe before it can be committed.
 /// </summary>
 internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncoder
 {
@@ -106,7 +105,6 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
             RunEncode(request, graphPath, cancellation);
             EncodedPart measured = Probe(request.DestinationPath, cancellation);
             AssertMatchesPolicy(measured, request);
-            VerifyDecodes(request.DestinationPath, cancellation);
             Log.Debug(
                 "Part encode finished: {PartTitle}, {ChunkCount} chunks, {FileName}, {ElapsedMs} ms.",
                 request.Title,
@@ -307,25 +305,6 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         double.TryParse(ReadString(element, name), NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
             ? value
             : 0;
-
-    private void VerifyDecodes(string path, CancellationToken cancellation)
-    {
-        ToolRunResult result = _process.Run(
-            tools.FfmpegPath,
-            ["-hide_banner", "-nostdin", "-v", "error", "-i", path, "-f", "null", "-"],
-            Path.GetDirectoryName(path)!,
-            ProbeDeadline,
-            cancellation);
-        if (result.ExitCode != 0)
-        {
-            throw new OpusEncodingException(
-                ToolErrorText.Append(
-                    $"The encoded part does not decode cleanly: exit {result.ExitCode}", result.StandardError));
-        }
-        if (result.StandardError.Length > 0)
-            throw new OpusEncodingException(
-                $"The encoded part reported decode errors: {ToolErrorText.Tail(result.StandardError)}");
-    }
 
     private static void AssertMatchesPolicy(EncodedPart measured, PartEncodingRequest request)
     {

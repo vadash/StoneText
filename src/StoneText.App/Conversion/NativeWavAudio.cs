@@ -1,4 +1,5 @@
 using System.Text;
+using StoneText.App.Audio;
 using StoneText.App.Speech;
 
 namespace StoneText.App.Conversion;
@@ -37,6 +38,72 @@ internal static class NativeWavAudio
     /// <summary>Measures the file, or returns null with a reason naming the rejected chunk or byte.</summary>
     public static NativeAudioInfo? TryMeasure(string path, TtsAudioFormat expected, out string? reason) =>
         TryMeasure(path, expected, out reason, out _);
+
+    /// <summary>
+    /// Reads a mono 16-bit PCM WAV directly at the header's own sample rate, preserving every
+    /// sample value. Returns null for any other shape or an unreadable file, so the caller can
+    /// keep its FFmpeg fallback.
+    /// </summary>
+    internal static DecodedSamples? TryDecodeMonoPcm16(string path)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = File.ReadAllBytes(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        if (bytes.Length < HeaderBytes
+            || !bytes.AsSpan(0, 4).SequenceEqual("RIFF"u8)
+            || !bytes.AsSpan(8, 4).SequenceEqual("WAVE"u8))
+        {
+            return null;
+        }
+        long riffEnd = ReadUInt32(bytes, 4) + 8L;
+        if (riffEnd != bytes.Length)
+            return null;
+        int? sampleRateHz = null;
+        long offset = HeaderBytes;
+        while (offset + 8 <= riffEnd)
+        {
+            string chunkId = Encoding.ASCII.GetString(bytes, (int)offset, 4);
+            long chunkSize = ReadUInt32(bytes, (int)offset + 4);
+            long payload = offset + 8;
+            if (payload + chunkSize > riffEnd)
+                return null;
+            if (chunkId == "fmt ")
+            {
+                if (chunkSize < 16
+                    || ReadUInt16(bytes, (int)payload) != PcmFormat
+                    || ReadUInt16(bytes, (int)payload + 2) != 1
+                    || ReadUInt16(bytes, (int)payload + 14) != 16)
+                {
+                    return null;
+                }
+                int rate = (int)ReadUInt32(bytes, (int)payload + 4);
+                int blockAlign = ReadUInt16(bytes, (int)payload + 12);
+                if (rate <= 0
+                    || blockAlign != 2
+                    || ReadUInt32(bytes, (int)payload + 8) != (long)rate * 2)
+                {
+                    return null;
+                }
+                sampleRateHz = rate;
+            }
+            else if (chunkId == "data")
+            {
+                if (sampleRateHz is not { } rate || chunkSize <= 0 || chunkSize % 2 != 0)
+                    return null;
+                short[] samples = new short[chunkSize / 2];
+                Buffer.BlockCopy(bytes, (int)payload, samples, 0, (int)chunkSize);
+                return new DecodedSamples(samples, rate);
+            }
+            offset = payload + chunkSize + (chunkSize & 1);
+        }
+        return null;
+    }
 
     private static NativeAudioInfo? TryMeasure(
         string path, TtsAudioFormat expected, out string? reason, out bool empty)

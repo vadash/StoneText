@@ -5,11 +5,14 @@ namespace StoneText.App.Conversion;
 /// <summary>
 /// The one writer of <c>recovery.json</c>. Synthesis and export commit concurrently, so both go
 /// through this ledger's single lock: a chunk entry is added only after its audio and record are
-/// in place, a part entry only after its final file is validated, and every commit rewrites the
-/// whole document atomically. A failed write rolls back its in-memory entry, so a caller that
-/// deletes the file it just moved never leaves a record without content. The phase advances
-/// forward only: synthesis, then export, then finalization. The phase and the finalization state
-/// are written by the same document rewrite, so a reader never sees one without the other.
+/// in place, a part entry only after its final file is validated, and a flush rewrites the whole
+/// document atomically. Chunk commits are batched in memory and flushed with the next part,
+/// phase, failure, finalization, or explicit write, so the per-chunk record files stay the durable
+/// journal while a run avoids rewriting recovery.json on every chunk. A failed part write rolls
+/// back its in-memory entry, so a caller that deletes the file it just moved never leaves a
+/// record without content. The phase advances forward only: synthesis, then export, then
+/// finalization. The phase and the finalization state are written by the same document rewrite,
+/// so a reader never sees one without the other.
 /// </summary>
 internal sealed class ConversionRecoveryLedger
 {
@@ -26,6 +29,7 @@ internal sealed class ConversionRecoveryLedger
     private readonly string _conversionId;
     private readonly string _snapshotSha256;
     private readonly List<RecoveryChunk> _chunks = [];
+    private readonly List<RecoveryChunk> _pendingChunks = [];
     private readonly List<RecoveryPart> _parts = [];
     private string _phase;
     private RecoveryFinalization? _finalization;
@@ -104,15 +108,7 @@ internal sealed class ConversionRecoveryLedger
         lock (_lock)
         {
             _chunks.Add(entry);
-            try
-            {
-                WriteLocked(failure: null);
-            }
-            catch
-            {
-                _chunks.Remove(entry);
-                throw;
-            }
+            _pendingChunks.Add(entry);
         }
     }
 
@@ -150,7 +146,11 @@ internal sealed class ConversionRecoveryLedger
         {
             int index = _parts.FindIndex(entry => string.Equals(entry.FileName, fileName, StringComparison.Ordinal));
             if (index < 0)
+            {
+                if (_pendingChunks.Count > 0)
+                    WriteLocked(failure: null);
                 return;
+            }
             RecoveryPart removed = _parts[index];
             _parts.RemoveAt(index);
             try
@@ -190,16 +190,19 @@ internal sealed class ConversionRecoveryLedger
     {
         lock (_lock)
         {
-            if (!string.Equals(_phase, TtsPhase, StringComparison.Ordinal))
+            bool advances = string.Equals(_phase, TtsPhase, StringComparison.Ordinal);
+            if (!advances && _pendingChunks.Count == 0)
                 return;
-            _phase = ExportPhase;
+            if (advances)
+                _phase = ExportPhase;
             try
             {
                 WriteLocked(failure: null);
             }
             catch
             {
-                _phase = TtsPhase;
+                if (advances)
+                    _phase = TtsPhase;
                 throw;
             }
         }
@@ -242,5 +245,6 @@ internal sealed class ConversionRecoveryLedger
             [.. _parts.OrderBy(entry => entry.FileName, StringComparer.Ordinal)],
             _finalization);
         AtomicFile.WriteAllBytesAtomic(_path, ConversionJson.SerializeToUtf8(document), overwrite: true);
+        _pendingChunks.Clear();
     }
 }

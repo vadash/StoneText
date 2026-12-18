@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using StoneText.App.Audio;
 using StoneText.App.Persistence;
 using StoneText.App.Workflow;
@@ -54,28 +55,58 @@ internal sealed partial class ConversionExportRun
             }
         }
 
-        foreach (RecoveryPart recorded in _recovery.Parts)
-        {
-            if (!_partsByName.TryGetValue(recorded.FileName, out PlannedPart? planned))
+        IReadOnlyList<RecoveryPart> recordedParts = _recovery.Parts;
+        var checks = new PartCheck[recordedParts.Count];
+        Parallel.For(
+            0,
+            recordedParts.Count,
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount, 8)) },
+            index =>
             {
-                throw new ConversionFailedException(
-                    ConversionStage.Export,
-                    $"The recovery record names part '{recorded.FileName}', which the frozen snapshot does not plan. "
-                    + "The conversion identity was reallocated; restore the original inputs or discard the conversion.");
-            }
-            AssertPlanIdentity(recorded, planned, policyIdentity);
+                RecoveryPart recorded = recordedParts[index];
+                string path = Path.Combine(_bookDirectory, recorded.FileName);
+                if (!_partsByName.TryGetValue(recorded.FileName, out PlannedPart? planned))
+                {
+                    checks[index] = new PartCheck(
+                        recorded,
+                        null,
+                        path,
+                        Valid: false,
+                        new ConversionFailedException(
+                            ConversionStage.Export,
+                            $"The recovery record names part '{recorded.FileName}', which the frozen snapshot does not plan. "
+                            + "The conversion identity was reallocated; restore the original inputs or discard the conversion."));
+                    return;
+                }
+                try
+                {
+                    AssertPlanIdentity(recorded, planned, policyIdentity);
+                    bool valid = IsRecordedFileValid(path, recorded, planned);
+                    checks[index] = new PartCheck(recorded, planned, path, valid, Failure: null);
+                }
+                catch (Exception ex)
+                {
+                    checks[index] = new PartCheck(recorded, planned, path, Valid: false, ex);
+                }
+            });
 
-            string path = Path.Combine(_bookDirectory, recorded.FileName);
-            if (IsRecordedFileValid(path, recorded, planned))
+        foreach (PartCheck check in checks)
+        {
+            if (check.Failure is not null)
+                ExceptionDispatchInfo.Capture(check.Failure).Throw();
+            if (check.Valid)
             {
-                MarkPartComplete(planned, announce: false);
+                MarkPartComplete(check.Planned!, announce: false);
                 continue;
             }
 
-            AtomicFile.DeleteQuietly(path);
-            _recovery.RemovePart(recorded.FileName);
+            AtomicFile.DeleteQuietly(check.Path);
+            _recovery.RemovePart(check.Recorded.FileName);
         }
     }
+
+    private sealed record PartCheck(
+        RecoveryPart Recorded, PlannedPart? Planned, string Path, bool Valid, Exception? Failure);
 
     private string EnsureBookDirectory()
     {

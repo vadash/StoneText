@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using StoneText.App.BookProcessing;
 using StoneText.App.Persistence;
@@ -307,11 +308,16 @@ internal static class ConversionRecovery
 
     /// <summary>
     /// Validates every claimed committed chunk against the frozen snapshot and repairs the native
-    /// area in place. A claimed chunk with an unknown index or id, or one whose audio the frozen
-    /// committed-audio decision does not accept, is deleted and returned as missing work. A
-    /// conflict with the frozen audio identity stops the resume with a mismatch, because reusing or
-    /// regenerating under a different audio identity would mix the conversion. Valid chunks get
-    /// their per-chunk record rewritten from the recovery entry.
+    /// area in place. The claims are the recovery document's entries plus any valid per-chunk
+    /// record the recovery document does not name yet, because a crash between chunk commits and
+    /// the next recovery flush leaves the record as the durable journal. A claimed chunk with an
+    /// unknown index or id, or one whose audio the frozen committed-audio decision does not
+    /// accept, is deleted and returned as missing work. A conflict with the frozen audio identity
+    /// stops the resume with a mismatch, because reusing or regenerating under a different audio
+    /// identity would mix the conversion. Valid chunks keep their per-chunk record unchanged when
+    /// its bytes already match, and otherwise get it rewritten from the recovery entry. File
+    /// measurement and hashing run with bounded parallelism; deletions, conflicts, and record
+    /// rewrites apply in chunk index order so the first failure stays deterministic.
     /// </summary>
     public static RecoveryValidation ValidateAndRepair(
         ConversionRecoveryRecord record, SynthesisIdentity identity)
@@ -332,17 +338,15 @@ internal static class ConversionRecovery
                 + " Restore the original inputs or discard the unfinished conversion.");
         }
 
-        var entries = new List<RecoveryChunk>();
-        var committed = new List<CommittedChunk>();
+        IReadOnlyList<RecoveryChunk> claimed = MergeChunkEntries(record, chunksByIndex);
+        var plans = new List<ChunkPlan>(claimed.Count);
         var seen = new HashSet<int>();
-
-        foreach (RecoveryChunk entry in record.Recovery.Chunks.OrderBy(chunk => chunk.ChunkIndex))
+        foreach (RecoveryChunk entry in claimed)
         {
             if (!chunksByIndex.TryGetValue(entry.ChunkIndex, out SynthesisChunk? snapshotChunk)
                 || !string.Equals(snapshotChunk.ChunkId, entry.ChunkId, StringComparison.Ordinal))
             {
-                record.Tree.DeleteRecordedFile(entry.RelativeNativePath);
-                record.Tree.DeleteNativeAudio(entry.ChunkId);
+                plans.Add(new ChunkPlan(entry, null, null, null, null, null, Delete: true, Failure: null));
                 continue;
             }
             // A duplicated index keeps its first entry; deleting the shared files here would
@@ -352,53 +356,111 @@ internal static class ConversionRecovery
 
             if (!assignments.TryGetValue(snapshotChunk.Role, out SnapshotAssignment? assignment))
             {
-                throw new ConversionFailedException(
-                    ConversionStage.Checkpoint,
-                    $"The frozen checkpoint has no voice assignment for {snapshotChunk.Role}, so {snapshotChunk.ChunkId} cannot be validated. Restore the original inputs or discard the unfinished conversion.",
-                    snapshotChunk.Index,
-                    snapshotChunk.ChunkId,
-                    snapshotChunk.Role);
+                plans.Add(new ChunkPlan(
+                    entry,
+                    snapshotChunk,
+                    null,
+                    null,
+                    null,
+                    null,
+                    Delete: false,
+                    new ConversionFailedException(
+                        ConversionStage.Checkpoint,
+                        $"The frozen checkpoint has no voice assignment for {snapshotChunk.Role}, so {snapshotChunk.ChunkId} cannot be validated. Restore the original inputs or discard the unfinished conversion.",
+                        snapshotChunk.Index,
+                        snapshotChunk.ChunkId,
+                        snapshotChunk.Role)));
+                continue;
             }
 
-            // The entry names the voice that wrote its audio: the role's assigned voice, or the
-            // reserved offline voice the role switched to when the assigned one failed. Both are
-            // frozen in the checkpoint, so the decision validates the claim against either, and
-            // anything else is a genuine identity conflict.
-            VoiceReference assigned = new(assignment.Provider, assignment.VoiceId);
-            VoiceReference? fallback = assignment.Fallback;
-            SynthesisProviderIdentity assignedSection =
-                FrozenSection(snapshot, identity, snapshotChunk, assigned.Provider);
-            SynthesisProviderIdentity? fallbackSection = fallback is null
-                ? null
-                : FrozenSection(snapshot, identity, snapshotChunk, fallback.Provider);
-            VoiceReference claimed = new(entry.Provider, entry.VoiceId);
-            var expectation = new CommittedAudioExpectation(
-                snapshotChunk.ChunkId,
-                snapshotChunk.TextSha256,
-                assigned,
-                assignedSection,
-                fallback,
-                fallbackSection);
-            var claim = new CommittedAudioClaim(
-                claimed,
-                entry.Profile,
-                entry.RuntimeRevision,
-                entry.DurationSeconds,
-                Recorded: true,
-                RecordedFormat: entry.Format,
-                InputFingerprint: entry.InputFingerprint,
-                RelativeNativePath: entry.RelativeNativePath,
-                ContentSha256: entry.ContentSha256);
-            // The claimed voice decides which frozen container its file must sit in, so a chunk the
-            // role voiced with its fallback is looked for at the path that section describes. An
-            // unresolved voice is a conflict that Verify returns before it reads the file, so the
-            // assigned section supplies the harmless candidate path.
-            SynthesisProviderIdentity? voiceSection =
-                CommittedAudio.ResolveSection(expectation, claimed);
-            string audioPath = record.Tree.NativeAudio(
-                snapshotChunk.ChunkId, (voiceSection ?? assignedSection).NativeFormat.Container);
+            try
+            {
+                // The entry names the voice that wrote its audio: the role's assigned voice, or the
+                // reserved offline voice the role switched to when the assigned one failed. Both are
+                // frozen in the checkpoint, so the decision validates the claim against either, and
+                // anything else is a genuine identity conflict.
+                VoiceReference assigned = new(assignment.Provider, assignment.VoiceId);
+                VoiceReference? fallback = assignment.Fallback;
+                SynthesisProviderIdentity assignedSection =
+                    FrozenSection(snapshot, identity, snapshotChunk, assigned.Provider);
+                SynthesisProviderIdentity? fallbackSection = fallback is null
+                    ? null
+                    : FrozenSection(snapshot, identity, snapshotChunk, fallback.Provider);
+                VoiceReference claimedVoice = new(entry.Provider, entry.VoiceId);
+                var expectation = new CommittedAudioExpectation(
+                    snapshotChunk.ChunkId,
+                    snapshotChunk.TextSha256,
+                    assigned,
+                    assignedSection,
+                    fallback,
+                    fallbackSection);
+                var claim = new CommittedAudioClaim(
+                    claimedVoice,
+                    entry.Profile,
+                    entry.RuntimeRevision,
+                    entry.DurationSeconds,
+                    Recorded: true,
+                    RecordedFormat: entry.Format,
+                    InputFingerprint: entry.InputFingerprint,
+                    RelativeNativePath: entry.RelativeNativePath,
+                    ContentSha256: entry.ContentSha256);
+                // The claimed voice decides which frozen container its file must sit in, so a chunk the
+                // role voiced with its fallback is looked for at the path that section describes. An
+                // unresolved voice is a conflict that Verify returns before it reads the file, so the
+                // assigned section supplies the harmless candidate path.
+                SynthesisProviderIdentity? voiceSection =
+                    CommittedAudio.ResolveSection(expectation, claimedVoice);
+                string audioPath = record.Tree.NativeAudio(
+                    snapshotChunk.ChunkId, (voiceSection ?? assignedSection).NativeFormat.Container);
+                plans.Add(new ChunkPlan(
+                    entry, snapshotChunk, expectation, claim, audioPath, claimedVoice, Delete: false, Failure: null));
+            }
+            catch (ConversionFailedException failure)
+            {
+                plans.Add(new ChunkPlan(entry, snapshotChunk, null, null, null, null, Delete: false, failure));
+            }
+        }
 
-            CommittedAudioVerdict verdict = CommittedAudio.Verify(audioPath, expectation, claim);
+        var verdicts = new CommittedAudioVerdict?[plans.Count];
+        var errors = new Exception?[plans.Count];
+        Parallel.For(
+            0,
+            plans.Count,
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(Environment.ProcessorCount, 8)) },
+            index =>
+            {
+                ChunkPlan plan = plans[index];
+                if (plan.AudioPath is null)
+                    return;
+                try
+                {
+                    verdicts[index] = CommittedAudio.Verify(plan.AudioPath, plan.Expectation!, plan.Claim!);
+                }
+                catch (Exception ex)
+                {
+                    errors[index] = ex;
+                }
+            });
+
+        var entries = new List<RecoveryChunk>();
+        var committed = new List<CommittedChunk>();
+        for (int index = 0; index < plans.Count; index++)
+        {
+            ChunkPlan plan = plans[index];
+            if (plan.Failure is not null)
+                throw plan.Failure;
+            if (errors[index] is { } error)
+                ExceptionDispatchInfo.Capture(error).Throw();
+            if (plan.Delete)
+            {
+                record.Tree.DeleteRecordedFile(plan.Entry.RelativeNativePath);
+                record.Tree.DeleteNativeAudio(plan.Entry.ChunkId);
+                continue;
+            }
+            CommittedAudioVerdict verdict = verdicts[index]
+                ?? throw new InvalidOperationException("A chunk plan without a failure was never verified.");
+            SynthesisChunk snapshotChunk = plan.SnapshotChunk!;
+            VoiceReference claimedVoice = plan.ClaimedVoice!;
             if (verdict is CommittedAudioVerdict.Conflict conflict)
             {
                 throw new ConversionFailedException(
@@ -411,28 +473,106 @@ internal static class ConversionRecovery
             }
             if (verdict is not CommittedAudioVerdict.Accepted accepted)
             {
-                record.Tree.DeleteRecordedFile(entry.RelativeNativePath);
-                record.Tree.DeleteNativeAudio(entry.ChunkId);
+                record.Tree.DeleteRecordedFile(plan.Entry.RelativeNativePath);
+                record.Tree.DeleteNativeAudio(plan.Entry.ChunkId);
                 continue;
             }
 
-            entries.Add(entry);
+            entries.Add(plan.Entry);
             committed.Add(new CommittedChunk(
                 snapshotChunk,
                 accepted.Facts.RelativeNativePath,
                 accepted.Facts.ContentSha256,
-                entry.DurationSeconds,
-                claimed));
-            AtomicFile.WriteAllBytesAtomic(
-                record.Tree.NativeRecord(snapshotChunk.ChunkId),
-                ConversionJson.SerializeToUtf8(new ChunkRecordDocument(
-                    RecoverySchemaVersion, snapshot.ConversionId, entry)),
-                overwrite: true);
+                plan.Entry.DurationSeconds,
+                claimedVoice));
+            string recordPath = record.Tree.NativeRecord(snapshotChunk.ChunkId);
+            byte[] recordBytes = ConversionJson.SerializeToUtf8(new ChunkRecordDocument(
+                RecoverySchemaVersion, snapshot.ConversionId, plan.Entry));
+            if (!FileBytesEqual(recordPath, recordBytes))
+                AtomicFile.WriteAllBytesAtomic(recordPath, recordBytes, overwrite: true);
         }
 
         RemoveUnrecordedNativeFiles(record.Tree, entries);
         return new RecoveryValidation(entries, committed);
     }
+
+    /// <summary>
+    /// The recovery document's chunk claims plus any valid per-chunk record for a chunk it does
+    /// not name, in chunk index order. A later commit's record file is the durable journal when a
+    /// crash lands before the next recovery flush; an unreadable, foreign, or mismatched record is
+    /// ignored and swept with the other unrecorded native files.
+    /// </summary>
+    private static IReadOnlyList<RecoveryChunk> MergeChunkEntries(
+        ConversionRecoveryRecord record, Dictionary<int, SynthesisChunk> chunksByIndex)
+    {
+        var entries = new List<RecoveryChunk>(record.Recovery.Chunks);
+        if (Directory.Exists(record.Tree.Native))
+        {
+            string[] recordPaths;
+            try
+            {
+                recordPaths = Directory.GetFiles(record.Tree.Native, "*.json", SearchOption.TopDirectoryOnly);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                recordPaths = [];
+            }
+            Array.Sort(recordPaths, StringComparer.Ordinal);
+            var listed = new HashSet<int>(entries.Select(entry => entry.ChunkIndex));
+            foreach (string recordPath in recordPaths)
+            {
+                ChunkRecordDocument? document;
+                try
+                {
+                    document = JsonSerializer.Deserialize<ChunkRecordDocument>(
+                        File.ReadAllBytes(recordPath), ConversionJson.Options);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+                {
+                    continue;
+                }
+                if (document is null
+                    || document.SchemaVersion != RecoverySchemaVersion
+                    || !string.Equals(document.ConversionId, record.Snapshot.ConversionId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                RecoveryChunk entry = document.Chunk;
+                if (!chunksByIndex.TryGetValue(entry.ChunkIndex, out SynthesisChunk? snapshotChunk)
+                    || !string.Equals(snapshotChunk.ChunkId, entry.ChunkId, StringComparison.Ordinal)
+                    || !listed.Add(entry.ChunkIndex))
+                {
+                    continue;
+                }
+                entries.Add(entry);
+            }
+        }
+        return [.. entries.OrderBy(entry => entry.ChunkIndex)];
+    }
+
+    private static bool FileBytesEqual(string path, byte[] bytes)
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return false;
+            return File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private sealed record ChunkPlan(
+        RecoveryChunk Entry,
+        SynthesisChunk? SnapshotChunk,
+        CommittedAudioExpectation? Expectation,
+        CommittedAudioClaim? Claim,
+        string? AudioPath,
+        VoiceReference? ClaimedVoice,
+        bool Delete,
+        ConversionFailedException? Failure);
 
     /// <summary>
     /// One provider's frozen synthesis section, as the run's identity types it, or a checkpoint

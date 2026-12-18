@@ -57,18 +57,6 @@ internal static class NativePopDetector
         if (candidates.Count == 0)
             return [];
 
-        // One candidate scan is not enough to find a pop: the window around a lone transient holds
-        // thousands of samples, and a loud recording can carry thousands of candidates. Both
-        // prefixes make every window question a subtraction, so a scan stays linear in the buffer.
-        long[] loudPrefix = new long[pcm.Length + 1];
-        long[] energyPrefix = new long[pcm.Length + 1];
-        for (int index = 0; index < pcm.Length; index++)
-        {
-            int sample = pcm[index];
-            loudPrefix[index + 1] = loudPrefix[index] + (Math.Abs(sample) >= LoudPeak ? 1 : 0);
-            energyPrefix[index + 1] = energyPrefix[index] + ((long)sample * sample);
-        }
-
         int halfWindow = Math.Max(1, (int)Math.Round(WindowSeconds * sampleRateHz));
         int core = Math.Max(1, (int)Math.Round(CoreSeconds * sampleRateHz));
         int merge = Math.Max(1, (int)Math.Round(MergeSeconds * sampleRateHz));
@@ -80,15 +68,27 @@ internal static class NativePopDetector
                 continue;
             int start = Math.Max(0, candidate - halfWindow);
             int end = Math.Min(pcm.Length, candidate + halfWindow + 1);
-            long loud = loudPrefix[end] - loudPrefix[start];
+            long loud = 0;
+            long energy = 0;
+            for (int index = start; index < end; index++)
+            {
+                int sample = pcm[index];
+                if (Math.Abs(sample) >= LoudPeak)
+                    loud++;
+                energy += (long)sample * sample;
+            }
             if (loud > LoudFractionMax * (end - start))
                 continue;
-            long energy = energyPrefix[end] - energyPrefix[start];
             if (Math.Sqrt(energy / (double)(end - start)) > RmsMax)
                 continue;
             int coreStart = Math.Max(0, candidate - core);
             int coreEnd = Math.Min(pcm.Length, candidate + core + 1);
-            long loudInCore = loudPrefix[coreEnd] - loudPrefix[coreStart];
+            long loudInCore = 0;
+            for (int index = coreStart; index < coreEnd; index++)
+            {
+                if (Math.Abs((int)pcm[index]) >= LoudPeak)
+                    loudInCore++;
+            }
             if (loudInCore < CoreFractionMin * loud)
                 continue;
             hits.Add(candidate / (double)sampleRateHz);

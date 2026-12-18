@@ -1,14 +1,13 @@
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace StoneText.App.Persistence;
 
 /// <summary>
-/// Crash-durable single-file writes: the bytes land in a temporary sibling, are flushed to disk,
-/// and only then is the completed file moved into place, with the parent directory flushed
-/// best-effort afterwards. A reader therefore sees the previous complete file or the new complete
-/// file, never a half-written one — even when the OS freezes or loses power mid-write. A failed
-/// write deletes its temporary file and leaves the final path untouched.
+/// Crash-durable single-file writes: the bytes land in a temporary sibling, are flushed to disk
+/// through the same stream, and only then is the completed file moved into place. A reader
+/// therefore sees the previous complete file or the new complete file, never a half-written one —
+/// even when the OS freezes or loses power mid-write. A failed write deletes its temporary file
+/// and leaves the final path untouched.
 /// </summary>
 internal static class AtomicFile
 {
@@ -26,13 +25,15 @@ internal static class AtomicFile
         string temp = TemporarySibling(path);
         try
         {
-            File.WriteAllBytes(temp, bytes);
-            FlushFileToDisk(temp);
+            using (FileStream stream = new(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
             if (overwrite)
                 Replace(temp, path);
             else
                 MoveNew(temp, path);
-            FlushParentDirectory(path);
         }
         catch
         {
@@ -40,76 +41,6 @@ internal static class AtomicFile
             throw;
         }
     }
-
-    /// <summary>
-    /// Pushes the temporary file's data out of the OS cache before the rename, so a power loss
-    /// after the move cannot leave a correctly-sized but zero-filled file behind.
-    /// </summary>
-    private static void FlushFileToDisk(string temp)
-    {
-        using FileStream stream = new(temp, FileMode.Open, FileAccess.Write, FileShare.Read);
-        stream.Flush(flushToDisk: true);
-    }
-
-    /// <summary>
-    /// Best-effort directory flush after the rename, so the rename itself survives a power loss.
-    /// A filesystem that refuses it keeps the previous behavior: the data is durable, only the
-    /// rename may not be.
-    /// </summary>
-    private static void FlushParentDirectory(string path)
-    {
-        try
-        {
-            string? directory = Path.GetDirectoryName(Path.GetFullPath(path));
-            if (string.IsNullOrEmpty(directory))
-                return;
-            IntPtr handle = CreateFileW(
-                directory,
-                GenericRead,
-                FileShareReadWriteDelete,
-                IntPtr.Zero,
-                OpenExisting,
-                FileFlagBackupSemantics,
-                IntPtr.Zero);
-            if (handle == InvalidHandleValue)
-                return;
-            try
-            {
-                FlushFileBuffers(handle);
-            }
-            finally
-            {
-                CloseHandle(handle);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-    }
-
-    private const uint GenericRead = 0x80000000;
-    private const uint FileShareReadWriteDelete = 0x7;
-    private const uint OpenExisting = 3;
-    private const uint FileFlagBackupSemantics = 0x02000000;
-    private static readonly IntPtr InvalidHandleValue = new(-1);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr CreateFileW(
-        string lpFileName,
-        uint dwDesiredAccess,
-        uint dwShareMode,
-        IntPtr lpSecurityAttributes,
-        uint dwCreationDisposition,
-        uint dwFlagsAndAttributes,
-        IntPtr hTemplateFile);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool FlushFileBuffers(IntPtr hFile);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CloseHandle(IntPtr hObject);
 
     public static string Sha256Hex(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 

@@ -151,6 +151,19 @@ internal sealed partial class ConversionRun
             throw failure;
         }
 
+        try
+        {
+            _recovery.Write();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            var failure = new ConversionFailedException(
+                ConversionStage.Synthesis,
+                $"The unfinished-conversion record could not be written: {ex.Message}");
+            _recovery.WriteFailureBestEffort(RecoveryFailureFor(failure));
+            throw failure;
+        }
+
         lock (_commitLock)
             return _committedChunks.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray();
     }

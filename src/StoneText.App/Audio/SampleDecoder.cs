@@ -1,4 +1,5 @@
 using System.Globalization;
+using StoneText.App.Conversion;
 
 namespace StoneText.App.Audio;
 
@@ -34,10 +35,12 @@ internal interface ISampleDecoder
 }
 
 /// <summary>
-/// Decodes any native container the providers write (MP3, WAV, later Ogg) through the bundled
-/// FFmpeg into <see cref="DecodedSamples"/>. FFmpeg detects the container from the bytes, so no
-/// path here branches on the file extension. One decode per call, so the decoder holds no process
-/// and needs no disposal; the caller owns the cancellation and a deadline bounds the child.
+/// Decodes any native container the providers write (MP3, WAV, later Ogg) into
+/// <see cref="DecodedSamples"/>. A mono 16-bit PCM WAV decodes directly from the file at its
+/// own sample rate, keeping sample values exact and spawning no process; any other shape falls
+/// through to the bundled FFmpeg, which detects the container from the bytes. One decode per
+/// call, so the decoder holds no process and needs no disposal; the caller owns the cancellation
+/// and a deadline bounds the child.
 /// </summary>
 internal sealed class BundledSampleDecoder(FfmpegTools tools) : ISampleDecoder
 {
@@ -54,6 +57,8 @@ internal sealed class BundledSampleDecoder(FfmpegTools tools) : ISampleDecoder
             throw new SampleDecodingException($"The native audio to inspect is missing: {path}.");
 
         string fullPath = Path.GetFullPath(path);
+        if (NativeWavAudio.TryDecodeMonoPcm16(fullPath) is { } direct)
+            return direct;
         string fileName = Path.GetFileName(fullPath);
         List<string> arguments =
         [
