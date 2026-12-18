@@ -9,6 +9,8 @@ pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Test.
 
 A fresh clone runs `build/Invoke-Fetch.ps1` once before its first test run. A change is proven by the default tier; reach for `-Slow` only when the code you touched is what makes the slow tier slow.
 
+A green fast-tier run is cached in `.work/cache/test-cache.json`, keyed by the exact tree (a throwaway-index `write-tree` of the worktree, uncommitted changes included), the effective filter, the FFmpeg binary hash, the cache generation stamp, the `.env` hash, and the SDK version. A repeat run on an unchanged tree prints the cached pass instead of rebuilding. Failures are never cached, `-Slow` never reads or writes the cache (its bundle state lives outside the tree), entries older than seven days are pruned on write, and `-NoCache` bypasses it. A corrupt cache file degrades to a normal run.
+
 ## -Filter
 
 Narrow a run with `-Filter '<vstest expression>'`, e.g. a Conversion-only run:
