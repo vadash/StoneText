@@ -15,6 +15,20 @@ public sealed record CalibreImportResult(
     IReadOnlyList<CalibreChapter> Chapters)
 {
     public required string ChapterIndexPath { get; init; }
+
+    public string? BookTitle { get; init; }
+
+    public string? Author { get; init; }
+
+    public string? Language { get; init; }
+
+    public string? Publisher { get; init; }
+
+    public byte[]? CoverBytes { get; init; }
+
+    public string? CoverMediaType { get; init; }
+
+    public string? CoverImagePath { get; init; }
 }
 
 public static class CalibreChapterIndex

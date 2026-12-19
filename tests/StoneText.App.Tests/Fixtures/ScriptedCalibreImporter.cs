@@ -6,7 +6,14 @@ namespace StoneText.App.Tests.Fixtures;
 internal sealed record ScriptedCalibreBook(
     string Text,
     IReadOnlyList<CalibreChapter> Chapters,
-    Exception? Failure = null);
+    Exception? Failure = null,
+    string? BookTitle = null,
+    string? Author = null,
+    string? Language = null,
+    string? Publisher = null,
+    byte[]? CoverBytes = null,
+    string? CoverMediaType = null,
+    string? CoverImagePath = null);
 
 internal sealed class ScriptedCalibreImporter(params ScriptedCalibreBook[] books) : ICalibreImporter
 {
@@ -35,6 +42,16 @@ internal sealed class ScriptedCalibreImporter(params ScriptedCalibreBook[] books
         string indexPath = Path.Combine(root, "chapters.json");
         File.WriteAllText(textPath, book.Text, new UTF8Encoding(false));
         CalibreChapterIndex.Write(indexPath, book.Chapters);
-        return new CalibreImportResult(textPath, book.Text, book.Chapters) { ChapterIndexPath = indexPath };
+        return new CalibreImportResult(textPath, book.Text, book.Chapters)
+        {
+            ChapterIndexPath = indexPath,
+            BookTitle = book.BookTitle,
+            Author = book.Author,
+            Language = book.Language,
+            Publisher = book.Publisher,
+            CoverBytes = book.CoverBytes,
+            CoverMediaType = book.CoverMediaType,
+            CoverImagePath = book.CoverImagePath,
+        };
     }
 }

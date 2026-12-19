@@ -15,7 +15,14 @@ public sealed class ImportResult
         string bookStem,
         ConversionWorkTree tree,
         IReadOnlyList<Chapter> chapters,
-        string sourceSha256)
+        string sourceSha256,
+        string? bookTitle = null,
+        string? author = null,
+        string? language = null,
+        string? publisher = null,
+        byte[]? coverBytes = null,
+        string? coverMediaType = null,
+        string? coverImagePath = null)
     {
         ConversionId = conversionId;
         OriginalFileName = originalFileName;
@@ -23,6 +30,13 @@ public sealed class ImportResult
         Tree = tree;
         Chapters = chapters;
         SourceSha256 = sourceSha256;
+        BookTitle = bookTitle;
+        Author = author;
+        Language = language;
+        Publisher = publisher;
+        CoverBytes = coverBytes;
+        CoverMediaType = coverMediaType;
+        CoverImagePath = coverImagePath;
         Naming = new NamingPlan(bookStem, conversionId);
     }
 
@@ -52,4 +66,21 @@ public sealed class ImportResult
     /// for the checkpoint; the EPUB itself is not needed after the import.
     /// </summary>
     public string SourceSha256 { get; }
+
+    /// <summary>OPF book title when the package declares one; the file stem stays the naming input.</summary>
+    public string? BookTitle { get; }
+
+    public string? Author { get; }
+
+    public string? Language { get; }
+
+    public string? Publisher { get; }
+
+    /// <summary>Cover image bytes from the package, when it declares a cover.</summary>
+    public byte[]? CoverBytes { get; }
+
+    public string? CoverMediaType { get; }
+
+    /// <summary>The cover entry path inside the source package.</summary>
+    public string? CoverImagePath { get; }
 }

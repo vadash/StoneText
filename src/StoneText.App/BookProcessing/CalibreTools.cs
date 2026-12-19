@@ -41,6 +41,7 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
             throw new CalibreImportException($"EPUB file not found: {epubPath}");
         cancellationToken.ThrowIfCancellationRequested();
 
+        EpubPackage package = EpubPackageReader.Read(epubPath);
         string conversionRoot = Path.Combine(Path.GetFullPath(workDirectory), "calibre");
         string outputPath = Path.Combine(conversionRoot, "book.txt");
         string indexPath = Path.Combine(conversionRoot, "chapters.json");
@@ -53,6 +54,33 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
             Directory.CreateDirectory(tempDirectory);
             File.Delete(outputPath);
             File.Delete(indexPath);
+
+            if (package.Chapters.Count > 0)
+            {
+                var directChapters = new List<CalibreChapter>(package.Chapters.Count);
+                var directText = new StringBuilder();
+                foreach (EpubExtractedChapter extracted in package.Chapters)
+                {
+                    if (directText.Length > 0)
+                        directText.Append("\n\n");
+                    int start = directText.Length;
+                    directText.Append(extracted.Text);
+                    directChapters.Add(new CalibreChapter(
+                        directChapters.Count,
+                        start,
+                        extracted.Text,
+                        extracted.Title,
+                        extracted.Linear,
+                        extracted.LandmarkTypes));
+                }
+
+                string joinedText = directText.ToString();
+                File.WriteAllText(outputPath, joinedText, new UTF8Encoding(false));
+                CalibreChapterIndex.Write(indexPath, directChapters);
+                return WithPackageMetadata(
+                    new CalibreImportResult(outputPath, joinedText, directChapters) { ChapterIndexPath = indexPath },
+                    package);
+            }
 
             var environment = new Dictionary<string, string>(StringComparer.Ordinal)
             {
@@ -82,9 +110,11 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
 
             string text = ReadCanonicalText(outputPath);
             List<string> titles = DetectedChapterTitles(result.StandardOutput);
-            IReadOnlyList<CalibreChapter> chapters = ParseChapters(text, epubPath, titles);
+            IReadOnlyList<CalibreChapter> chapters = ParseChapters(text, package, titles);
             CalibreChapterIndex.Write(indexPath, chapters);
-            return new CalibreImportResult(outputPath, text, chapters) { ChapterIndexPath = indexPath };
+            return WithPackageMetadata(
+                new CalibreImportResult(outputPath, text, chapters) { ChapterIndexPath = indexPath },
+                package);
         }
         catch (OperationCanceledException)
         {
@@ -122,13 +152,25 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
         new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true)
             .GetString(File.ReadAllBytes(path));
 
+    private static CalibreImportResult WithPackageMetadata(CalibreImportResult result, EpubPackage package) =>
+        result with
+        {
+            BookTitle = package.Title,
+            Author = package.Author,
+            Language = package.Language,
+            Publisher = package.Publisher,
+            CoverBytes = package.Cover?.Bytes,
+            CoverMediaType = package.Cover?.MediaType,
+            CoverImagePath = package.Cover?.Href,
+        };
+
     private static IReadOnlyList<CalibreChapter> ParseChapters(
         string text,
-        string epubPath,
+        EpubPackage package,
         IReadOnlyList<string> detectedTitles)
     {
-        IReadOnlyList<string> navigationTitles = EpubNavigation.ReadChapterTitles(epubPath);
-        if (navigationTitles.Count > 0)
+        string[] navigationTitles = package.TocEntries.Select(entry => entry.Title).ToArray();
+        if (navigationTitles.Length > 0)
         {
             try
             {

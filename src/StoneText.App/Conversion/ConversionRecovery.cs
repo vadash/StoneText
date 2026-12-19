@@ -644,6 +644,12 @@ internal static class ConversionRecovery
             snapshot.Book.BookStem,
             record.Tree,
             chapters,
-            snapshot.Book.SourceSha256);
+            snapshot.Book.SourceSha256,
+            bookTitle: snapshot.Book.BookTitle,
+            author: snapshot.Book.Author,
+            language: snapshot.Book.Language,
+            publisher: snapshot.Book.Publisher,
+            coverMediaType: snapshot.Book.CoverMediaType,
+            coverImagePath: snapshot.Book.CoverImagePath);
     }
 }

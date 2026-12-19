@@ -47,7 +47,7 @@ public sealed partial class BookWorkflowImportTests
         string caseDirectory = WorkPaths.NewCaseDirectory("calibre-exact-text");
         string dataRoot = CreateDataRoot(caseDirectory);
         string epub = EpubBuilder.Book().AddChapter("Text/source.xhtml", "Source body").Build(caseDirectory, "book.epub");
-        const string preamble = "Front matter\n\n";
+        const string preamble = "The road below the ridge curved toward the river and the party followed it in silence.\n\n";
         const string first = "Chapter 1\nLine one.  Double space.\n\n\"Hi.\"";
         const string second = "Chapter 2\nSecond chapter body";
         var importer = new ScriptedCalibreImporter(new ScriptedCalibreBook(
@@ -120,6 +120,73 @@ public sealed partial class BookWorkflowImportTests
         Assert.False(stale.Included);
         Assert.False(current.Included);
         Assert.False(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1).Included);
+    }
+
+    [Fact]
+    public void Import_excludes_front_and_back_matter_by_default_but_keeps_them_toggleable()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("import-exclusions");
+        string dataRoot = CreateDataRoot(caseDirectory);
+        string epub = EpubBuilder.Book().AddChapter("Text/source.xhtml", "Source body").Build(caseDirectory, "book.epub");
+        CalibreChapter[] chapters =
+        [
+            new(0, 0, "Front matter\n\n", null),
+            new(1, 14, "Title Page\n\nA Novel\n", "Title Page"),
+            new(2, 36, "Copyright\n\nCopyright 2024\nAll rights reserved.\n", "Copyright"),
+            new(3, 80, "Chapter 1\n\nThe story begins here.\n", "Chapter 1"),
+            new(4, 110, "Contents\n\nChapter 1\nChapter 2\n", "Contents", LandmarkTypes: ["toc"]),
+            new(5, 140, "Chapter 2\n\nBonus scene text.\n", "Chapter 2", Linear: false),
+            new(6, 165, "About the Author\n\nThe author writes books.\n", "About the Author"),
+            new(7, 200, "Chapter 3\n\nThe story ends here.\n", "Chapter 3"),
+        ];
+        string text = string.Join("\n\n", chapters.Select(chapter => chapter.Text.Trim()));
+        var importer = new ScriptedCalibreImporter(new ScriptedCalibreBook(
+            text,
+            chapters,
+            BookTitle: "Exclusion Title",
+            Author: "Exclusion Author",
+            Language: "en",
+            Publisher: "Exclusion Publisher",
+            CoverBytes: System.Text.Encoding.UTF8.GetBytes("exclusion-cover"),
+            CoverMediaType: "image/png",
+            CoverImagePath: "OEBPS/Images/cover.png"));
+
+        BookWorkflow workflow = BookWorkflowFixture.Open(dataRoot, importerFactory: () => importer);
+        ImportResult result = workflow.Import(epub);
+
+        Assert.Equal([false, false, false, true, false, false, false, true],
+            result.Chapters.Select(chapter => chapter.Included).ToArray());
+        Assert.Equal(["Chapter 1", "Chapter 3"],
+            result.IncludedChapters.Select(chapter => chapter.Title!).ToArray());
+        Assert.Equal("Exclusion Title", result.BookTitle);
+        Assert.Equal("Exclusion Author", result.Author);
+        Assert.Equal("en", result.Language);
+        Assert.Equal("Exclusion Publisher", result.Publisher);
+        Assert.Equal("image/png", result.CoverMediaType);
+        Assert.Equal("OEBPS/Images/cover.png", result.CoverImagePath);
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes("exclusion-cover"), result.CoverBytes);
+
+        workflow.SetChapterIncluded(
+            workflow.ReadSnapshot().Chapters.Single(row => row.SpinePosition == 1), true);
+        Assert.True(workflow.ReadSnapshot().Import!.Chapters[0].Included);
+    }
+
+    [Fact]
+    public void Import_keeps_a_narrative_preamble_included_by_default()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("import-narrative-preamble");
+        string dataRoot = CreateDataRoot(caseDirectory);
+        string epub = EpubBuilder.Book().AddChapter("Text/source.xhtml", "Source body").Build(caseDirectory, "book.epub");
+        const string preamble =
+            "The road below the ridge curved toward the river and the party followed it in silence through the trees.\n\n";
+        var importer = new ScriptedCalibreImporter(new ScriptedCalibreBook(
+            preamble + "Chapter 1\nBody.",
+            [new(0, 0, preamble, null), new(1, preamble.Length, "Chapter 1\nBody.", "Chapter 1")]));
+
+        ImportResult result = BookWorkflowFixture.Open(dataRoot, importerFactory: () => importer).Import(epub);
+
+        Assert.True(result.Chapters[0].Included);
+        Assert.Equal(2, result.IncludedChapters.Count);
     }
 
     [Fact]

@@ -129,6 +129,35 @@ public sealed class CalibreTextTests
     }
 
     [Fact]
+    public void Parse_skips_a_whitespace_only_chapter_between_readable_chapters()
+    {
+        const string text = "Chapter 1\nOne.\n\nChapter 2\n\n\nChapter 3\nThree.";
+
+        IReadOnlyList<CalibreChapter> chapters = CalibreText.Parse(text, ["Chapter 1", "Chapter 2", "Chapter 3"]);
+
+        Assert.Collection(chapters,
+            first => Assert.Equal("Chapter 1", first.Title),
+            third => Assert.Equal("Chapter 3", third.Title));
+        Assert.Equal([0, 1], chapters.Select(chapter => chapter.SpineIndex).ToArray());
+    }
+
+    [Fact]
+    public void Parse_skips_an_ornament_only_chapter_without_letters_or_digits()
+    {
+        const string text = "Chapter 1\nOne.\n\nPlates\n***\n\nChapter 3\nThree.";
+
+        IReadOnlyList<CalibreChapter> chapters = CalibreText.Parse(text, ["Chapter 1", "Plates", "Chapter 3"]);
+
+        Assert.Equal(["Chapter 1", "Chapter 3"], chapters.Select(chapter => chapter.Title!).ToArray());
+    }
+
+    [Fact]
+    public void Parse_rejects_when_every_chapter_is_empty()
+    {
+        Assert.Throws<CalibreTextException>(() => CalibreText.Parse("Chapter 1\n\nChapter 2\n", ["Chapter 1", "Chapter 2"]));
+    }
+
+    [Fact]
     public void Parse_rejects_a_chapter_with_no_text_after_its_heading()
     {
         Assert.Throws<CalibreTextException>(() => CalibreText.Parse("Chapter 1\n", ["Chapter 1"]));

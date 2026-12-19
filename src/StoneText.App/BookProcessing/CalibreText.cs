@@ -1,13 +1,20 @@
 namespace StoneText.App.BookProcessing;
 
 /// <summary>One chapter in Calibre TXT order; the preamble has no title.</summary>
-public sealed record CalibreChapter(int SpineIndex, int Start, string Text, string? Title);
+public sealed record CalibreChapter(
+    int SpineIndex,
+    int Start,
+    string Text,
+    string? Title,
+    bool Linear = true,
+    IReadOnlyList<string>? LandmarkTypes = null);
 
 public sealed class CalibreTextException(string message) : Exception(message);
 
 /// <summary>
 /// Splits canonical Calibre TXT at the supplied standalone title lines without changing its text.
-/// Missing, extra unmatched, out-of-order, or empty chapters fail; repeated titles are consumed in order.
+/// Missing, extra unmatched, or out-of-order titles fail; repeated titles are consumed in order.
+/// Chapters with no readable body are skipped, so one illustration-only chapter cannot abort an import.
 /// </summary>
 public static class CalibreText
 {
@@ -68,12 +75,26 @@ public static class CalibreText
             int end = index + 1 < starts.Count ? starts[index + 1] : text.Length;
             int headingNewline = text.IndexOf('\n', starts[index]);
             int bodyStart = headingNewline < 0 || headingNewline >= end ? end : headingNewline + 1;
-            if (string.IsNullOrWhiteSpace(text[bodyStart..end]))
-                throw new CalibreTextException($"Calibre chapter '{detectedChapterTitles[index]}' has no text.");
+            if (!HasReadableText(text.AsSpan(bodyStart, end - bodyStart)))
+                continue;
             int chapterStart = index == 0 && !hasPreamble ? 0 : starts[index];
             chapters.Add(new(chapters.Count, chapterStart, text[chapterStart..end], detectedChapterTitles[index]));
         }
+
+        if (chapters.Count == 0)
+            throw new CalibreTextException("Calibre detected no readable chapters.");
         return chapters;
+    }
+
+    private static bool HasReadableText(ReadOnlySpan<char> text)
+    {
+        foreach (char character in text)
+        {
+            if (char.IsLetterOrDigit(character))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>Starts of nonempty Calibre TXT paragraphs, including the first paragraph.</summary>

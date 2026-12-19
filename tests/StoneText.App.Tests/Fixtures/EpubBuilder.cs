@@ -16,12 +16,19 @@ internal sealed class EpubBuilder
     private readonly List<(string Href, string MediaType)> _manifestOnlyRefs = [];
     private readonly List<(string Href, string MediaType)> _resources = [];
     private readonly List<(string Name, string Content)> _rawEntries = [];
+    private readonly List<(string Href, string Title)> _navEntries = [];
+    private readonly List<(string Type, string Href, string Title)> _landmarks = [];
+    private readonly HashSet<string> _nonLinear = new(StringComparer.Ordinal);
     private List<string>? _spineHrefs;
     private List<string>? _tocHrefs;
     private bool _omitContainer;
     private bool _omitSpine;
     private string _title = "Fixture Book";
     private string _identifier = "urn:uuid:00000000-0000-0000-0000-000000000001";
+    private string? _author;
+    private string _language = "en";
+    private string? _publisher;
+    private (string Href, string MediaType, byte[] Bytes, bool LegacyMeta)? _cover;
 
     public static EpubBuilder Book() => new();
 
@@ -29,10 +36,43 @@ internal sealed class EpubBuilder
     /// Overrides the deliberately conflicting default metadata. The title appears in both the
     /// package metadata and the NCX docTitle, so tests can prove neither is trusted.
     /// </summary>
-    public EpubBuilder WithMetadata(string title, string identifier)
+    public EpubBuilder WithMetadata(
+        string title,
+        string identifier,
+        string? author = null,
+        string? language = null,
+        string? publisher = null)
     {
         _title = title;
         _identifier = identifier;
+        _author = author;
+        _language = language ?? "en";
+        _publisher = publisher;
+        return this;
+    }
+
+    public EpubBuilder AddCover(string href, string mediaType, string content, bool legacyMeta = false)
+    {
+        _cover = (href, mediaType, new UTF8Encoding(false).GetBytes(content), legacyMeta);
+        return this;
+    }
+
+    public EpubBuilder AddNavEntry(string href, string title)
+    {
+        _navEntries.Add((href, title));
+        return this;
+    }
+
+    public EpubBuilder AddLandmark(string type, string href, string title)
+    {
+        _landmarks.Add((type, href, title));
+        return this;
+    }
+
+    public EpubBuilder WithNonLinear(params string[] hrefs)
+    {
+        foreach (string href in hrefs)
+            _nonLinear.Add(href);
         return this;
     }
 
@@ -154,10 +194,14 @@ internal sealed class EpubBuilder
         AppendItem(items, "toc.ncx", "application/x-dtbncx+xml");
         foreach ((string href, string mediaType) in _resources)
             AppendItem(items, href, mediaType);
+        if (_cover is { } cover)
+            AppendItem(items, cover.Href, cover.MediaType, cover.LegacyMeta ? null : "cover-image");
+        if (_navEntries.Count > 0 || _landmarks.Count > 0)
+            AppendItem(items, "nav.xhtml", XhtmlMediaType, "nav");
 
         var itemrefs = new StringBuilder();
         foreach (string href in spine)
-            itemrefs.Append($"<itemref idref=\"{ManifestId(href)}\"/>");
+            itemrefs.Append($"<itemref idref=\"{ManifestId(href)}\"{NonLinearAttribute(href)}/>");
 
         var opf = new StringBuilder();
         opf.Append($"""
@@ -166,7 +210,7 @@ internal sealed class EpubBuilder
               <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
                 <dc:identifier id="bookid">{EscapeXml(_identifier)}</dc:identifier>
                 <dc:title>{EscapeXml(_title)}</dc:title>
-                <dc:language>en</dc:language>
+                <dc:language>{EscapeXml(_language)}</dc:language>{BookMetadataExtra()}
               </metadata>
               <manifest>
             """);
@@ -195,20 +239,72 @@ internal sealed class EpubBuilder
               <head/><docTitle><text>{EscapeXml(_title)}</text></docTitle>
             """ + navPoints + "</ncx>\n");
 
+        if (_navEntries.Count > 0 || _landmarks.Count > 0)
+            Write(zip, "OEBPS/nav.xhtml", BuildNavDocument());
         foreach ((string entryName, string document, string _) in _documents)
             Write(zip, $"OEBPS/{entryName}", document);
+        if (_cover is { } coverEntry)
+            WriteBytes(zip, $"OEBPS/{coverEntry.Href}", coverEntry.Bytes);
         foreach ((string name, string content) in _rawEntries)
             Write(zip, name, content);
         return path;
     }
 
+    private string BookMetadataExtra()
+    {
+        var extra = new StringBuilder();
+        if (_author is not null)
+            extra.Append("\n                <dc:creator>").Append(EscapeXml(_author)).Append("</dc:creator>");
+        if (_publisher is not null)
+            extra.Append("\n                <dc:publisher>").Append(EscapeXml(_publisher)).Append("</dc:publisher>");
+        if (_cover is { LegacyMeta: true } legacyCover)
+            extra.Append("\n                <meta name=\"cover\" content=\"").Append(ManifestId(legacyCover.Href)).Append("\"/>");
+        return extra.ToString();
+    }
+
+    private string NonLinearAttribute(string href) =>
+        _nonLinear.Contains(href) ? " linear=\"no\"" : "";
+
+    private string BuildNavDocument()
+    {
+        var document = new StringBuilder();
+        document.Append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
+        document.Append("<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>Navigation</title></head><body>\n");
+        if (_navEntries.Count > 0)
+        {
+            document.Append("<nav epub:type=\"toc\"><ol>");
+            foreach ((string href, string title) in _navEntries)
+                document.Append("<li><a href=\"").Append(EscapeAttribute(href)).Append("\">").Append(EscapeXml(title)).Append("</a></li>");
+            document.Append("</ol></nav>\n");
+        }
+
+        if (_landmarks.Count > 0)
+        {
+            document.Append("<nav epub:type=\"landmarks\"><ol>");
+            foreach ((string type, string href, string title) in _landmarks)
+                document.Append("<li><a epub:type=\"").Append(EscapeAttribute(type)).Append("\" href=\"").Append(EscapeAttribute(href)).Append("\">").Append(EscapeXml(title)).Append("</a></li>");
+            document.Append("</ol></nav>\n");
+        }
+
+        document.Append("</body></html>\n");
+        return document.ToString();
+    }
+
     private const string XhtmlMediaType = "application/xhtml+xml";
 
-    private static void AppendItem(StringBuilder items, string href, string mediaType) =>
-        items.Append($"<item id=\"{ManifestId(href)}\" href=\"{href}\" media-type=\"{mediaType}\"/>");
+    private static void AppendItem(StringBuilder items, string href, string mediaType, string? properties = null)
+    {
+        items.Append($"<item id=\"{ManifestId(href)}\" href=\"{href}\" media-type=\"{mediaType}\"");
+        if (properties is not null)
+            items.Append($" properties=\"{properties}\"");
+        items.Append("/>");
+    }
 
     private static string ManifestId(string href) =>
         "item" + new string(href.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray());
+
+    private static string EscapeAttribute(string text) =>
+        EscapeXml(text).Replace("\"", "&quot;", StringComparison.Ordinal);
 
     private static string EscapeXml(string text) =>
         text.Replace("&", "&amp;", StringComparison.Ordinal)
@@ -222,5 +318,13 @@ internal sealed class EpubBuilder
         entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
         using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         writer.Write(content);
+    }
+
+    private static void WriteBytes(ZipArchive zip, string name, byte[] content)
+    {
+        ZipArchiveEntry entry = zip.CreateEntry(name, CompressionLevel.Optimal);
+        entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        using Stream stream = entry.Open();
+        stream.Write(content, 0, content.Length);
     }
 }

@@ -250,6 +250,86 @@ public sealed class CalibreToolsTests
         Assert.False(Directory.Exists(Path.Combine(workDirectory, "calibre")));
     }
 
+    [Fact]
+    public void Import_extracts_a_well_formed_epub_directly_and_preserves_emphasis_and_scene_breaks()
+    {
+        var book = EpubBuilder.Book()
+            .WithMetadata("Direct Title", "urn:uuid:direct-1", author: "Direct Author", language: "en", publisher: "Direct Publisher")
+            .AddCover("Images/cover.png", "image/png", "direct-cover-bytes")
+            .AddRawDocument("Text/ch01.xhtml",
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Ignored</title></head><body><h1>Chapter 1</h1><p>Before <em>silent thought.</em> After.</p><hr/><p>Final paragraph.</p></body></html>
+                """)
+            .AddRawDocument("Text/ch02.xhtml",
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Plates</title></head><body><h1>Plates</h1><p><img src="plate.png" alt="A plate"/></p></body></html>
+                """)
+            .AddChapterParagraphs("Text/ch03.xhtml", "Chapter 3", ["Third body."])
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml", "Text/ch03.xhtml")
+            .SetTocOrder("Text/ch01.xhtml", "Text/ch02.xhtml", "Text/ch03.xhtml")
+            .WithNonLinear("Text/ch03.xhtml")
+            .AddLandmark("bodymatter", "Text/ch01.xhtml", "Start");
+        var arranged = ArrangeEpubFixture(book, "GARBAGE FROM CALIBRE", "Detected chapter: Garbage\n",
+            ["TOC One", "TOC Two", "TOC Three"]);
+        var importer = new CalibreImporter(arranged.Tools);
+
+        CalibreImportResult result = importer.Import(arranged.InputPath, arranged.WorkDirectory, CancellationToken.None);
+
+        const string firstText = "Chapter 1\n\nBefore *silent thought.* After.\n\n***\n\nFinal paragraph.";
+        const string thirdText = "Chapter 3\n\nThird body.";
+        Assert.Equal(firstText + "\n\n" + thirdText, result.Text);
+        Assert.Equal(result.Text, File.ReadAllText(result.TextPath));
+        Assert.Collection(result.Chapters,
+            first =>
+            {
+                Assert.Equal("Chapter 1", first.Title);
+                Assert.Equal(firstText, first.Text);
+                Assert.True(first.Linear);
+                Assert.Equal(["bodymatter"], first.LandmarkTypes);
+            },
+            third =>
+            {
+                Assert.Equal("Chapter 3", third.Title);
+                Assert.False(third.Linear);
+            });
+        Assert.Equal("Direct Title", result.BookTitle);
+        Assert.Equal("Direct Author", result.Author);
+        Assert.Equal("en", result.Language);
+        Assert.Equal("Direct Publisher", result.Publisher);
+        Assert.Equal("image/png", result.CoverMediaType);
+        Assert.Equal("OEBPS/Images/cover.png", result.CoverImagePath);
+        Assert.Equal(Encoding.UTF8.GetBytes("direct-cover-bytes"), result.CoverBytes);
+        Assert.False(File.Exists(Path.Combine(arranged.WorkDirectory, "calibre", "capture.json")),
+            "direct extraction must not run the converter");
+    }
+
+    [Fact]
+    public void Import_falls_back_to_calibre_when_a_spine_document_is_malformed()
+    {
+        var book = EpubBuilder.Book()
+            .AddRawDocument("Text/ch01.xhtml",
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Broken</title></head><body><h1>Chapter 1</h1><p>Unclosed paragraph.</body></html>
+                """)
+            .AddChapterParagraphs("Text/ch02.xhtml", "Chapter 2", ["Second body."])
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .SetTocOrder("Text/ch01.xhtml", "Text/ch02.xhtml");
+        var arranged = ArrangeEpubFixture(book, "Chapter 1\n\nFallback body.\n\nChapter 2\n\nSecond body.",
+            "\tDetected chapter: Chapter 1\n\tDetected chapter: Chapter 2\n",
+            ["Chapter 1", "Chapter 2"]);
+        var importer = new CalibreImporter(arranged.Tools);
+
+        CalibreImportResult result = importer.Import(arranged.InputPath, arranged.WorkDirectory, CancellationToken.None);
+
+        Assert.Equal(["Chapter 1", "Chapter 2"], result.Chapters.Select(chapter => chapter.Title!).ToArray());
+        Assert.Contains("Fallback body.", result.Text, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(arranged.WorkDirectory, "calibre", "capture.json")),
+            "the converter is the fallback for a malformed EPUB");
+    }
+
     private static (CalibreTools Tools, string InputPath, string WorkDirectory) ArrangeEpubFixture(
         EpubBuilder book,
         string output,

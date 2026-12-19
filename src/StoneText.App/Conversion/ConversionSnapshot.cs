@@ -104,7 +104,16 @@ internal sealed record ConversionSnapshot(
         return new ConversionSnapshot(
             CurrentSchemaVersion,
             import.ConversionId,
-            new SnapshotBook(import.OriginalFileName, import.BookStem, import.SourceSha256),
+            new SnapshotBook(
+                import.OriginalFileName,
+                import.BookStem,
+                import.SourceSha256,
+                import.BookTitle,
+                import.Author,
+                import.Language,
+                import.Publisher,
+                import.CoverImagePath,
+                import.CoverMediaType),
             new SnapshotRevisions(
                 ExtractionRevision,
                 AnalysisRevision,
@@ -149,7 +158,16 @@ internal sealed record ConversionSnapshot(
     public byte[] Serialize() => ConversionJson.SerializeToUtf8(this);
 }
 
-internal sealed record SnapshotBook(string SourceFileName, string BookStem, string SourceSha256);
+internal sealed record SnapshotBook(
+    string SourceFileName,
+    string BookStem,
+    string SourceSha256,
+    string? BookTitle = null,
+    string? Author = null,
+    string? Language = null,
+    string? Publisher = null,
+    string? CoverImagePath = null,
+    string? CoverMediaType = null);
 
 internal sealed record SnapshotRevisions(
     string Extraction,

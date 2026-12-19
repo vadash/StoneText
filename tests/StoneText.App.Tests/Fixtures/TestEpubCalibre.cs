@@ -29,7 +29,7 @@ internal static class TestEpubCalibre
             chapters.Add(ReadChapter(archive.GetEntry(entryPath)
                 ?? throw new InvalidOperationException($"Test EPUB spine document '{href}' is missing."), chapters.Count));
         }
-        return Book(chapters);
+        return Book(chapters, EpubPackageReader.Read(epubPath));
     }
 
     public static ScriptedCalibreBook ReadAll(string epubPath)
@@ -90,8 +90,23 @@ internal static class TestEpubCalibre
                         break;
                     case XElement child when child.Name.LocalName is "script" or "style":
                         break;
+                    case XElement child when IsSkipped(child):
+                        break;
                     case XElement child when child.Name.LocalName == "br":
                         current.Append('\n');
+                        break;
+                    case XElement child when child.Name.LocalName == "hr":
+                        Flush();
+                        blocks.Add("***");
+                        break;
+                    case XElement child when child.Name.LocalName is "em" or "i":
+                        if (!string.IsNullOrWhiteSpace(child.Value))
+                        {
+                            current.Append('*');
+                            Walk(child);
+                            current.Append('*');
+                        }
+
                         break;
                     case XElement child when IsBlock(child.Name.LocalName):
                         Flush();
@@ -114,11 +129,33 @@ internal static class TestEpubCalibre
         }
     }
 
+    private static bool IsSkipped(XElement element)
+    {
+        string local = element.Name.LocalName;
+        string? type = element.Attributes()
+            .FirstOrDefault(attribute => attribute.Name.LocalName == "type")?.Value;
+        bool footnote = type is not null
+            && type.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
+                .Any(token => token is "footnote" or "footnotes" or "noteref");
+        if (footnote)
+            return true;
+        if (local == "sup")
+        {
+            string marker = element.Value.Trim();
+            return marker.Length > 0 && marker.Length <= 4
+                && (marker.All(char.IsDigit)
+                    || (marker.StartsWith('[') && marker.EndsWith(']'))
+                    || marker is "*" or "†" or "‡");
+        }
+
+        return false;
+    }
+
     private static bool IsBlock(string localName) =>
         localName is "p" or "div" or "section" or "article" or "blockquote" or "pre"
             or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "li" or "dt" or "dd" or "hr";
 
-    private static ScriptedCalibreBook Book(List<CalibreChapter> chapters)
+    private static ScriptedCalibreBook Book(List<CalibreChapter> chapters, EpubPackage? package = null)
     {
         int start = 0;
         var positioned = new List<CalibreChapter>(chapters.Count);
@@ -127,7 +164,16 @@ internal static class TestEpubCalibre
             positioned.Add(chapter with { Start = start });
             start += chapter.Text.Length + 2;
         }
-        return new ScriptedCalibreBook(string.Join("\n\n", positioned.Select(chapter => chapter.Text)), positioned);
+        return new ScriptedCalibreBook(
+            string.Join("\n\n", positioned.Select(chapter => chapter.Text)),
+            positioned,
+            BookTitle: package?.Title,
+            Author: package?.Author,
+            Language: package?.Language,
+            Publisher: package?.Publisher,
+            CoverBytes: package?.Cover?.Bytes,
+            CoverMediaType: package?.Cover?.MediaType,
+            CoverImagePath: package?.Cover?.Href);
     }
 }
 

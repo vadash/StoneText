@@ -228,10 +228,27 @@ public sealed partial class BookWorkflow
                 throw new ImportFailedException($"EPUB import failed: {failure.Message}");
             }
             IReadOnlyList<Chapter> chapters = converted.Chapters
-                .Select(chapter => new Chapter(chapter.SpineIndex, chapter.Text, chapter.Title))
+                .Select(chapter => new Chapter(
+                    chapter.SpineIndex,
+                    chapter.Text,
+                    chapter.Title,
+                    Chapter.DefaultIncluded(chapter.Title, chapter.Text, chapter.Linear, chapter.LandmarkTypes)))
                 .ToArray();
             string sourceSha256 = AtomicFile.Sha256HexOfFile(epubPath);
-            var result = new ImportResult(conversionId, originalFileName, stem, tree, chapters, sourceSha256);
+            var result = new ImportResult(
+                conversionId,
+                originalFileName,
+                stem,
+                tree,
+                chapters,
+                sourceSha256,
+                bookTitle: converted.BookTitle,
+                author: converted.Author,
+                language: converted.Language,
+                publisher: converted.Publisher,
+                coverBytes: converted.CoverBytes,
+                coverMediaType: converted.CoverMediaType,
+                coverImagePath: converted.CoverImagePath);
             // Analysis belongs to one conversion: a fresh import drops the previous result and reopens
             // the single analysis attempt in the same write.
             // The cast belongs to one conversion too: choices and the automatic-casting notes reset

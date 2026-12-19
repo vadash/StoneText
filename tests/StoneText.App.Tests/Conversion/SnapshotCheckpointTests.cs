@@ -437,6 +437,52 @@ public sealed class SnapshotCheckpointTests
             Array(document.RootElement, "assignments").Select(row => row.GetProperty("role").GetString()!).ToArray());
     }
 
+    [Fact]
+    public async Task The_checkpoint_freezes_epub_metadata_and_cover_fields()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-book-metadata");
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            provider,
+            bookBuilder: builder => builder
+                .WithMetadata("Meta Title", "urn:uuid:meta-snapshot", author: "Meta Author", language: "de", publisher: "Meta Publisher")
+                .AddCover("Images/cover.png", "image/png", "meta-cover-bytes")
+                .AddChapter("Text/ch01.xhtml", ReadyBook.ChapterOne)
+                .AddChapter("Text/ch02.xhtml", ReadyBook.ChapterTwo)
+                .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml"));
+
+        using var retained = new WorkTreeCapture(
+            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
+        await ready.Workflow.StartConversionAsync(CancellationToken.None, retained.AtFinalized);
+
+        using JsonDocument document = JsonDocument.Parse(
+            File.ReadAllBytes(ConversionWorkTree.Open(retained.CopyRoot).Snapshot));
+        JsonElement book = document.RootElement.GetProperty("book");
+        Assert.Equal("Meta Title", book.GetProperty("book_title").GetString());
+        Assert.Equal("Meta Author", book.GetProperty("author").GetString());
+        Assert.Equal("de", book.GetProperty("language").GetString());
+        Assert.Equal("Meta Publisher", book.GetProperty("publisher").GetString());
+        Assert.Equal("OEBPS/Images/cover.png", book.GetProperty("cover_image_path").GetString());
+        Assert.Equal("image/png", book.GetProperty("cover_media_type").GetString());
+    }
+
+    [Fact]
+    public void A_book_record_without_metadata_fields_loads_with_null_metadata()
+    {
+        const string json = """{"source_file_name":"old.epub","book_stem":"old","source_sha256":"abc"}""";
+
+        SnapshotBook book = JsonSerializer.Deserialize<SnapshotBook>(json, ConversionJson.Options)!;
+
+        Assert.Null(book.BookTitle);
+        Assert.Null(book.Author);
+        Assert.Null(book.Language);
+        Assert.Null(book.Publisher);
+        Assert.Null(book.CoverImagePath);
+        Assert.Null(book.CoverMediaType);
+    }
+
     private static JsonElement[] Array(JsonElement parent, string name) =>
         parent.GetProperty(name).EnumerateArray().ToArray();
 }
