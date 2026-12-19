@@ -5,8 +5,9 @@ namespace StoneText.App.Previews;
 
 /// <summary>
 /// One cache entry's identity: the provider, voice id, catalog package revision, worker runtime
-/// revision, Device mode, and the sentence. Any field changing makes a different recording, so the
-/// whole key is hashed into the file name and a hit needs every field to match.
+/// revision, Device mode, the sentence, and the active pronunciation lexicon's content hash. Any
+/// field changing makes a different recording, so the whole key is hashed into the file name and
+/// a hit needs every field to match.
 /// </summary>
 internal sealed record PreviewCacheKey(
     string ProviderId,
@@ -14,7 +15,8 @@ internal sealed record PreviewCacheKey(
     string PackageRevision,
     string RuntimeRevision,
     string Device,
-    string Sentence);
+    string Sentence,
+    string LexiconSha256 = "");
 
 /// <summary>
 /// The derived preview store under <c>&lt;DATA&gt;/previews/&lt;provider&gt;/</c>. An entry is
@@ -41,8 +43,9 @@ internal sealed class PreviewCache
     public string ProviderDirectory(string providerId) => Path.Combine(Root, providerId);
 
     /// <summary>
-    /// The final file for a key. The name is the key's SHA-256 over its six fields, so the path is
-    /// stable for a key and different keys cannot collide in practice.
+    /// The final file for a key. The name is the key's SHA-256 over its fields, so the path is
+    /// stable for a key and different keys cannot collide in practice. An empty lexicon hash
+    /// keeps the pre-lexicon serialization, so entries recorded without a lexicon still hit.
     /// </summary>
     public string EntryPath(PreviewCacheKey key, string container)
     {
@@ -115,14 +118,24 @@ internal sealed class PreviewCache
 
     private static string FileName(PreviewCacheKey key)
     {
-        string joined = string.Join(
-            KeySeparator,
-            key.ProviderId,
-            key.VoiceId,
-            key.PackageRevision,
-            key.RuntimeRevision,
-            key.Device,
-            key.Sentence);
+        string joined = key.LexiconSha256.Length == 0
+            ? string.Join(
+                KeySeparator,
+                key.ProviderId,
+                key.VoiceId,
+                key.PackageRevision,
+                key.RuntimeRevision,
+                key.Device,
+                key.Sentence)
+            : string.Join(
+                KeySeparator,
+                key.ProviderId,
+                key.VoiceId,
+                key.PackageRevision,
+                key.RuntimeRevision,
+                key.Device,
+                key.Sentence,
+                key.LexiconSha256);
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(joined)));
     }
 }

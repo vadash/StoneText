@@ -234,6 +234,29 @@ public sealed partial class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Punctuation_only_utterance_span_is_omitted_from_projected_spans()
+    {
+        const string dashLine = "He wrote \"—\" then left.";
+        const string spokenLine = "\"Hello.\"";
+        string text = dashLine + " " + spokenLine;
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Alice", "female")],
+            new Dictionary<string, string>
+            {
+                [KeyFor(lines, dashLine)] = "S1",
+                [KeyFor(lines, spokenLine)] = "S1",
+            }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal([spokenLine], SpanTexts(text, alice.Spans));
+        Assert.Equal(2, alice.PassageCount);
+        Assert.Empty(result.UnknownSpans);
+    }
+
+    [Fact]
     public async Task Action_beat_after_an_american_close_quote_stays_narration()
     {
         const string spoken = "\"Yessir.\"";

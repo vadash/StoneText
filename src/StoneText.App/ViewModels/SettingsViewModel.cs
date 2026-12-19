@@ -537,7 +537,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// Re-reads the global pronunciation lexicon. A successful load reports the entry count; a
-    /// refusal leaves the previous count untouched and puts the clear file or regex error on the
+    /// refusal resets the entry count to zero and puts the clear file or regex error on the
     /// pronunciation line, and the Settings line when <paramref name="publishFailure"/> is true.
     /// </summary>
     public void ReloadPronunciation(bool publishFailure = true)
@@ -571,6 +571,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         catch (Exception failure)
         {
             Log.Error(failure, "Opening the pronunciation folder failed: {Message}", failure.Message);
+            Fail(new BootstrapFailedException($"The pronunciation folder could not be opened: {failure.Message}"));
+            return;
         }
         Fail(new BootstrapFailedException("The pronunciation folder could not be opened."));
     }

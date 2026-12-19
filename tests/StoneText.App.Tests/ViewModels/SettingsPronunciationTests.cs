@@ -102,7 +102,7 @@ public sealed class SettingsPronunciationTests
 
         settings.OpenPronunciationFolderCommand.Execute(null);
 
-        Assert.Contains("could not be opened", settings.StatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Shell refused.", settings.StatusText, StringComparison.Ordinal);
         Assert.Equal(settings.StatusText, failure);
     }
 }

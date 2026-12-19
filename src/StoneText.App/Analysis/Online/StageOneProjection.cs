@@ -1,4 +1,5 @@
 using StoneText.App.Analysis;
+using StoneText.App.Conversion;
 
 namespace StoneText.App.Analysis.Online;
 
@@ -94,7 +95,7 @@ internal static class StageOneProjection
                 if (response is null
                     || !response.Assignments.TryGetValue(sentence.Key, out string? code))
                 {
-                    unknownSpans.AddRange(sentence.UtteranceSpans);
+                    unknownSpans.AddRange(SpeakableSpans(sentence));
                     continue;
                 }
 
@@ -107,7 +108,7 @@ internal static class StageOneProjection
                 if (string.Equals(code, "U", StringComparison.Ordinal)
                     || !declared.TryGetValue(code, out StageOneSpeaker? speaker))
                 {
-                    unknownSpans.AddRange(sentence.UtteranceSpans);
+                    unknownSpans.AddRange(SpeakableSpans(sentence));
                     continue;
                 }
 
@@ -142,7 +143,7 @@ internal static class StageOneProjection
                     speaker.Viewpoint,
                     sentences.Select(entry => block.SentenceStartIndex + entry.Offset).ToArray(),
                     sentences.Select(entry => entry.Sentence.Text).ToArray(),
-                    sentences.SelectMany(entry => entry.Sentence.UtteranceSpans).ToArray(),
+                    sentences.SelectMany(entry => SpeakableSpans(entry.Sentence)).ToArray(),
                     speaker.Proper ?? true);
                 // The C# floor: a speaker is bare whenever Stage 1 says proper:false or the
                 // closed-class name check says false. Bare occurrences need two passages.
@@ -171,6 +172,17 @@ internal static class StageOneProjection
         });
 
         return new StageOneLocalResult(occurrences, unknownSpans, narratorSentences);
+    }
+
+    private static IEnumerable<SourceSpan> SpeakableSpans(KeyedSentence sentence)
+    {
+        foreach (SourceSpan span in sentence.UtteranceSpans)
+        {
+            int start = Math.Clamp(span.CharStart - sentence.Span.CharStart, 0, sentence.Text.Length);
+            int end = Math.Clamp(span.CharEnd - sentence.Span.CharStart, start, sentence.Text.Length);
+            if (end > start && SynthesisChunkPlanner.IsSpeakable(sentence.Text[start..end]))
+                yield return span;
+        }
     }
 
     /// <summary>

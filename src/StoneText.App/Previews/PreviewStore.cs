@@ -1,3 +1,4 @@
+using StoneText.App.Bootstrap;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Text;
@@ -30,6 +31,8 @@ internal sealed class PreviewStore(
     string sentence,
     Func<PronunciationLexicon>? lexiconSource = null)
 {
+    private const string UnreadableLexiconSha256 = "unreadable";
+
     private PronunciationLexicon ActiveLexicon() =>
         lexiconSource?.Invoke() ?? PronunciationLexicon.Empty;
     /// <summary>
@@ -47,6 +50,15 @@ internal sealed class PreviewStore(
             throw new PreviewUnavailableException(
                 description.AvailabilityReason ?? $"The provider '{voice.Provider}' cannot run.");
         }
+        string lexiconSha256;
+        try
+        {
+            lexiconSha256 = ActiveLexicon().ContentSha256;
+        }
+        catch (BootstrapFailedException)
+        {
+            lexiconSha256 = UnreadableLexiconSha256;
+        }
         return new PreviewVoice(
             voice,
             new PreviewCacheKey(
@@ -55,7 +67,8 @@ internal sealed class PreviewStore(
                 packageRevision,
                 description.RuntimeRevision,
                 description.Device ?? "",
-                sentence),
+                sentence,
+                lexiconSha256),
             description.NativeFormat.Container);
     }
 

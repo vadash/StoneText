@@ -1,6 +1,9 @@
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
+using StoneText.App.Persistence;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Text;
 using StoneText.App.Workflow;
 using Xunit;
 
@@ -474,7 +477,7 @@ public sealed class ChunkPlannerTests
     [Fact]
     public void The_splitter_skips_abbreviations_decimals_and_initials()
     {
-        IReadOnlyList<SynthesisChunk> abbreviation = Plan("Dr. Smith walked home. Later.", limit: 18);
+        IReadOnlyList<SynthesisChunk> abbreviation = Plan("Dr. Smith walked home. Later.", limit: 19);
         Assert.Equal("Dr. Smith walked ", abbreviation[0].Text);
 
         IReadOnlyList<SynthesisChunk> name = Plan("J.R. Smith arrived.", limit: 12);
@@ -513,6 +516,59 @@ public sealed class ChunkPlannerTests
         IReadOnlyList<SynthesisChunk> chunks = Plan(text, limit: limit);
 
         Assert.Equal(expectedFirst, chunks[0].Text);
+    }
+
+    [Fact]
+    public void A_dense_expanding_percent_chunk_splits_under_the_provider_expanded_limit()
+    {
+        const int limit = 600;
+        string text = string.Concat(Enumerable.Repeat("+15% ", 80));
+
+        IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan(
+            [new Chapter(0, text)],
+            Analysis("[]"),
+            limit,
+            ["omnivoice"],
+            PronunciationLexicon.Empty);
+
+        Assert.True(chunks.Count > 1);
+        Assert.Equal(text, string.Concat(chunks.Select(chunk => chunk.Text)));
+        Assert.All(chunks, chunk =>
+            Assert.True(
+                UnicodeText.ScalarCount(
+                    SpeechText.ForProvider(chunk.Text, "omnivoice", PronunciationLexicon.Empty)
+                        .AsSpan()) <= limit));
+    }
+
+    [Fact]
+    public void A_long_lexicon_replacement_splits_under_the_provider_expanded_limit()
+    {
+        const int limit = 600;
+        string text = string.Join(" ", Enumerable.Repeat("token", 100));
+        PronunciationLexicon lexicon = Lexicon(
+            """[{ "pattern": "token", "replacement": "a_very_long_pronunciation_replacement" }]""");
+
+        IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan(
+            [new Chapter(0, text)],
+            Analysis("[]"),
+            limit,
+            ["omnivoice"],
+            lexicon);
+
+        Assert.True(chunks.Count > 1);
+        Assert.Equal(text, string.Concat(chunks.Select(chunk => chunk.Text)));
+        Assert.All(chunks, chunk =>
+            Assert.True(
+                UnicodeText.ScalarCount(
+                    SpeechText.ForProvider(chunk.Text, "omnivoice", lexicon).AsSpan()) <= limit));
+    }
+
+    private static PronunciationLexicon Lexicon(string json)
+    {
+        string dataRoot = Path.Combine(WorkPaths.NewCaseDirectory("chunk-planner-lexicon"), "data");
+        Directory.CreateDirectory(dataRoot);
+        File.WriteAllText(PronunciationLexicon.GlobalPath(dataRoot), json);
+        return PronunciationLexicon.Load(dataRoot);
     }
 
     private static string Hash(string text) =>

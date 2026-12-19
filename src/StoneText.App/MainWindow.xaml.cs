@@ -830,16 +830,8 @@ public partial class MainWindow : Window
 
     private static bool OpenFolder(string path)
     {
-        try
-        {
-            Directory.CreateDirectory(path);
-            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-            return true;
-        }
-        catch (Exception failure)
-        {
-            Serilog.Log.Error(failure, "Opening the folder failed: {Path}", path);
-            return false;
-        }
+        Directory.CreateDirectory(path);
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        return true;
     }
 }

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
+using StoneText.App.Persistence;
 using StoneText.App.Text;
 using StoneText.App.Workflow;
 
@@ -89,9 +90,14 @@ internal static partial class SynthesisChunkPlanner
     }
 
     public static IReadOnlyList<SynthesisChunk> Plan(
-        IReadOnlyList<Chapter> includedChapters, AnalysisResult analysis, int chunkLimitCharacters)
+        IReadOnlyList<Chapter> includedChapters,
+        AnalysisResult analysis,
+        int chunkLimitCharacters,
+        IReadOnlyCollection<string>? providerIds = null,
+        PronunciationLexicon? lexicon = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(chunkLimitCharacters, 1);
+        var measure = new ChunkMeasure(providerIds, lexicon);
         IReadOnlyList<DialoguePassage> passages = analysis.DialoguePassages();
         var chunks = new List<SynthesisChunk>();
         foreach (Chapter chapter in includedChapters)
@@ -99,13 +105,13 @@ internal static partial class SynthesisChunkPlanner
             string chapterText = chapter.Text;
             IReadOnlyList<int> paragraphStarts = CalibreText.ParagraphStarts(chapterText);
             var planned = new List<PlannedPiece>();
-            int contentStart = AddHeading(chapter, chunkLimitCharacters, planned);
+            int contentStart = AddHeading(chapter, chunkLimitCharacters, planned, measure);
             foreach (Segment segment in OrderedSegments(chapter, passages, contentStart))
             {
                 if (segment.Role == NarratorRole)
                 {
                     AddNarratorSegment(
-                        chapterText, segment, chunkLimitCharacters, planned);
+                        chapterText, segment, chunkLimitCharacters, planned, measure);
                 }
                 else
                 {
@@ -116,7 +122,8 @@ internal static partial class SynthesisChunkPlanner
                         segment.Role,
                         chunkLimitCharacters,
                         splitParagraphsByBudget: false,
-                        planned);
+                        planned,
+                        measure);
                 }
             }
 
@@ -144,7 +151,7 @@ internal static partial class SynthesisChunkPlanner
     }
 
     private static int AddHeading(
-        Chapter chapter, int limit, List<PlannedPiece> planned)
+        Chapter chapter, int limit, List<PlannedPiece> planned, ChunkMeasure measure)
     {
         string text = chapter.Text;
         int headingEnd = ChapterHeading.End(chapter);
@@ -158,7 +165,7 @@ internal static partial class SynthesisChunkPlanner
         int bodyStart = SkipWhitespace(text, headingEnd, text.Length);
         int firstPiece = planned.Count;
         foreach ((int start, int end) in
-            Split(text, headingStart, bodyStart, limit, splitParagraphsByBudget: false))
+            Split(text, headingStart, bodyStart, limit, splitParagraphsByBudget: false, measure))
         {
             if (IsSpeakable(text[start..end]))
                 planned.Add(new PlannedPiece(NarratorRole, start, end));
@@ -169,7 +176,7 @@ internal static partial class SynthesisChunkPlanner
     }
 
     private static void AddNarratorSegment(
-        string text, Segment segment, int limit, List<PlannedPiece> planned)
+        string text, Segment segment, int limit, List<PlannedPiece> planned, ChunkMeasure measure)
     {
         int cursor = segment.Start;
         int lineStart = segment.Start;
@@ -193,7 +200,8 @@ internal static partial class SynthesisChunkPlanner
                         segment.Role,
                         limit,
                         splitParagraphsByBudget: true,
-                        planned);
+                        planned,
+                        measure);
                 }
                 MarkSceneBreak(planned);
                 cursor = SkipWhitespace(text, afterLine, segment.End);
@@ -211,7 +219,8 @@ internal static partial class SynthesisChunkPlanner
                 segment.Role,
                 limit,
                 splitParagraphsByBudget: true,
-                planned);
+                planned,
+                measure);
         }
     }
 
@@ -232,10 +241,11 @@ internal static partial class SynthesisChunkPlanner
         string role,
         int limit,
         bool splitParagraphsByBudget,
-        List<PlannedPiece> planned)
+        List<PlannedPiece> planned,
+        ChunkMeasure measure)
     {
         foreach ((int pieceStart, int pieceEnd) in
-            Split(text, start, end, limit, splitParagraphsByBudget))
+            Split(text, start, end, limit, splitParagraphsByBudget, measure))
         {
             if (IsSpeakable(text[pieceStart..pieceEnd]))
                 planned.Add(new PlannedPiece(role, pieceStart, pieceEnd));
@@ -374,11 +384,18 @@ internal static partial class SynthesisChunkPlanner
     /// <summary>
     /// Splits one source span at the last paragraph break, sentence end, clause separator, or
     /// whitespace inside the provider limit, else at the hard limit, yielding offsets into
-    /// <paramref name="text"/>. The split keeps its separator. The limit counts Unicode scalar
-    /// values, so a split never lands inside a surrogate pair.
+    /// <paramref name="text"/>. The split keeps its separator. The budget is the larger of the
+    /// source Unicode scalar count and the provider speech form's scalar count across every
+    /// participating provider, so an expanded chunk still splits, and a single scalar whose
+    /// expansion cannot fit still advances so the loop terminates.
     /// </summary>
     private static IEnumerable<(int Start, int End)> Split(
-        string text, int start, int end, int limit, bool splitParagraphsByBudget)
+        string text,
+        int start,
+        int end,
+        int limit,
+        bool splitParagraphsByBudget,
+        ChunkMeasure measure)
     {
         while (start < end)
         {
@@ -391,23 +408,52 @@ internal static partial class SynthesisChunkPlanner
                 int paragraphSplit = SoftParagraphSplit(text, start, end);
                 if (paragraphSplit > start
                     && paragraphSplit < end
-                    && paragraphSplit <= limitEnd)
+                    && paragraphSplit <= limitEnd
+                    && measure.Fits(text, start, paragraphSplit, limit))
                 {
                     yield return (start, paragraphSplit);
                     start = paragraphSplit;
                     continue;
                 }
             }
-            if (remaining <= limit)
+            if (remaining <= limit && measure.Fits(text, start, end, limit))
             {
                 yield return (start, end);
                 yield break;
             }
 
-            int split = SplitBoundary(text, start, limitEnd);
+            int fittingEnd = LargestFittingEnd(text, start, limitEnd, limit, measure);
+            int split = SplitBoundary(text, start, fittingEnd);
+            if (split <= start)
+                split = fittingEnd > start ? fittingEnd : AdvanceOneScalar(text, start, end);
             yield return (start, split);
             start = split;
         }
+    }
+
+    private static int LargestFittingEnd(
+        string text, int start, int upperBound, int limit, ChunkMeasure measure)
+    {
+        int maxScalars = UnicodeText.ScalarCount(text.AsSpan(start, upperBound - start));
+        int low = 0;
+        int high = maxScalars;
+        while (low < high)
+        {
+            int middle = low + ((high - low + 1) / 2);
+            int candidate = Utf16OffsetAfterScalars(text, start, middle);
+            if (measure.Fits(text, start, candidate, limit))
+                low = middle;
+            else
+                high = middle - 1;
+        }
+        return Utf16OffsetAfterScalars(text, start, low);
+    }
+
+    private static int AdvanceOneScalar(string text, int start, int end)
+    {
+        foreach (Rune rune in text.AsSpan(start, end - start).EnumerateRunes())
+            return start + rune.Utf16SequenceLength;
+        return end;
     }
 
     private static int SoftParagraphSplit(string text, int start, int end)
@@ -586,6 +632,36 @@ internal static partial class SynthesisChunkPlanner
 
     private sealed record PlannedPiece(
         string Role, int Start, int End, SeamClass? ForcedSeam = null);
+
+    private sealed class ChunkMeasure(
+        IReadOnlyCollection<string>? providerIds,
+        PronunciationLexicon? lexicon)
+    {
+        public bool Fits(string text, int start, int end, int limit) =>
+            EffectiveScalarCount(text, start, end) <= limit;
+
+        private int EffectiveScalarCount(string text, int start, int end)
+        {
+            int source = UnicodeText.ScalarCount(text.AsSpan(start, end - start));
+            return Math.Max(source, ExpandedScalarCount(text[start..end]));
+        }
+
+        private int ExpandedScalarCount(string slice)
+        {
+            if (providerIds is null || providerIds.Count == 0)
+                return UnicodeText.ScalarCount(SpeechText.ForProvider(slice, null, lexicon).AsSpan());
+
+            int worst = 0;
+            foreach (string providerId in providerIds)
+            {
+                int count = UnicodeText.ScalarCount(
+                    SpeechText.ForProvider(slice, providerId, lexicon).AsSpan());
+                if (count > worst)
+                    worst = count;
+            }
+            return worst;
+        }
+    }
 
     [GeneratedRegex(
         @"^\s*(?:[*•·—–\-=~_#]{3,}|(?:\*\s+){2,}\*)\s*$",
