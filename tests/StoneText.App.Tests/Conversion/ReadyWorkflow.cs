@@ -64,7 +64,9 @@ internal sealed class ReadyWorkflow
         Action? analyzeRan = null,
         IOpusPartEncoder? encoder = null,
         int exportConcurrency = 4,
-        ISampleDecoder? sampleDecoder = null)
+        ISampleDecoder? sampleDecoder = null,
+        Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
+        Func<DateTimeOffset>? clock = null)
     {
         IOpusPartEncoder shared = encoder ?? new ScriptedOpusEncoder();
         return BookWorkflowFixture.Open(
@@ -81,7 +83,9 @@ internal sealed class ReadyWorkflow
             identitySource,
             exportConcurrency,
             () => shared,
-            sampleDecoder: sampleDecoder);
+            sampleDecoder: sampleDecoder,
+            retryDelay: retryDelay ?? ZeroRetryDelay,
+            clock: clock);
     }
 
     public static ReadyWorkflow Create(
@@ -99,7 +103,10 @@ internal sealed class ReadyWorkflow
         IOpusPartEncoder? encoder = null,
         int exportConcurrency = 4,
         Func<string>? conversionIdSource = null,
-        ISampleDecoder? sampleDecoder = null)
+        ISampleDecoder? sampleDecoder = null,
+        Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
+        Func<DateTimeOffset>? clock = null,
+        Func<EpubBuilder, EpubBuilder>? bookBuilder = null)
     {
         IOpusPartEncoder shared = encoder ?? new ScriptedOpusEncoder();
         string dataRoot = Path.Combine(caseDirectory, "data");
@@ -123,13 +130,16 @@ internal sealed class ReadyWorkflow
             identitySource,
             exportConcurrency,
             () => shared,
-            sampleDecoder: sampleDecoder);
+            sampleDecoder: sampleDecoder,
+            retryDelay: retryDelay ?? ZeroRetryDelay,
+            clock: clock);
 
-        string epub = EpubBuilder.Book()
-            .AddChapter("Text/ch01.xhtml", ReadyBook.ChapterOne)
-            .AddChapter("Text/ch02.xhtml", ReadyBook.ChapterTwo)
-            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
-            .Build(caseDirectory, "ready.epub");
+        EpubBuilder builder = bookBuilder?.Invoke(EpubBuilder.Book())
+            ?? EpubBuilder.Book()
+                .AddChapter("Text/ch01.xhtml", ReadyBook.ChapterOne)
+                .AddChapter("Text/ch02.xhtml", ReadyBook.ChapterTwo)
+                .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml");
+        string epub = builder.Build(caseDirectory, "ready.epub");
         workflow.Import(epub);
         ConversionWorkTree tree = workflow.ReadSnapshot().Import!.Tree;
         canned = analysisFactory?.Invoke(workflow.ReadSnapshot().Import!.Chapters)
@@ -223,6 +233,13 @@ internal sealed class ReadyWorkflow
             $"The fixture catalog offers no {gender} fallback voice for the {role.DisplayName} row.",
             refusal);
     }
+
+    /// <summary>
+    /// The zero-delay retry delegate every ready workflow uses by default, so no conversion test
+    /// waits out the real online backoff unless it opts into inspecting the delays.
+    /// </summary>
+    private static readonly Func<TimeSpan, CancellationToken, Task> ZeroRetryDelay =
+        static (_, _) => Task.CompletedTask;
 
     /// <summary>The catalog every scripted conversion test binds first.</summary>
     public static TtsCatalogResult Catalog() =>

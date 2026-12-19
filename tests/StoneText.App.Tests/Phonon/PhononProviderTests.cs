@@ -1,10 +1,13 @@
 using System.Text;
+using StoneText.App.Conversion;
 using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Conversion;
+using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Workflow;
 using Xunit;
 
 namespace StoneText.App.Tests.Phonon;
@@ -38,6 +41,86 @@ public sealed class PhononProviderTests
         Assert.Equal(options.LaunchPlan.ChildCount, description.UsableConcurrency);
         Assert.True(description.Available);
         Assert.Null(description.AvailabilityReason);
+        Assert.True(description.Policy.FailureMayBeRetried);
+        Assert.True(description.Policy.MayServeAsFallback);
+        Assert.False(description.Policy.RequiresFallbackVoices);
+    }
+
+    [Fact]
+    public async Task A_transient_phonon_synthesis_failure_retries_once_and_never_falls_back()
+    {
+        TtsProviderDescription description =
+            new PhononProvider(Options(Runtime())).Describe();
+        int calls = 0;
+        var phonon = new ScriptedProvider(
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Male),
+                (ReadyBook.TomVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+            (request, settings, cancellation) =>
+            {
+                if (Interlocked.Increment(ref calls) == 1)
+                {
+                    throw new TtsFailedException(
+                        "ptts.exe exited with code 1.",
+                        TtsFailureKind.WorkerReported,
+                        TtsFailureCategory.Synthesis);
+                }
+                return ScriptedProvider.WavWriting(
+                    ConversionTestSupport.WavFrames(2400), declaredSamples: 2400)(
+                    request, settings, cancellation);
+            },
+            description);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("phonon-transient-retry"),
+            phonon,
+            requestedConcurrency: 1,
+            voiceProvider: PhononProvider.ProviderId);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(0, status.FallbackChunks);
+        Assert.Empty(status.FallbackRoles);
+        Assert.Equal(11, phonon.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(TtsFailureCategory.InvalidRequest)]
+    [InlineData(TtsFailureCategory.VoiceUnusable)]
+    [InlineData(TtsFailureCategory.LocalOutput)]
+    public async Task A_refused_phonon_chunk_is_not_retried_and_never_falls_back(TtsFailureCategory category)
+    {
+        TtsProviderDescription description =
+            new PhononProvider(Options(Runtime())).Describe();
+        var phonon = new ScriptedProvider(
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Male),
+                (ReadyBook.TomVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+            (request, settings, cancellation) => throw new TtsFailedException(
+                "ptts.exe refused the request.",
+                TtsFailureKind.WorkerReported,
+                category),
+            description);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory($"phonon-refused-{category}"),
+            phonon,
+            requestedConcurrency: 1,
+            voiceProvider: PhononProvider.ProviderId);
+
+        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+
+        Assert.Equal(ConversionStage.Synthesis, failure.Stage);
+        Assert.Equal(category, failure.Category);
+        Assert.Single(phonon.Requests);
+        Assert.Equal(0, ready.Workflow.ReadSnapshot().Conversion.FallbackChunks);
     }
 
     [Fact]

@@ -31,7 +31,9 @@ public sealed partial class ConversionViewModelTests
         bool assignVoices = true,
         TtsCatalogResult? catalog = null,
         TtsProviderDescription? description = null,
-        IReadOnlyList<ITtsProvider>? extraProviders = null)
+        IReadOnlyList<ITtsProvider>? extraProviders = null,
+        Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
+        Func<DateTimeOffset>? clock = null)
     {
         var provider = new ScriptedProvider(
             catalog ?? ReadyWorkflow.Catalog(),
@@ -42,7 +44,9 @@ public sealed partial class ConversionViewModelTests
             provider,
             requestedConcurrency: requestedConcurrency,
             assignVoices: assignVoices,
-            extraProviders: extraProviders);
+            extraProviders: extraProviders,
+            retryDelay: retryDelay,
+            clock: clock);
         var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
         return (ready.Workflow, model, provider);
     }

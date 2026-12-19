@@ -36,7 +36,9 @@ internal static class BookWorkflowFixture
         Func<IReadOnlySet<VoiceReference>>? excludedVoices = null,
         Func<IReadOnlyList<RememberedVoice>>? rememberedVoices = null,
         ISampleDecoder? sampleDecoder = null,
-        Func<ICalibreImporter>? importerFactory = null) =>
+        Func<ICalibreImporter>? importerFactory = null,
+        Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
+        Func<DateTimeOffset>? clock = null) =>
         new BookWorkflow(new BookWorkflowDependencies
         {
             DataRoot = dataRoot,
@@ -53,6 +55,8 @@ internal static class BookWorkflowFixture
             ExcludedVoices = excludedVoices,
             RememberedVoices = rememberedVoices,
             CreateImporter = importerFactory ?? (() => new TestEpubCalibreImporter()),
+            RetryDelay = retryDelay,
+            Clock = clock,
         });
 
     /// <summary>Opens a workflow and imports one EPUB into it; the import result is discarded.</summary>

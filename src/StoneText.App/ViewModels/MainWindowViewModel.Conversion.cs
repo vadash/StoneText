@@ -308,6 +308,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     private int _activityPartsNoted;
 
+    private int _activityFallbackSwitches;
+
+    private int _activityFallbackRecoveries;
+
     // Chunk commits arrive continuously; each visible sync is bounded to this interval, while
     // stage changes, part facts, and the settlement always publish.
     private static readonly TimeSpan ConversionProgressInterval = TimeSpan.FromMilliseconds(150);
@@ -368,9 +372,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             // A new run starts from its own tally, so the previous run's fallback count must not
             // swallow the first substitution this one makes.
             _activityFallbacks = 0;
+            _activityFallbackSwitches = 0;
+            _activityFallbackRecoveries = 0;
         }
         if (Activity.CurrentRun?.Scope == StoneText.App.Activity.ActivityScope.Conversion)
+        {
+            NoteFallbackChanges(status);
             NoteCompletedParts(status);
+        }
         if (status.Phase != _activityPhase)
             NoteConversionPhase(status);
         else if (status.Phase == ConversionPhase.Synthesizing)
@@ -493,9 +502,17 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                     "The working data could not be removed; the unfinished conversion stays offered.");
                 break;
             case ConversionPhase.Completed:
+                string completion =
+                    $"Book complete: {status.CompletedParts} of {status.TotalParts} chapter parts saved.";
+                if (status.FallbackChunks > 0)
+                {
+                    completion += status.FallbackChunks == 1
+                        ? " 1 chunk was voiced by its role's fallback voice."
+                        : $" {status.FallbackChunks} chunks were voiced by their roles' fallback voices.";
+                }
                 Activity.EndRun(
                     StoneText.App.Activity.ActivityKind.Note,
-                    $"Book complete: {status.CompletedParts} of {status.TotalParts} chapter parts saved.");
+                    completion);
                 break;
             case ConversionPhase.Failed:
                 Activity.EndRun(
@@ -509,6 +526,31 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 break;
             default:
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Notes each role's fallback switch as a Warning that names the role and the fallback voice,
+    /// and each recovery as a Note. The status appends every transition once, so the counter keeps
+    /// a repeated sync silent without re-reading the log.
+    /// </summary>
+    private void NoteFallbackChanges(ConversionStatus status)
+    {
+        while (_activityFallbackSwitches < status.FallbackSwitches.Count)
+        {
+            ConversionFallbackSwitch change = status.FallbackSwitches[_activityFallbackSwitches++];
+            Activity.Note(
+                StoneText.App.Activity.ActivityKind.Warning,
+                StoneText.App.Activity.ActivityScope.Conversion,
+                $"Role {change.Role} switched to fallback voice {change.VoiceId} ({change.Provider}).");
+        }
+        while (_activityFallbackRecoveries < status.FallbackRecoveries.Count)
+        {
+            string role = status.FallbackRecoveries[_activityFallbackRecoveries++];
+            Activity.Note(
+                StoneText.App.Activity.ActivityKind.Note,
+                StoneText.App.Activity.ActivityScope.Conversion,
+                $"Role {role} recovered and returned to its assigned voice.");
         }
     }
 

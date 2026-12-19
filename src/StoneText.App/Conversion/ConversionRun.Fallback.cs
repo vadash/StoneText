@@ -7,13 +7,19 @@ using StoneText.App.Workspace;
 namespace StoneText.App.Conversion;
 
 /// <summary>
-/// The retry and fallback half of the synthesis run. One chunk is retried once when its provider
-/// declares that its failures may be retried, and a role whose retry failed as well speaks with
-/// its reserved offline voice for the rest of the run, this failing chunk included. The retry and
-/// the switch sit here so the dispatch loop stays small enough to read in one screen.
+/// The retry and fallback half of the synthesis run. A retryable online provider failure retries
+/// three times with bounded backoff and deterministic jitter before the chunk's role switches to
+/// its reserved offline voice; a retryable local failure retries once. A role on fallback probes
+/// its assigned voice once after the cooldown window and returns to it when the probe succeeds, so
+/// a transient outage never abandons the primary voice for the rest of the book. The retry,
+/// probe, and switch sit here so the dispatch loop stays small enough to read in one screen.
 /// </summary>
 internal sealed partial class ConversionRun
 {
+    private const int OnlineRetryCount = 3;
+    private const int LocalRetryCount = 1;
+    private static readonly long[] OnlineRetryBaseMilliseconds = [2000, 5000, 12000];
+
     private static readonly ILogger Log = Serilog.Log.ForContext<ConversionRun>();
 
     /// <summary>One synthesis attempt: the voice and section it used, its temporary file, and its result.</summary>
@@ -25,62 +31,155 @@ internal sealed partial class ConversionRun
         int AttemptIndex);
 
     /// <summary>
-    /// Synthesizes one chunk, retrying once when the provider declares its failures may be
-    /// retried and the failure is one a retry might not repeat. A retry that fails as well
-    /// switches the chunk's role to its reserved offline voice, which the switch records for
-    /// every later chunk of that role, and the failing chunk is voiced by the fallback
-    /// immediately so no planned text is lost. A provider that declares no retry, a cancellation,
-    /// and a refusal the provider would repeat are never retried and never fall back: those keep
-    /// the single attempt and the recorded failure.
+    /// Synthesizes one chunk according to the role's fallback state. A role still on its assigned
+    /// voice retries retryable failures, with bounded backoff when the provider needs the network,
+    /// and switches to its reservation when its retries are exhausted. A role on fallback uses the
+    /// fallback voice directly, except when its cooldown probe is due: that chunk tries the
+    /// assigned voice once, restores it on success, and falls back on failure without another
+    /// backoff sequence. Cancellation and refusals the provider would repeat are never retried and
+    /// never fall back.
     /// </summary>
     private async Task<SynthesisAttempt> SynthesizeWithFallbackAsync(SynthesisChunk chunk, int baseAttempt = 0)
     {
-        VoiceReference voice = VoiceFor(chunk);
-        SynthesisProviderIdentity section = SectionFor(voice, chunk);
-        string destination = DestinationFor(chunk, section);
-        try
+        VoiceReference assigned = AssignedVoice(chunk);
+        FallbackDecision fallback = _fallbacks.Decide(chunk.Role);
+        if (fallback.Voice is { } fallbackVoice)
         {
-            TtsSynthesisResult result = await SynthesizeAsync(voice, chunk, destination, baseAttempt)
-                .ConfigureAwait(false);
-            LogFallbackUse(chunk, voice);
-            return new SynthesisAttempt(voice, section, destination, result, baseAttempt);
+            return fallback.Probe
+                ? await ProbePrimaryAsync(chunk, assigned, fallbackVoice, baseAttempt).ConfigureAwait(false)
+                : await SynthesizeFallbackAsync(chunk, fallbackVoice).ConfigureAwait(false);
         }
-        catch (Exception failure)
-        {
-            // A temporary file must never outlive an attempt that is not handed to the commit path.
-            AtomicFile.DeleteQuietly(destination);
-            if (!CanFallBack(voice, failure) || StopRequested)
-                throw;
-        }
+        return await SynthesizePrimaryAsync(chunk, assigned, baseAttempt).ConfigureAwait(false);
+    }
 
-        // The retry needs its own file: the failed attempt may have written into the first one.
-        string retryDestination = DestinationFor(chunk, section);
-        try
+    /// <summary>
+    /// Retries one chunk on its assigned voice while the provider's policy allows it. An online
+    /// provider gets three retries, each after its deterministic backoff delay; a local provider
+    /// gets one immediate retry. A chunk whose retries are exhausted switches its role to the
+    /// reserved fallback voice and voices this chunk with it.
+    /// </summary>
+    private async Task<SynthesisAttempt> SynthesizePrimaryAsync(
+        SynthesisChunk chunk, VoiceReference assigned, int baseAttempt)
+    {
+        bool online = _providers.Description(assigned.Provider)?.OnlineRequired == true;
+        int retries = online ? OnlineRetryCount : LocalRetryCount;
+        Exception? lastFailure = null;
+        for (int retry = 0; retry <= retries; retry++)
         {
-            TtsSynthesisResult result = await SynthesizeAsync(voice, chunk, retryDestination, baseAttempt + 1)
-                .ConfigureAwait(false);
-            LogFallbackUse(chunk, voice);
-            return new SynthesisAttempt(voice, section, retryDestination, result, baseAttempt + 1);
+            int attemptIndex = baseAttempt + retry;
+            SynthesisProviderIdentity section = SectionFor(assigned, chunk);
+            string destination = DestinationFor(chunk, section);
+            try
+            {
+                TtsSynthesisResult result = await SynthesizeAsync(assigned, chunk, destination, attemptIndex)
+                    .ConfigureAwait(false);
+                LogFallbackUse(chunk, assigned);
+                return new SynthesisAttempt(assigned, section, destination, result, attemptIndex);
+            }
+            catch (Exception attemptFailure)
+            {
+                AtomicFile.DeleteQuietly(destination);
+                if (!CanFallBack(assigned, attemptFailure) || StopRequested)
+                    throw;
+                lastFailure = attemptFailure;
+            }
+            if (retry == retries)
+                break;
+            if (online)
+            {
+                await _retryDelay(RetryDelayFor(chunk.Index, attemptIndex), _cancellation.Token)
+                    .ConfigureAwait(false);
+                _cancellation.Token.ThrowIfCancellationRequested();
+                if (StopRequested)
+                {
+                    throw new OperationCanceledException(
+                        "The conversion was stopped during synthesis retry backoff.", _cancellation.Token);
+                }
+            }
         }
-        catch (Exception retryFailure)
-        {
-            AtomicFile.DeleteQuietly(retryDestination);
-            if (!CanFallBack(voice, retryFailure) || StopRequested)
-                throw;
-            return await FallBackAsync(chunk, retryFailure).ConfigureAwait(false);
-        }
+        return await FallBackAsync(chunk, lastFailure!, assigned).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Switches the chunk's role to its reserved offline voice and voices this chunk with it. The
-    /// switch is per role, so every later chunk of the role reads the same reservation. A role
-    /// with no reservation keeps the failure the online provider produced.
+    /// first switch logs a Warning and reports the change for the Activity dock; a concurrent
+    /// worker that finds the role already switched only counts its fallback chunk. A role with no
+    /// reservation keeps the failure the assigned provider produced.
     /// </summary>
-    private async Task<SynthesisAttempt> FallBackAsync(SynthesisChunk chunk, Exception failure)
+    private async Task<SynthesisAttempt> FallBackAsync(
+        SynthesisChunk chunk, Exception failure, VoiceReference assigned)
     {
-        VoiceReference? fallback = _fallbacks.SwitchTo(chunk.Role);
+        (VoiceReference? fallback, bool switched) = _fallbacks.Switch(chunk.Role);
         if (fallback is null)
             throw failure;
+        if (switched)
+        {
+            Log.Warning(
+                "Chunk {ChunkId} of role {Role} switched to fallback voice {FallbackVoiceId} ({FallbackProvider}) after its assigned voice failed all retries.",
+                chunk.ChunkId,
+                chunk.Role,
+                fallback.VoiceId,
+                fallback.Provider);
+            ReportFallbackChange(new FallbackChange(chunk.Role, fallback, assigned, Recovered: false));
+        }
+        else
+        {
+            _fallbacks.RecordFallbackChunk(chunk.Role);
+        }
+        return await SynthesizeFallbackAttemptAsync(chunk, fallback, failure).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// One cooldown probe of the assigned voice. A success restores the role's assigned voice and
+    /// reports the recovery; a failure restarts the cooldown window and voices this chunk with the
+    /// fallback voice without running the backoff sequence again. A cancellation never counts as
+    /// a failed probe.
+    /// </summary>
+    private async Task<SynthesisAttempt> ProbePrimaryAsync(
+        SynthesisChunk chunk, VoiceReference assigned, VoiceReference fallback, int baseAttempt)
+    {
+        SynthesisProviderIdentity section = SectionFor(assigned, chunk);
+        string destination = DestinationFor(chunk, section);
+        try
+        {
+            TtsSynthesisResult result = await SynthesizeAsync(assigned, chunk, destination, baseAttempt)
+                .ConfigureAwait(false);
+            _fallbacks.CompleteProbe(chunk.Role, succeeded: true);
+            Log.Information(
+                "Role {Role} recovered: chunk {ChunkId} synthesized with its assigned voice {VoiceId} ({Provider}) and the cooldown probe succeeded.",
+                chunk.Role,
+                chunk.ChunkId,
+                assigned.VoiceId,
+                assigned.Provider);
+            ReportFallbackChange(new FallbackChange(chunk.Role, fallback, assigned, Recovered: true));
+            return new SynthesisAttempt(assigned, section, destination, result, baseAttempt);
+        }
+        catch (Exception probeFailure)
+        {
+            AtomicFile.DeleteQuietly(destination);
+            _fallbacks.CompleteProbe(chunk.Role, succeeded: false);
+            if (probeFailure is OperationCanceledException || StopRequested || _cancellation.IsCancellationRequested)
+                throw;
+            Log.Debug(
+                "Role {Role} cooldown probe failed with {Reason}; the role stays on fallback voice {FallbackVoiceId} ({FallbackProvider}) and its cooldown restarts.",
+                chunk.Role,
+                probeFailure.Message,
+                fallback.VoiceId,
+                fallback.Provider);
+            return await SynthesizeFallbackAttemptAsync(chunk, fallback, probeFailure).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Voices one chunk with the role's reserved fallback voice, once. When a primary failure
+    /// exists, a fallback failure names both failures in the typed synthesis error.
+    /// </summary>
+    private async Task<SynthesisAttempt> SynthesizeFallbackAsync(SynthesisChunk chunk, VoiceReference fallback) =>
+        await SynthesizeFallbackAttemptAsync(chunk, fallback, primaryFailure: null).ConfigureAwait(false);
+
+    private async Task<SynthesisAttempt> SynthesizeFallbackAttemptAsync(
+        SynthesisChunk chunk, VoiceReference fallback, Exception? primaryFailure)
+    {
         SynthesisProviderIdentity section = SectionFor(fallback, chunk);
         string destination = DestinationFor(chunk, section);
         try
@@ -92,6 +191,8 @@ internal sealed partial class ConversionRun
         catch (Exception fallbackFailure) when (fallbackFailure is not OperationCanceledException)
         {
             AtomicFile.DeleteQuietly(destination);
+            if (primaryFailure is null)
+                throw;
             TtsFailureCategory? category = fallbackFailure switch
             {
                 TtsFailedException typed => typed.Category,
@@ -100,7 +201,7 @@ internal sealed partial class ConversionRun
             };
             throw new ConversionFailedException(
                 ConversionStage.Synthesis,
-                $"The assigned voice could not synthesize {chunk.ChunkId} ({failure.Message}) and the "
+                $"The assigned voice could not synthesize {chunk.ChunkId} ({primaryFailure.Message}) and the "
                 + $"fallback voice {fallback.VoiceId} ({fallback.Provider}) failed as well: {fallbackFailure.Message}",
                 chunk.Index,
                 chunk.ChunkId,
@@ -111,8 +212,8 @@ internal sealed partial class ConversionRun
 
     /// <summary>
     /// Names the chunk on the Debug line when the role's reserved fallback voice voiced it. A role
-    /// switches once and every later chunk reads the switched voice, so this line is written from
-    /// the successful synthesis rather than only from the switch.
+    /// stays on fallback across many chunks, so this line is written from the successful synthesis
+    /// rather than only from the switch.
     /// </summary>
     private void LogFallbackUse(SynthesisChunk chunk, VoiceReference voice)
     {
@@ -124,6 +225,39 @@ internal sealed partial class ConversionRun
             chunk.Role,
             voice.VoiceId,
             voice.Provider);
+    }
+
+    /// <summary>
+    /// The bounded backoff delay before a retry of the given attempt, derived only from the chunk
+    /// index and attempt so a run's delays are reproducible. Online retry attempt zero waits two
+    /// seconds, one five seconds, and two twelve seconds, each with up to 25 percent deterministic
+    /// jitter.
+    /// </summary>
+    internal static TimeSpan RetryDelayFor(int chunkIndex, int attemptIndex)
+    {
+        int slot = Math.Clamp(attemptIndex, 0, OnlineRetryBaseMilliseconds.Length - 1);
+        long baseMs = OnlineRetryBaseMilliseconds[slot];
+        uint hash = unchecked(
+            ((uint)chunkIndex * 2654435761u)
+            ^ (((uint)attemptIndex * 2246822519u) + 0x9E3779B9u));
+        hash ^= hash >> 15;
+        hash = unchecked(hash * 2246822519u);
+        hash ^= hash >> 13;
+        double jitter = (hash & 0xFFFF) / 65535.0 * 0.25;
+        return TimeSpan.FromMilliseconds(baseMs + (long)Math.Round(baseMs * jitter));
+    }
+
+    /// <summary>
+    /// Reports one fallback transition through the runner's synchronous sink. The shared callback
+    /// gate keeps the report serialized with committed-chunk reports, so a caller's progress
+    /// observer never runs two callbacks at once.
+    /// </summary>
+    private void ReportFallbackChange(FallbackChange change)
+    {
+        if (_fallbackChanged is null)
+            return;
+        lock (_committedCallbackLock)
+            _fallbackChanged(change);
     }
 
     /// <summary>

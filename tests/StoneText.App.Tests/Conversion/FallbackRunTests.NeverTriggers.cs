@@ -81,7 +81,7 @@ public sealed partial class FallbackRunTests
     }
 
     [Fact]
-    public async Task A_chunk_whose_two_edge_attempts_write_then_fail_leaves_no_temporary_file_after_the_fallback()
+    public async Task A_chunk_whose_edge_attempts_all_write_then_fail_leaves_no_temporary_file_after_the_fallback()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("fallback-partial-switch");
         Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> writeMp3 =
@@ -111,8 +111,8 @@ public sealed partial class FallbackRunTests
             CancellationToken.None, new TeeProgress(observer.Progress, retained.AtFinalized));
 
         Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
-        // Two attempts on the narrator voice, then the fallback voices every chunk of its role.
-        Assert.Equal(2, edge.Requests.Count(request => request.Voice.VoiceId == ReadyBook.NarratorVoice));
+        // Four attempts on the narrator voice, then the fallback voices every chunk of its role.
+        Assert.Equal(4, edge.Requests.Count(request => request.Voice.VoiceId == ReadyBook.NarratorVoice));
         Assert.NotEmpty(phonon.Requests);
         // A completed conversion removes its work tree, so the copy taken at "finalized" carries
         // the files the run had on disk.

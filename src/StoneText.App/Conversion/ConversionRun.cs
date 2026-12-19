@@ -44,6 +44,8 @@ internal sealed partial class ConversionRun
     private readonly Action<CommittedChunk>? _committed;
     private readonly ISampleDecoder? _sampleDecoder;
     private readonly Action<string>? _popKept;
+    private readonly Func<TimeSpan, CancellationToken, Task> _retryDelay;
+    private readonly Action<FallbackChange>? _fallbackChanged;
     private readonly PronunciationLexicon _lexicon;
 
     private readonly object _commitLock = new();
@@ -67,7 +69,9 @@ internal sealed partial class ConversionRun
         Action<CommittedChunk>? committed = null,
         ISampleDecoder? sampleDecoder = null,
         Action<string>? popKept = null,
-        PronunciationLexicon? lexicon = null)
+        PronunciationLexicon? lexicon = null,
+        Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
+        Action<FallbackChange>? fallbackChanged = null)
     {
         _providers = providers;
         _chunks = chunks;
@@ -82,6 +86,8 @@ internal sealed partial class ConversionRun
         _committed = committed;
         _sampleDecoder = sampleDecoder;
         _popKept = popKept;
+        _retryDelay = retryDelay ?? (static (delay, token) => Task.Delay(delay, token));
+        _fallbackChanged = fallbackChanged;
         _lexicon = lexicon ?? PronunciationLexicon.Empty;
         // The validation materialized these chunks, so every one already matches its snapshot
         // chunk. A committed index is never dispatched again, and the returned and reported
@@ -303,17 +309,6 @@ internal sealed partial class ConversionRun
     /// </summary>
     private string? ProviderFor(SynthesisChunk chunk) =>
         _voices.TryGetValue(chunk.Role, out VoiceReference? voice) ? voice.Provider : null;
-
-    /// <summary>
-    /// The voice that synthesizes this chunk now: the role's reserved offline voice once the role
-    /// switched, and the assigned voice until then. Reading the switch here is what makes the
-    /// switch reach every later chunk of the role, including the chunks of other workers.
-    /// </summary>
-    private VoiceReference VoiceFor(SynthesisChunk chunk)
-    {
-        VoiceReference assigned = AssignedVoice(chunk);
-        return _fallbacks.Switched(chunk.Role) ?? assigned;
-    }
 
     /// <summary>The one provider request shape: the frozen source text goes out in its cleaned,
     /// normalized, lexicon-applied speech form for this provider, so the chunk keeps its exact

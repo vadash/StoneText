@@ -57,9 +57,10 @@ internal sealed class PhononProvider : ITtsProvider
     }
 
     /// <summary>
-    /// Static provider description. The provider declares that its failures may not be retried,
-    /// that its voices may serve as a fallback voice, and that a cast using it requires no
-    /// fallback voices.
+    /// Static provider description. The provider declares that its failures may be retried, so a
+    /// transient child crash or empty synthesis retries once, while the shared retry policy keeps
+    /// invalid requests, unusable voices, and local output failures non-retryable. Its voices may
+    /// serve as a fallback voice, and a cast using it requires no fallback voices.
     /// </summary>
     public TtsProviderDescription Describe()
     {
@@ -76,7 +77,7 @@ internal sealed class PhononProvider : ITtsProvider
             Available: missing is null,
             AvailabilityReason: missing,
             Policy: new TtsProviderPolicy(
-                FailureMayBeRetried: false, MayServeAsFallback: true, RequiresFallbackVoices: false));
+                FailureMayBeRetried: true, MayServeAsFallback: true, RequiresFallbackVoices: false));
     }
 
     /// <summary>

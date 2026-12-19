@@ -227,7 +227,7 @@ public sealed class NativePopRunTests
         Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
         TtsSynthesisRequest[] narrator = [.. edge.Requests.Where(
             request => request.Voice.VoiceId == ReadyBook.NarratorVoice)];
-        Assert.Equal([0, 1], narrator.Select(request => request.AttemptIndex).ToArray());
+        Assert.Equal([0, 1, 2, 3], narrator.Select(request => request.AttemptIndex).ToArray());
         Assert.NotEmpty(phonon.Requests);
         Assert.All(phonon.Requests, request => Assert.Equal(0, request.AttemptIndex));
     }

@@ -38,6 +38,7 @@ public sealed partial class ConversionViewModelTests
             extraProviders: [FallbackProvider()]);
         var failures = new List<string>();
         model.ConversionFailed += failures.Add;
+        model.Activity.ProblemsOnly = false;
 
         await model.StartConversionAsync();
 
@@ -53,10 +54,10 @@ public sealed partial class ConversionViewModelTests
             StringComparison.Ordinal);
         Assert.Contains($"({SynthesisChunkPlanner.NarratorRole}).", status.StageText, StringComparison.Ordinal);
         Assert.StartsWith("Book complete:", status.StageText, StringComparison.Ordinal);
-        // One attempt plus one retry on the narrator voice, then the fallback voices every later
-        // chunk of the role: the screen reports the switch the run actually made.
+        // Three retries on the narrator voice, then the fallback voices every later chunk of the
+        // role: the screen reports the switch the run actually made.
         Assert.Equal(
-            2, edge.Requests.Count(request => request.Voice.VoiceId == ReadyBook.NarratorVoice));
+            4, edge.Requests.Count(request => request.Voice.VoiceId == ReadyBook.NarratorVoice));
         Assert.Empty(failures);
 
         var rows = model.Activity.Groups.SelectMany(group => group.Rows).ToArray();
@@ -65,8 +66,91 @@ public sealed partial class ConversionViewModelTests
             row => row.Kind == ActivityKind.Warning
                 && row.Message.Contains("Fallback voices covered", StringComparison.Ordinal));
         Assert.StartsWith("Warning: ", fallback.Message, StringComparison.Ordinal);
+        ActivityRowViewModel switched = Assert.Single(
+            rows,
+            row => row.Kind == ActivityKind.Warning
+                && row.Message.Contains(SynthesisChunkPlanner.NarratorRole, StringComparison.Ordinal)
+                && row.Message.Contains(
+                    ScriptedProviderDescriptions.FemaleFallbackVoice,
+                    StringComparison.Ordinal));
+        Assert.StartsWith("Warning: ", switched.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            rows,
+            row => row.Kind == ActivityKind.Note
+                && row.Message.StartsWith("Book complete:", StringComparison.Ordinal)
+                && row.Message.Contains("fallback voice", StringComparison.Ordinal));
         Assert.DoesNotContain(rows, row => row.Kind == ActivityKind.Error);
     }
+
+    [Fact]
+    public async Task The_dock_notes_a_role_recovery_after_the_cooldown_probe_succeeds()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-fallback-recovery");
+        DateTimeOffset now = DateTimeOffset.UnixEpoch;
+        bool failNarrator = true;
+        int narratorFallbacks = 0;
+        (BookWorkflow workflow, MainWindowViewModel model, ScriptedProvider edge) = ReadyModel(
+            caseDirectory,
+            (request, settings, cancellation) =>
+            {
+                if (request.Voice.VoiceId == ReadyBook.NarratorVoice && Volatile.Read(ref failNarrator))
+                {
+                    throw new TtsFailedException(
+                        "The Edge service is unreachable.",
+                        TtsFailureKind.WorkerReported,
+                        TtsFailureCategory.ProviderUnavailable);
+                }
+                return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
+                    request, settings, cancellation);
+            },
+            requestedConcurrency: 1,
+            description: ScriptedProviderDescriptions.EdgeWithConcurrency(1),
+            extraProviders: [RecoveringFallbackProvider(
+                () =>
+                {
+                    if (Interlocked.Increment(ref narratorFallbacks) == 1)
+                    {
+                        Volatile.Write(ref failNarrator, false);
+                        now = now.AddMinutes(5);
+                    }
+                })],
+            clock: () => now);
+        model.Activity.ProblemsOnly = false;
+
+        await model.StartConversionAsync();
+
+        ConversionStatus status = workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(1, status.FallbackChunks);
+        Assert.Equal([SynthesisChunkPlanner.NarratorRole], status.FallbackRecoveries);
+        var rows = model.Activity.Groups.SelectMany(group => group.Rows).ToArray();
+        Assert.Contains(
+            rows,
+            row => row.Kind == ActivityKind.Warning
+                && row.Message.Contains(SynthesisChunkPlanner.NarratorRole, StringComparison.Ordinal)
+                && row.Message.Contains(
+                    ScriptedProviderDescriptions.FemaleFallbackVoice,
+                    StringComparison.Ordinal));
+        ActivityRowViewModel recovered = Assert.Single(
+            rows,
+            row => row.Kind == ActivityKind.Note
+                && row.Message.Contains("recovered", StringComparison.Ordinal));
+        Assert.Contains(SynthesisChunkPlanner.NarratorRole, recovered.Message, StringComparison.Ordinal);
+        Assert.True(edge.Requests.Count > 0);
+    }
+
+    private static ScriptedProvider RecoveringFallbackProvider(Action onFirstFallback) => new(
+        ScriptedProviderDescriptions.OfflineVoices(
+            (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+            (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+        (request, settings, cancellation) =>
+        {
+            if (request.Voice.VoiceId == ScriptedProviderDescriptions.FemaleFallbackVoice)
+                onFirstFallback();
+            return ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2400), declaredSamples: 2400)(
+                request, settings, cancellation);
+        },
+        ScriptedProviderDescriptions.Wav);
 
     /// <summary>
     /// The offline provider the stage-line test binds: it publishes the two fallback voices and

@@ -24,7 +24,7 @@ public sealed partial class FallbackRunTests
     private static readonly string WavProviderId = ScriptedProviderDescriptions.WavProviderId;
 
     [Fact]
-    public async Task A_retried_chunk_commits_edge_audio_and_no_role_switches()
+    public async Task A_transient_online_outage_retries_three_times_and_keeps_the_primary_voice()
     {
         Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> writeMp3 =
             ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2);
@@ -33,7 +33,7 @@ public sealed partial class FallbackRunTests
             ReadyWorkflow.Catalog(),
             (request, settings, cancellation) =>
             {
-                if (Interlocked.Increment(ref edgeCalls) == 1)
+                if (Interlocked.Increment(ref edgeCalls) <= 3)
                 {
                     throw new TtsFailedException(
                         "The Edge service closed the connection.",
@@ -53,15 +53,15 @@ public sealed partial class FallbackRunTests
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None, observer.Progress);
 
-        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
-        // Ten chunks, one failed first attempt, ten commits: the retry is the extra request.
-        Assert.Equal(11, edge.Requests.Count);
-        string retried = edge.Requests[0].Text;
-        // Both chapters share the heading title, so the retried heading text appears three times.
-        Assert.Equal(3, edge.Requests.Count(request => request.Text == retried));
-        Assert.All(
-            edge.Requests.Where(request => request.Text != retried),
-            request => Assert.Single(edge.Requests, other => other.Text == request.Text));
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(0, status.FallbackChunks);
+        Assert.Empty(status.FallbackRoles);
+        // Ten chunks, three failed attempts on the first, ten commits: three retries are the extras.
+        Assert.Equal(13, edge.Requests.Count);
+        TtsSynthesisRequest[] firstFour = [.. edge.Requests.Take(4)];
+        Assert.Equal([0, 1, 2, 3], firstFour.Select(request => request.AttemptIndex).ToArray());
+        Assert.Single(firstFour.Select(request => request.Text).Distinct());
         Assert.Empty(phonon.Requests);
 
         Assert.Equal(10, observer.Records.Count);
@@ -95,7 +95,7 @@ public sealed partial class FallbackRunTests
     }
 
     [Fact]
-    public async Task A_role_whose_edge_attempts_both_fail_is_voiced_by_its_fallback_for_the_book()
+    public async Task A_role_whose_edge_attempts_all_fail_is_voiced_by_its_fallback_for_the_book()
     {
         FallbackScenario scenario = await RunFallbackAsync("fallback-switch");
         int[] narratorChunks = scenario.NarratorChunks;
@@ -120,10 +120,11 @@ public sealed partial class FallbackRunTests
                 Assert.Equal(EdgeProvider.ProviderId, ProviderOf(record.Value));
             });
 
-        // Exactly one retry, on the chunk that failed, and no further Edge attempt for the role.
+        // Three retries on the failing chunk, then no further Edge attempt for the role.
         TtsSynthesisRequest[] narratorRequests =
             [.. scenario.Edge.Requests.Where(request => request.Voice.VoiceId == ReadyBook.NarratorVoice)];
-        Assert.Equal(2, narratorRequests.Length);
+        Assert.Equal(4, narratorRequests.Length);
+        Assert.Equal([0, 1, 2, 3], narratorRequests.Select(request => request.AttemptIndex).ToArray());
         Assert.Equal(scenario.Observer.Texts[narratorChunks[0]], narratorRequests[0].Text);
         Assert.Equal(narratorRequests[0].Text, narratorRequests[1].Text);
         Assert.Equal(narratorChunks.Length, scenario.Phonon.Requests.Count);
@@ -245,7 +246,7 @@ public sealed partial class FallbackRunTests
         Assert.Equal("chunk-000000", failure.ChunkId);
         Assert.Equal(observer.Roles[0], failure.Role);
         Assert.Contains("failed as well", failure.Reason, StringComparison.Ordinal);
-        Assert.Equal(2, edge.Requests.Count);
+        Assert.Equal(4, edge.Requests.Count);
         Assert.Single(phonon.Requests);
         Assert.Empty(NativeFiles(ready));
     }
@@ -305,6 +306,154 @@ public sealed partial class FallbackRunTests
         Assert.Equal(ConversionPhase.Cancelled, status.Phase);
         Assert.Equal(0, status.FallbackChunks);
         Assert.Empty(status.FallbackRoles);
+    }
+
+    [Fact]
+    public async Task Online_retries_use_bounded_deterministic_backoff_delays()
+    {
+        List<TimeSpan> first = await RunTransientOnlineOutageAsync("fallback-backoff-first");
+        List<TimeSpan> second = await RunTransientOnlineOutageAsync("fallback-backoff-second");
+
+        Assert.Equal(3, first.Count);
+        Assert.InRange(first[0], TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2.5));
+        Assert.InRange(first[1], TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(6.25));
+        Assert.InRange(first[2], TimeSpan.FromSeconds(12), TimeSpan.FromSeconds(15));
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public async Task A_role_probes_its_assigned_voice_after_twenty_fallback_chunks_and_recovers()
+    {
+        Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> writeMp3 =
+            ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2);
+        int edgeCalls = 0;
+        var edge = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (request, settings, cancellation) =>
+            {
+                if (request.Voice.VoiceId == ReadyBook.NarratorVoice
+                    && Interlocked.Increment(ref edgeCalls) <= 4)
+                {
+                    throw new TtsFailedException(
+                        "The Edge service is unreachable.",
+                        TtsFailureKind.WorkerReported,
+                        TtsFailureCategory.ProviderUnavailable);
+                }
+                return writeMp3(request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ScriptedProvider phonon = FallbackProvider();
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("fallback-twenty-probe"),
+            edge,
+            requestedConcurrency: 1,
+            extraProviders: [phonon],
+            analysisFactory: _ => ConversionTestSupport.AnalysisFor("[]"),
+            bookBuilder: LongNarratorBook);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.True(status.TotalChunks > 21, $"The long book planned only {status.TotalChunks} chunks.");
+        // Chunks 0..19 used the fallback voice; chunk 20 probed the assigned voice and restored it,
+        // so every later chunk used Edge again.
+        Assert.Equal(20, status.FallbackChunks);
+        Assert.Equal([SynthesisChunkPlanner.NarratorRole], status.FallbackRoles);
+        Assert.Equal(20, phonon.Requests.Count);
+        Assert.Equal(status.TotalChunks - 16, edge.Requests.Count);
+        Assert.Equal([SynthesisChunkPlanner.NarratorRole], status.FallbackRecoveries);
+    }
+
+    [Fact]
+    public async Task A_failed_cooldown_probe_resets_the_window_and_keeps_the_fallback_voice()
+    {
+        DateTimeOffset now = DateTimeOffset.UnixEpoch;
+        bool advanced = false;
+        ScriptedProvider edge = NarratorRefusingEdge();
+        var phonon = new ScriptedProvider(
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+            (request, settings, cancellation) =>
+            {
+                if (!advanced)
+                {
+                    advanced = true;
+                    now = now.AddMinutes(5);
+                }
+                return ScriptedProvider.WavWriting(
+                    ConversionTestSupport.WavFrames(2400), declaredSamples: 2400)(
+                    request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.Wav);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("fallback-probe-failed"),
+            edge,
+            requestedConcurrency: 1,
+            extraProviders: [phonon],
+            clock: () => now);
+        var observer = new RunObserver(ready);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None, observer.Progress);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        int[] narratorChunks = observer.ChunksOf(observer.NarratorRole);
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        // Four attempts on the switching chunk, one single probe on the next narrator chunk, then
+        // no further Edge attempt while the restarted cooldown stands.
+        Assert.Equal(
+            5, edge.Requests.Count(request => request.Voice.VoiceId == ReadyBook.NarratorVoice));
+        Assert.Equal(narratorChunks.Length, phonon.Requests.Count);
+        Assert.Equal(narratorChunks.Length, status.FallbackChunks);
+        Assert.Equal([SynthesisChunkPlanner.NarratorRole], status.FallbackSwitches.Select(change => change.Role));
+        Assert.Empty(status.FallbackRecoveries);
+    }
+
+    private static async Task<List<TimeSpan>> RunTransientOnlineOutageAsync(string caseDirectory)
+    {
+        var delays = new List<TimeSpan>();
+        Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> writeMp3 =
+            ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2);
+        int edgeCalls = 0;
+        var edge = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (request, settings, cancellation) =>
+            {
+                if (Interlocked.Increment(ref edgeCalls) <= 3)
+                {
+                    throw new TtsFailedException(
+                        "The Edge service closed the connection.",
+                        TtsFailureKind.WorkerReported,
+                        TtsFailureCategory.ProviderUnavailable);
+                }
+                return writeMp3(request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory(caseDirectory),
+            edge,
+            requestedConcurrency: 1,
+            extraProviders: [FallbackProvider()],
+            retryDelay: (delay, _) =>
+            {
+                lock (delays)
+                    delays.Add(delay);
+                return Task.CompletedTask;
+            });
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None);
+
+        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
+        return delays;
+    }
+
+    private static EpubBuilder LongNarratorBook(EpubBuilder builder)
+    {
+        string[] hrefs = [.. Enumerable.Range(1, 25).Select(index => $"Text/ch{index:D2}.xhtml")];
+        foreach (string href in hrefs)
+            builder.AddChapter(href, "It began quietly.");
+        return builder.SetSpineOrder(hrefs);
     }
 
     private sealed record FallbackScenario(

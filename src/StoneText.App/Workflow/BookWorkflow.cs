@@ -106,6 +106,8 @@ public sealed partial class BookWorkflow
     private readonly Func<string, PronunciationLexicon> _lexiconSource;
     private readonly Func<IReadOnlySet<VoiceReference>> _excludedVoices;
     private readonly Func<IReadOnlyList<RememberedVoice>> _rememberedVoices;
+    private readonly Func<TimeSpan, CancellationToken, Task>? _retryDelay;
+    private readonly Func<DateTimeOffset>? _clock;
     private readonly BookState _state;
 
     private static readonly IReadOnlySet<VoiceReference> NoExcludedVoices = new HashSet<VoiceReference>();
@@ -158,6 +160,8 @@ public sealed partial class BookWorkflow
             ?? (bookStem => PronunciationLexicon.LoadForBook(DataRoot, bookStem));
         _excludedVoices = dependencies.ExcludedVoices ?? (() => NoExcludedVoices);
         _rememberedVoices = dependencies.RememberedVoices ?? (() => NoRememberedVoices);
+        _retryDelay = dependencies.RetryDelay;
+        _clock = dependencies.Clock;
         _state = new BookState(IdleStatus(), ReadCastCore);
         RefreshRecoveryOffers();
         // A recovered book resumes from its own snapshot and must still fail when a catalog read

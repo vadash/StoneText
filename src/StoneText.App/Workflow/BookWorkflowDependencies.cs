@@ -93,4 +93,17 @@ internal sealed record BookWorkflowDependencies
     /// roles and when a successful analysis applies them. Null means none.
     /// </summary>
     public Func<IReadOnlyList<RememberedVoice>>? RememberedVoices { get; init; }
+
+    /// <summary>
+    /// Delays one online synthesis retry by the computed backoff. Null means the production
+    /// <see cref="Task.Delay(TimeSpan, CancellationToken)"/>; a fast test supplies a delegate
+    /// that completes immediately and can observe the computed delays without wall-clock waits.
+    /// </summary>
+    public Func<TimeSpan, CancellationToken, Task>? RetryDelay { get; init; }
+
+    /// <summary>
+    /// The clock the fallback cooldown probe reads. Null means UTC now; a test supplies a
+    /// controllable clock so the five-minute window is proven without waiting.
+    /// </summary>
+    public Func<DateTimeOffset>? Clock { get; init; }
 }

@@ -306,6 +306,7 @@ public sealed class FrozenConversionTests
                     ExportConcurrency: 2,
                     ValidationParallelism: 2,
                     RunCancellation: runCancellation,
-                    Report: report));
+                    Report: report,
+                    RetryDelay: static (_, _) => Task.CompletedTask));
     }
 }

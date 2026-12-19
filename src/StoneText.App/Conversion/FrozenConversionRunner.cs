@@ -89,7 +89,9 @@ internal sealed record FrozenRunContext(
     int ExportConcurrency,
     int ValidationParallelism,
     CancellationTokenSource RunCancellation,
-    FrozenConversionSink Report);
+    FrozenConversionSink Report,
+    Func<TimeSpan, CancellationToken, Task>? RetryDelay = null,
+    Func<DateTimeOffset>? Clock = null);
 
 /// <summary>
 /// One report of a frozen conversion run. Every member is a fact this one report settles; a null
@@ -109,7 +111,8 @@ internal sealed record FrozenConversionUpdate(
     IReadOnlyList<string>? FallbackRoles = null,
     bool? SynthesisSettled = null,
     PlannedPart? CommittedPart = null,
-    string? PopKeptChunk = null);
+    string? PopKeptChunk = null,
+    FallbackChange? FallbackChange = null);
 
 /// <summary>The final counts of one finished frozen conversion run, reported once it returns.</summary>
 internal sealed record FrozenConversionOutcome(
@@ -232,7 +235,7 @@ internal sealed class FrozenConversionRunner
                     StringComparer.Ordinal);
                 // The same reservations the tally counts against, so a chunk can only be counted as
                 // fallback for the role whose reservation actually voiced it.
-                var fallbacks = new FallbackPlan(_reserved);
+                var fallbacks = new FallbackPlan(_reserved, _context.Clock);
                 run = new ConversionRun(
                     _context.Providers,
                     _attempt.Chunks,
@@ -247,7 +250,9 @@ internal sealed class FrozenConversionRunner
                     committed => OnChunkCommitted(committed, channel.Writer),
                     sampleDecoder: CreateSampleDecoder(),
                     popKept: OnChunkPopKept,
-                    lexicon: _attempt.Lexicon ?? PronunciationLexicon.Empty);
+                    lexicon: _attempt.Lexicon ?? PronunciationLexicon.Empty,
+                    retryDelay: _context.RetryDelay,
+                    fallbackChanged: OnFallbackChanged);
             }
 
             if (run is null)
@@ -402,6 +407,13 @@ internal sealed class FrozenConversionRunner
     /// </summary>
     private void OnChunkPopKept(string chunkId) =>
         Report(new FrozenConversionUpdate(PopKeptChunk: chunkId));
+
+    /// <summary>
+    /// Forwards one role's fallback switch or recovery to the caller as its own report, so the
+    /// status and the Activity dock name the transition when it happens.
+    /// </summary>
+    private void OnFallbackChanged(FallbackChange change) =>
+        Report(new FrozenConversionUpdate(FallbackChange: change));
 
     /// <summary>
     /// The decoder the commit gate's pop check scans with, or null when the composition bound none

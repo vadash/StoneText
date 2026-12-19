@@ -10,6 +10,8 @@ public sealed partial class BookWorkflow
 {
     private int _popKeptChunks;
 
+    private int _fallbackSwitches;
+
     /// <summary>What one admitted attempt does: a fresh checkpoint, a resume, or cleanup alone.</summary>
     private enum ConversionAttemptMode
     {
@@ -60,6 +62,7 @@ public sealed partial class BookWorkflow
     {
         BookState.RunScope scope = _state.BeginConversionRun();
         Volatile.Write(ref _popKeptChunks, 0);
+        Volatile.Write(ref _fallbackSwitches, 0);
         ConversionPhase phaseBeforePrepare = _state.ReadStatus().Phase;
         Stopwatch elapsed = Stopwatch.StartNew();
         ConversionAttempt? attempt = null;
@@ -100,7 +103,9 @@ public sealed partial class BookWorkflow
                             ExportConcurrency: _exportConcurrency,
                             ValidationParallelism: _validationParallelism,
                             RunCancellation: runCancellation,
-                            Report: update => OnConversionUpdate(update, progress));
+                            Report: update => OnConversionUpdate(update, progress),
+                            RetryDelay: _retryDelay,
+                            Clock: _clock);
                         await RunFrozenConversionAsync(
                             run.Attempt,
                             context,
@@ -156,8 +161,9 @@ public sealed partial class BookWorkflow
             if (fallbackChunks > 0)
             {
                 Log.Warning(
-                    "Conversion voiced {FallbackChunks} chunk(s) with their roles' fallback voices.",
-                    fallbackChunks);
+                    "Conversion voiced {FallbackChunks} chunk(s) with their roles' fallback voices after {FallbackSwitches} switch(es).",
+                    fallbackChunks,
+                    Volatile.Read(ref _fallbackSwitches));
             }
             // Refresh before Dispose so ConversionSettled observers read the settled disk state.
             try
@@ -273,6 +279,25 @@ public sealed partial class BookWorkflow
                 next = next with { FallbackChunks = fallbackChunks };
             if (update.FallbackRoles is { } fallbackRoles)
                 next = next with { FallbackRoles = fallbackRoles };
+            if (update.FallbackChange is { } fallbackChange)
+            {
+                next = fallbackChange.Recovered
+                    ? next with
+                    {
+                        FallbackRecoveries = [.. next.FallbackRecoveries, fallbackChange.Role],
+                    }
+                    : next with
+                    {
+                        FallbackSwitches =
+                        [
+                            .. next.FallbackSwitches,
+                            new ConversionFallbackSwitch(
+                                fallbackChange.Role,
+                                fallbackChange.Fallback.VoiceId,
+                                fallbackChange.Fallback.Provider),
+                        ],
+                    };
+            }
             // The FileName check keeps a repeated report harmless. A resumed run's seeded parts
             // arrive with a null part, so an earlier attempt's work is never claimed here.
             if (update.CommittedPart is { } part
@@ -304,6 +329,8 @@ public sealed partial class BookWorkflow
                 "Chunk {ChunkId} kept its first attempt: a native pop came back after its one regeneration.",
                 chunkId);
         }
+        if (update.FallbackChange is { Recovered: false })
+            Interlocked.Increment(ref _fallbackSwitches);
         if (ProgressStageOf(update.Phase) is { } stage)
         {
             progress?.Report(new ConversionProgress(

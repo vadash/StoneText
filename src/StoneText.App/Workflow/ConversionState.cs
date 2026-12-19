@@ -132,6 +132,9 @@ public sealed record ConversionFailure(
     public ConversionFailureKind Kind { get; init; }
 }
 
+/// <summary>One role's switch to a fallback voice: which role and the fallback voice's id and provider.</summary>
+public sealed record ConversionFallbackSwitch(string Role, string VoiceId, string Provider);
+
 /// <summary>The current conversion state the UI renders: the phase, chunk progress, the
 /// per-group request widths the run uses, the failure when the attempt failed, and the last
 /// discard failure. The widths summarize the largest request width among each dispatch group's
@@ -171,6 +174,19 @@ public sealed record ConversionStatus(
     /// after the work tree is gone; a chunk that regenerated clean names nothing.
     /// </summary>
     public IReadOnlyList<string> PopKeptChunks { get; init; } = [];
+
+    /// <summary>
+    /// Every role switch to a fallback voice this attempt made, in order, naming the role and the
+    /// fallback voice. The Activity dock warns once per entry, so a substitution never stays
+    /// silent and a later recovery is not mistaken for a switch never made.
+    /// </summary>
+    public IReadOnlyList<ConversionFallbackSwitch> FallbackSwitches { get; init; } = [];
+
+    /// <summary>
+    /// Every role whose assigned voice was restored by a successful cooldown probe, in order. The
+    /// Activity dock notes each recovery once.
+    /// </summary>
+    public IReadOnlyList<string> FallbackRecoveries { get; init; } = [];
 
     /// <summary>
     /// The chapter parts this attempt exported, in export order. A resumed attempt inherits the
