@@ -213,7 +213,8 @@ internal sealed partial class ConversionExportRun
                     input.ActiveDurationSeconds is { } active
                         ? Math.Max(
                             0.0,
-                            input.DurationSeconds - Math.Min(input.DurationSeconds, active)) + 0.04
+                            input.DurationSeconds - Math.Min(input.DurationSeconds, active))
+                            + CommittedAudio.PerChunkTrimToleranceSeconds
                         : input.DurationSeconds);
                 trimAllowance = Math.Min(trimAllowance, sourceDuration);
             }

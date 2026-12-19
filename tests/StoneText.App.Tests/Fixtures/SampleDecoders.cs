@@ -38,3 +38,24 @@ internal sealed class WavPcmSampleDecoder : ISampleDecoder
         return new DecodedSamples(samples, SampleRateHz);
     }
 }
+
+/// <summary>
+/// The sample decoder a test binds to give every chunk one second of a 1 kHz tone at the test's
+/// amplitude, so the commit gate sees predictable audio without touching a native file.
+/// </summary>
+internal sealed class ToneSampleDecoder(double amplitude = 0.25) : ISampleDecoder
+{
+    private const int Rate = 48000;
+    private const double Frequency = 1000.0;
+
+    public DecodedSamples Decode(string path, CancellationToken cancellation)
+    {
+        var samples = new short[Rate];
+        for (int index = 0; index < samples.Length; index++)
+        {
+            samples[index] = (short)Math.Round(
+                amplitude * 32767.0 * Math.Sin(2.0 * Math.PI * Frequency * index / Rate));
+        }
+        return new DecodedSamples(samples, Rate);
+    }
+}

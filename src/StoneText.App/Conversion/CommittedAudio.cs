@@ -24,6 +24,13 @@ internal static class CommittedAudio
     internal const double DurationToleranceSeconds = 0.05;
 
     /// <summary>
+    /// The extra shortening allowed per member chunk when its silence is trimmed: the two 10 ms
+    /// edge micro-fades plus rounding, so the trimmed part still verifies without hiding a missing
+    /// chunk.
+    /// </summary>
+    internal const double PerChunkTrimToleranceSeconds = 0.04;
+
+    /// <summary>
     /// The words that mark a repair as the native pop gate's refusal. The run regenerates a chunk
     /// only for this repair, so the marker is written once, here, beside the verdict that carries
     /// it, and the run matches the same words instead of restating them.

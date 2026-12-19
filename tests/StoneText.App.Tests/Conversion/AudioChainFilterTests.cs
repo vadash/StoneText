@@ -87,7 +87,7 @@ public sealed class AudioChainFilterTests
     }
 
     [Fact]
-    public void Two_pass_build_inserts_the_linear_measurement_into_loudnorm()
+    public void Two_pass_stages_compose_before_normalize_linear_loudnorm_and_after_normalize()
     {
         var measurement = new LoudnormMeasurement(
             InputIntegrated: -20.5,
@@ -96,12 +96,26 @@ public sealed class AudioChainFilterTests
             InputThreshold: -34.2,
             TargetOffset: 0.5);
 
-        string chain = AudioChainFilter.Build(OutputPolicy.Create(48000, 7, 200, 600), measurement);
+        string before = AudioChainFilter.BuildBeforeNormalize(AllOn());
+        string linear = AudioChainFilter.LoudnormLinearFilter(-17, measurement);
+        string after = AudioChainFilter.BuildAfterNormalize(AllOn());
 
-        Assert.Contains(
+        Assert.Equal(
+            "highpass=f=80,equalizer=f=6000:t=q:w=2.5:g=-1.5,deesser=i=0.25:m=0.4:f=0.5:s=0.4,"
+                + "acompressor=threshold=-18dB:ratio=2.2:attack=10:release=180:makeup=2dB",
+            before);
+        Assert.Equal(
             "loudnorm=I=-17:LRA=7:TP=-1.0:measured_I=-20.5:measured_TP=-2:measured_LRA=8:measured_thresh=-34.2:offset=0.5:linear=true",
-            chain,
-            StringComparison.Ordinal);
+            linear);
+        Assert.Equal("afade=t=in:ss=0:d=0.015", after);
+        Assert.True(OrderInChain($"{before},{linear},{after}"));
+    }
+
+    [Fact]
+    public void Before_and_after_normalize_are_empty_when_their_toggles_are_off()
+    {
+        Assert.Equal(string.Empty, AudioChainFilter.BuildBeforeNormalize(AllOff()));
+        Assert.Equal(string.Empty, AudioChainFilter.BuildAfterNormalize(AllOff()));
     }
 
     [Fact]

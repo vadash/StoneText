@@ -85,17 +85,6 @@ internal static class AudioChainFilter
         return string.Join(",", filters);
     }
 
-    public static string Build(OutputPolicy policy, LoudnormMeasurement measurement)
-    {
-        ArgumentNullException.ThrowIfNull(measurement);
-        var filters = new List<string>();
-        AddBeforeNormalize(policy, filters);
-        if (policy.NormalizeEnabled)
-            filters.Add(LoudnormLinearFilter(policy.TargetLoudnessLufs, measurement));
-        AddAfterNormalize(policy, filters);
-        return string.Join(",", filters);
-    }
-
     public static string BuildBeforeNormalize(OutputPolicy policy)
     {
         var filters = new List<string>();

@@ -254,23 +254,6 @@ public sealed class ConversionRunCommitTests
         Assert.InRange(recordedDuration.GetDouble(), activeSeconds - 0.05, activeSeconds + 0.05);
     }
 
-    private sealed class ToneSampleDecoder(double amplitude) : ISampleDecoder
-    {
-        private const int Rate = 48000;
-        private const double Frequency = 1000.0;
-
-        public DecodedSamples Decode(string path, CancellationToken cancellation)
-        {
-            var samples = new short[Rate];
-            for (int index = 0; index < samples.Length; index++)
-            {
-                samples[index] = (short)Math.Round(
-                    amplitude * 32767.0 * Math.Sin(2.0 * Math.PI * Frequency * index / Rate));
-            }
-            return new DecodedSamples(samples, Rate);
-        }
-    }
-
     private sealed class CountingSampleDecoder : ISampleDecoder
     {
         private int _calls;

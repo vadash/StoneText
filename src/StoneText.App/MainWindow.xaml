@@ -1182,9 +1182,9 @@
 
                         <StackPanel Margin="0,12,0,0">
                             <TextBlock Text="Audio processing" Style="{StaticResource SectionTitle}" />
-                            <TextBlock Text="A fixed second pass over each exported part, in this order. Changes write config.json and apply on restart."
+                            <TextBlock Text="Silence removal trims each chunk's edges before joining. The part chain then runs in this order. Changes write config.json and apply on restart."
                                        Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                            <TextBlock Text="EQ &#8594; De-Ess &#8594; Compress &#8594; Silence &#8594; Normalize &#8594; Fade-In"
+                            <TextBlock Text="Chunks: silence trim &#8594; join. Part: EQ &#8594; De-Ess &#8594; Compress &#8594; Normalize &#8594; Fade-In"
                                        Style="{StaticResource MetaText}" Margin="0,4,0,0"
                                        AutomationProperties.AutomationId="SettingsChainOrder" />
                             <Grid Margin="0,8,0,0">
@@ -1201,7 +1201,7 @@
                                     <CheckBox Content="EQ Broadcast"
                                               IsChecked="{Binding Settings.EqualizerEnabled, Mode=TwoWay}"
                                               AutomationProperties.AutomationId="SettingsEqualizer" />
-                                    <TextBlock Text="Cuts rumble below 80 Hz and hiss above 11 kHz."
+                                    <TextBlock Text="Cuts rumble below 80 Hz and softens sibilance around 6 kHz."
                                                Style="{StaticResource MetaText}" Margin="0,2,0,0" />
                                 </StackPanel>
                                 <StackPanel Grid.Row="0" Grid.Column="1" Margin="12,0,0,8">
@@ -1222,7 +1222,7 @@
                                     <CheckBox Content="Remove Silence"
                                               IsChecked="{Binding Settings.SilenceRemovalEnabled, Mode=TwoWay}"
                                               AutomationProperties.AutomationId="SettingsSilenceRemoval" />
-                                    <TextBlock Text="Cuts the silent lead-in each part starts with."
+                                    <TextBlock Text="Trims leading and trailing silence on each chunk before joining."
                                                Style="{StaticResource MetaText}" Margin="0,2,0,0" />
                                 </StackPanel>
                                 <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,12,0">
@@ -1236,7 +1236,7 @@
                                     <CheckBox Content="Fade-In"
                                               IsChecked="{Binding Settings.FadeInEnabled, Mode=TwoWay}"
                                               AutomationProperties.AutomationId="SettingsFadeIn" />
-                                    <TextBlock Text="Ramps the first 0.1 s of each part up from silence."
+                                    <TextBlock Text="Ramps the first 0.015 s (15 ms) of each part up from silence."
                                                Style="{StaticResource MetaText}" Margin="0,2,0,0" />
                                 </StackPanel>
                             </Grid>

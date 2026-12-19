@@ -230,19 +230,4 @@ public sealed partial class ExportWorkflowTests
         PartEncodingRequest request = Assert.Single(encoder.Requests);
         Assert.Empty(request.InputGainDb);
     }
-
-    private sealed class ToneSampleDecoder : ISampleDecoder
-    {
-        public DecodedSamples Decode(string path, CancellationToken cancellation)
-        {
-            const int rate = 48000;
-            var samples = new short[rate];
-            for (int index = 0; index < samples.Length; index++)
-            {
-                samples[index] = (short)Math.Round(
-                    0.25 * 32767.0 * Math.Sin(2.0 * Math.PI * 1000.0 * index / rate));
-            }
-            return new DecodedSamples(samples, rate);
-        }
-    }
 }

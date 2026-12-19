@@ -157,7 +157,7 @@ The analysis Review takes: offline BookNLP or online analysis.
 The LLM attribution source that reads chapter text through local speaker attribution and grounded linking.
 
 **Audio processing chain**:
-The fixed six-stage export filter: EQ, De-Ess, Compressor, Silence removal, Normalize, Fade-In.
+The fixed five-stage filter over each concatenated part: EQ, De-Ess, Compressor, Normalize, Fade-In. Silence removal trims each chunk's edges before concatenation.
 
 **Chunk gap**:
 The silence the export adds at a chunk seam, selected by the seam's kind.
