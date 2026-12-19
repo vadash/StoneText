@@ -112,6 +112,31 @@ internal sealed class ConversionRecoveryLedger
         }
     }
 
+    /// <summary>
+    /// Replaces the recorded entry of one chunk with its audited replacement take, so the
+    /// recovery record never carries two takes of one chunk and the next flush writes only the
+    /// take that survived verification.
+    /// </summary>
+    public void ReplaceChunk(RecoveryChunk entry)
+    {
+        lock (_lock)
+        {
+            int index = _chunks.FindIndex(candidate => candidate.ChunkIndex == entry.ChunkIndex);
+            if (index < 0)
+            {
+                _chunks.Add(entry);
+                _pendingChunks.Add(entry);
+                return;
+            }
+            _chunks[index] = entry;
+            int pending = _pendingChunks.FindIndex(candidate => candidate.ChunkIndex == entry.ChunkIndex);
+            if (pending >= 0)
+                _pendingChunks[pending] = entry;
+            else
+                _pendingChunks.Add(entry);
+        }
+    }
+
     public void CommitPart(RecoveryPart entry)
     {
         lock (_lock)

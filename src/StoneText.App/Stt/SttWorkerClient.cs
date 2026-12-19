@@ -22,6 +22,14 @@ public sealed record SttWorkerRunOptions : WorkerLaunchOptions
     public required TimeSpan CancelGracePeriod { get; init; }
 }
 
+/// <summary>One transcribe-only outcome: the transcript text, the measured audio duration, the
+/// device that ran it, and the ordered words the worker returned.</summary>
+public sealed record SttTranscribeOnlyResult(
+    string Transcript,
+    double DurationSeconds,
+    string Device,
+    IReadOnlyList<SttProtocol.SttWord> Words);
+
 public sealed record SttWorkerOutcome : WorkerRunOutcome<SttProtocol.SttWorkerEvent>
 {
     public SttWorkerOutcome(string correlationId, SttProtocol.SttWorkerEvent doneEvent, IReadOnlyList<SttProtocol.SttWord> words, IReadOnlyList<string> stderrTail)
@@ -41,16 +49,76 @@ public sealed record SttWorkerOutcome : WorkerRunOutcome<SttProtocol.SttWorkerEv
 /// transport inside the caller's kill-on-close job. Cancellation is its own outcome, thrown as
 /// <see cref="OperationCanceledException"/>; a transcription commits no file.
 /// </summary>
-public sealed class SttWorkerClient
+public sealed class SttWorkerClient : IDisposable
 {
     private readonly WorkerClientMachine _machine;
+    private readonly IWorkerTransport _transport;
+    private ResidentWorkerClient? _transcribeOnlySession;
 
     /// <summary>The started worker's pid, valid once a run has spawned its process.</summary>
     public int CurrentWorkerProcessId { get; private set; }
 
     public SttWorkerClient(JobObject job) : this(new ProcessWorkerTransport(job, ChildLaunchAttributes.Low)) { }
 
-    internal SttWorkerClient(IWorkerTransport transport) => _machine = new WorkerClientMachine(transport);
+    internal SttWorkerClient(IWorkerTransport transport)
+    {
+        _transport = transport;
+        _machine = new WorkerClientMachine(transport);
+    }
+
+    /// <summary>
+    /// Transcribes one audio file through the resident transcribe-only session: faster-whisper
+    /// alone, with no diarization, and the loaded model cached in the worker process across
+    /// requests. The first call opens the session from the options' launch facts; later calls
+    /// reuse it, so a batch of chunks pays the model load once. Disposing this client stops the
+    /// worker. Failures are the same typed STT failures <see cref="Run"/> throws.
+    /// </summary>
+    public async Task<SttTranscribeOnlyResult> TranscribeOnlyAsync(
+        SttWorkerRunOptions options, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return await Task.Run(() =>
+        {
+            ResidentWorkerClient session = _transcribeOnlySession ??= new ResidentWorkerClient(
+                _transport,
+                options,
+                SttProtocol.Version,
+                options.HandshakeTimeout,
+                options.TotalTimeout);
+            CurrentWorkerProcessId = session.CurrentProcessId;
+            WorkerClientDone done;
+            try
+            {
+                done = session.Send(
+                    options.RequestLine,
+                    options.CorrelationId,
+                    committedResultFile: null,
+                    cancellation,
+                    cancelLine: JsonCancel(options.CorrelationId),
+                    cancelGracePeriod: options.CancelGracePeriod);
+            }
+            catch (WorkerClientStopException stop)
+            {
+                throw Translate(stop, options, cancellation);
+            }
+            CurrentWorkerProcessId = session.CurrentProcessId;
+            SttProtocol.SttWorkerEvent? parsed = SttProtocol.Parse(done.DoneLine);
+            if (parsed?.Transcript is null || parsed.DurationSeconds is null)
+            {
+                throw new SttFailedException(
+                    $"STT worker reported completion without a transcript and duration. {Tail(done.StdErrTail)}",
+                    SttFailureKind.MalformedResponse);
+            }
+            IReadOnlyList<SttProtocol.SttWord> words =
+                parsed.Words is { ValueKind: System.Text.Json.JsonValueKind.Array }
+                    ? parsed.DecodedWords()
+                    : [];
+            return new SttTranscribeOnlyResult(
+                parsed.Transcript, parsed.DurationSeconds.Value, parsed.Device ?? "", words);
+        }, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    public void Dispose() => _transcribeOnlySession?.Dispose();
 
     public SttWorkerOutcome Run(SttWorkerRunOptions options, CancellationToken cancellation)
     {

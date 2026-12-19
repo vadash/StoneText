@@ -66,7 +66,8 @@ internal sealed class ReadyWorkflow
         int exportConcurrency = 4,
         ISampleDecoder? sampleDecoder = null,
         Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        Func<ISynthesisTranscriber?>? createSynthesisTranscriber = null)
     {
         IOpusPartEncoder shared = encoder ?? new ScriptedOpusEncoder();
         return BookWorkflowFixture.Open(
@@ -85,7 +86,8 @@ internal sealed class ReadyWorkflow
             () => shared,
             sampleDecoder: sampleDecoder,
             retryDelay: retryDelay ?? ZeroRetryDelay,
-            clock: clock);
+            clock: clock,
+            createSynthesisTranscriber: createSynthesisTranscriber);
     }
 
     public static ReadyWorkflow Create(
@@ -106,7 +108,8 @@ internal sealed class ReadyWorkflow
         ISampleDecoder? sampleDecoder = null,
         Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
         Func<DateTimeOffset>? clock = null,
-        Func<EpubBuilder, EpubBuilder>? bookBuilder = null)
+        Func<EpubBuilder, EpubBuilder>? bookBuilder = null,
+        Func<ISynthesisTranscriber?>? createSynthesisTranscriber = null)
     {
         IOpusPartEncoder shared = encoder ?? new ScriptedOpusEncoder();
         string dataRoot = Path.Combine(caseDirectory, "data");
@@ -132,7 +135,8 @@ internal sealed class ReadyWorkflow
             () => shared,
             sampleDecoder: sampleDecoder,
             retryDelay: retryDelay ?? ZeroRetryDelay,
-            clock: clock);
+            clock: clock,
+            createSynthesisTranscriber: createSynthesisTranscriber);
 
         EpubBuilder builder = bookBuilder?.Invoke(EpubBuilder.Book())
             ?? EpubBuilder.Book()

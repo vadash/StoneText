@@ -176,6 +176,13 @@ public sealed record ConversionStatus(
     public IReadOnlyList<string> PopKeptChunks { get; init; } = [];
 
     /// <summary>
+    /// The chunks whose every audited take failed synthesis verification, each labeled with its
+    /// chapter and chunk id. The lowest-WER take was kept; the stage line and the Activity dock
+    /// name them, so a garbled passage the listener will hear stays visible.
+    /// </summary>
+    public IReadOnlyList<string> AuditKeptChunks { get; init; } = [];
+
+    /// <summary>
     /// Every role switch to a fallback voice this attempt made, in order, naming the role and the
     /// fallback voice. The Activity dock warns once per entry, so a substitution never stays
     /// silent and a later recovery is not mistaken for a switch never made.
@@ -235,7 +242,7 @@ public sealed record ConversionStatus(
     /// carried a defect names those chunks for the same reason. Each suffix is empty when its
     /// fact does not apply.
     /// </summary>
-    public string StageText => CoreText + FallbackText + PopText;
+    public string StageText => CoreText + FallbackText + PopText + AuditText;
 
     /// <summary>
     /// The line the screen shows for a failed or stopped attempt, and the text the
@@ -323,6 +330,19 @@ public sealed record ConversionStatus(
             return FallbackChunks == 1
                 ? $" 1 chunk was voiced by its role's fallback voice ({roles})."
                 : $" {FallbackChunks} chunks were voiced by their roles' fallback voices ({roles}).";
+        }
+    }
+
+    private string AuditText
+    {
+        get
+        {
+            if (AuditKeptChunks.Count == 0)
+                return "";
+            string chunks = string.Join(", ", AuditKeptChunks);
+            return AuditKeptChunks.Count == 1
+                ? $" 1 chunk kept its lowest-WER take after synthesis verification failed ({chunks})."
+                : $" {AuditKeptChunks.Count} chunks kept their lowest-WER take after synthesis verification failed ({chunks}).";
         }
     }
 

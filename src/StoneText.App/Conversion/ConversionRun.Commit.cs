@@ -64,7 +64,9 @@ internal sealed partial class ConversionRun
         string destination,
         SynthesisProviderIdentity section,
         VoiceReference voice,
-        CommittedAudioFacts facts)
+        CommittedAudioFacts facts,
+        bool qualityRetried = false,
+        int attemptIndex = 0)
     {
         NativeAudioInfo info = facts.Measured;
 
@@ -93,22 +95,7 @@ internal sealed partial class ConversionRun
             RecoveryChunk? entry = null;
             try
             {
-                entry = new RecoveryChunk(
-                    chunk.ChunkId,
-                    chunk.Index,
-                    facts.InputFingerprint,
-                    section.ProviderId,
-                    voice.VoiceId,
-                    section.NativeFormat.Profile,
-                    section.RuntimeRevision,
-                    facts.RelativeNativePath,
-                    facts.ContentSha256,
-                    new RecoveryFormat(
-                        info.Container, info.SampleRateHz, info.Channels, info.TargetBitrateBps),
-                    info.DurationSeconds,
-                    facts.ActiveRmsDbfs,
-                    facts.PeakDbfs,
-                    facts.ActiveDurationSeconds);
+                entry = RecoveryEntryFor(chunk, section, voice, facts, info);
 
                 if (StopRequested)
                 {
@@ -129,7 +116,10 @@ internal sealed partial class ConversionRun
                     voice,
                     entry.ActiveRmsDbfs,
                     entry.PeakDbfs,
-                    entry.ActiveDurationSeconds);
+                    entry.ActiveDurationSeconds,
+                    facts.SpeakingRateCharsPerSecond,
+                    qualityRetried,
+                    attemptIndex);
                 _committedChunks[chunk.Index] = committed;
             }
             catch
@@ -149,6 +139,31 @@ internal sealed partial class ConversionRun
         }
         return true;
     }
+
+    /// <summary>The recovery entry one accepted take commits with: the frozen identity facts and
+    /// the measured format and loudness the record carries.</summary>
+    private static RecoveryChunk RecoveryEntryFor(
+        SynthesisChunk chunk,
+        SynthesisProviderIdentity section,
+        VoiceReference voice,
+        CommittedAudioFacts facts,
+        NativeAudioInfo info) =>
+        new(
+            chunk.ChunkId,
+            chunk.Index,
+            facts.InputFingerprint,
+            section.ProviderId,
+            voice.VoiceId,
+            section.NativeFormat.Profile,
+            section.RuntimeRevision,
+            facts.RelativeNativePath,
+            facts.ContentSha256,
+            new RecoveryFormat(
+                info.Container, info.SampleRateHz, info.Channels, info.TargetBitrateBps),
+            info.DurationSeconds,
+            facts.ActiveRmsDbfs,
+            facts.PeakDbfs,
+            facts.ActiveDurationSeconds);
 
     private void RecordFailure(Exception failure, SynthesisChunk chunk)
     {

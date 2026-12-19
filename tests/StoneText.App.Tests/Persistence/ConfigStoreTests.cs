@@ -51,6 +51,53 @@ public sealed partial class ConfigStoreTests
     }
 
     [Fact]
+    public void Missing_verify_synthesis_loads_flagged()
+    {
+        string directory = WriteConfig(DefaultPhonon);
+
+        AppConfig config = ConfigStore.Load(directory);
+
+        Assert.Equal(VerifySynthesisMode.Flagged, config.VerifySynthesis);
+    }
+
+    [Fact]
+    public void Verify_synthesis_modes_round_trip_through_save_and_load()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-verify-roundtrip");
+
+        foreach (VerifySynthesisMode mode in Enum.GetValues<VerifySynthesisMode>())
+        {
+            AppConfig config = ValidConfig(directory) with { VerifySynthesis = mode };
+            ConfigStore.Save(config, directory);
+            Assert.Equal(mode, ConfigStore.Load(directory).VerifySynthesis);
+        }
+    }
+
+    [Fact]
+    public void An_unknown_verify_synthesis_value_is_rejected_by_field()
+    {
+        string directory = WriteConfig(DefaultPhonon, verifySynthesis: "\"everything\"");
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains("verify_synthesis", error.Message, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Import_applies_a_valid_verify_synthesis_and_keeps_the_current_value_for_an_invalid_one()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-verify-import");
+        AppConfig current = ValidConfig(directory) with { VerifySynthesis = VerifySynthesisMode.Off };
+
+        ConfigImport accepted = ConfigStore.Import("""{ "verify_synthesis": "local" }""", current);
+        ConfigImport rejected = ConfigStore.Import("""{ "verify_synthesis": "everything" }""", current);
+
+        Assert.Equal(VerifySynthesisMode.Local, accepted.Config.VerifySynthesis);
+        Assert.Equal(VerifySynthesisMode.Off, rejected.Config.VerifySynthesis);
+    }
+
+    [Fact]
     public void Out_of_range_role_switch_gap_is_rejected_by_field()
     {
         string directory = WriteConfig(
@@ -110,7 +157,8 @@ public sealed partial class ConfigStoreTests
             new AppConfig(
                 Path.Combine(directory, "data"), 8, -1, 1, PhononDevice.Cpu, 1, 4, 48000, 7, 280, 650,
                 LogLevelSetting.Error, Array.Empty<VoicePreference>(), Array.Empty<RememberedVoice>(),
-                ChapterGapMs: 1500, HeadingGapMs: 1200, SceneBreakGapMs: 2000, RoleSwitchGapMs: 180),
+                ChapterGapMs: 1500, HeadingGapMs: 1200, SceneBreakGapMs: 2000, RoleSwitchGapMs: 180,
+                VerifySynthesis: VerifySynthesisMode.Flagged),
             config);
     }
 
@@ -487,6 +535,7 @@ public sealed partial class ConfigStoreTests
               ],
               "llm": { "concurrency": 2, "streaming_enabled": true },
               "stt": { "batch_size": 6, "pause_split_ms": 900, "top_speakers": 3, "min_clips_per_speaker": 4, "max_clips_per_speaker": 40 },
+              "verify_synthesis": "local",
               "mystery": 1
             }
             """;
@@ -526,9 +575,10 @@ public sealed partial class ConfigStoreTests
             TopSpeakers = 3,
             MinClipsPerSpeaker = 4,
             MaxClipsPerSpeaker = 40,
+            VerifySynthesis = VerifySynthesisMode.Local,
         };
 
-        Assert.Equal(28, imported.Applied);
+        Assert.Equal(29, imported.Applied);
         Assert.Equal(2, imported.Kept);
         Assert.Equal(3, imported.Ignored);
         Assert.Equal(
@@ -558,7 +608,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(0, imported.Applied);
-        Assert.Equal(30, imported.Kept);
+        Assert.Equal(31, imported.Kept);
         Assert.Equal(0, imported.Ignored);
         Assert.Equal(current.Voices, imported.Config.Voices);
         Assert.Equal(current.RememberedVoices, imported.Config.RememberedVoices);
@@ -592,7 +642,8 @@ public sealed partial class ConfigStoreTests
         string? voices = null,
         string? remembered = null,
         string? llm = null,
-        string? stt = null)
+        string? stt = null,
+        string? verifySynthesis = null)
     {
         string directory = WorkPaths.NewCaseDirectory("config-store");
         string schema = schemaVersion is null ? "" : $"\"schema_version\": {schemaVersion},";
@@ -602,6 +653,7 @@ public sealed partial class ConfigStoreTests
         string rememberedSuffix = remembered is null ? "" : $",\n  \"remembered_voices\": {remembered}";
         string llmSuffix = llm is null ? "" : $",\n  \"llm\": {llm}";
         string sttSuffix = stt is null ? "" : $",\n  \"stt\": {stt}";
+        string verifySuffix = verifySynthesis is null ? "" : $",\n  \"verify_synthesis\": {verifySynthesis}";
         File.WriteAllText(
             Path.Combine(directory, "config.json"),
             $$"""
@@ -611,7 +663,7 @@ public sealed partial class ConfigStoreTests
               "edge": {{edge}},
               "phonon": {{phonon}},
               "omnivoice": {{omniVoice}},
-              "export": {{export}}{{logSuffix}}{{voicesSuffix}}{{rememberedSuffix}}{{llmSuffix}}{{sttSuffix}}
+              "export": {{export}}{{logSuffix}}{{voicesSuffix}}{{rememberedSuffix}}{{llmSuffix}}{{sttSuffix}}{{verifySuffix}}
             }
             """);
         return directory;

@@ -38,7 +38,8 @@ internal static class BookWorkflowFixture
         ISampleDecoder? sampleDecoder = null,
         Func<ICalibreImporter>? importerFactory = null,
         Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
-        Func<DateTimeOffset>? clock = null) =>
+        Func<DateTimeOffset>? clock = null,
+        Func<StoneText.App.Conversion.ISynthesisTranscriber?>? createSynthesisTranscriber = null) =>
         new BookWorkflow(new BookWorkflowDependencies
         {
             DataRoot = dataRoot,
@@ -57,6 +58,7 @@ internal static class BookWorkflowFixture
             CreateImporter = importerFactory ?? (() => new TestEpubCalibreImporter()),
             RetryDelay = retryDelay,
             Clock = clock,
+            CreateSynthesisTranscriber = createSynthesisTranscriber,
         });
 
     /// <summary>Opens a workflow and imports one EPUB into it; the import result is discarded.</summary>

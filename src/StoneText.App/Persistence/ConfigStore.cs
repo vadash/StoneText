@@ -39,10 +39,11 @@ public static partial class ConfigStore
         "remembered_voices",
         "llm",
         "stt",
+        "verify_synthesis",
     };
 
     private const string SchemaEightShape =
-        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 280, "paragraph_gap_ms": 650, "chapter_gap_ms": 1500, "heading_gap_ms": 1200, "scene_break_gap_ms": 2000, "role_switch_gap_ms": 180 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "streaming_enabled": false }, "stt": { "batch_size": 4, "pause_split_ms": 800, "top_speakers": 5, "min_clips_per_speaker": 5, "max_clips_per_speaker": 50 } }""";
+        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 280, "paragraph_gap_ms": 650, "chapter_gap_ms": 1500, "heading_gap_ms": 1200, "scene_break_gap_ms": 2000, "role_switch_gap_ms": 180 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "streaming_enabled": false }, "stt": { "batch_size": 4, "pause_split_ms": 800, "top_speakers": 5, "min_clips_per_speaker": 5, "max_clips_per_speaker": 50 }, "verify_synthesis": "flagged" }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -256,6 +257,11 @@ public static partial class ConfigStore
             current.MaxClipsPerSpeaker,
             ref applied,
             ref kept);
+        VerifySynthesisMode verifySynthesis = Read(
+            () => RequireVerifySynthesis(root, path),
+            current.VerifySynthesis,
+            ref applied,
+            ref kept);
 
         return new ConfigImport(
             new AppConfig(
@@ -289,7 +295,8 @@ public static partial class ConfigStore
                 maxClipsPerSpeaker,
                 headingGapMs,
                 sceneBreakGapMs,
-                roleSwitchGapMs),
+                roleSwitchGapMs,
+                verifySynthesis),
             applied,
             kept,
             ignored);
@@ -341,6 +348,7 @@ public static partial class ConfigStore
                 min_clips_per_speaker = config.MinClipsPerSpeaker,
                 max_clips_per_speaker = config.MaxClipsPerSpeaker,
             },
+            ["verify_synthesis"] = VerifySynthesisModeNames.Name(config.VerifySynthesis),
         };
         if (config.Voices.Count > 0)
             document["voices"] = VoiceDocuments(config.Voices);
@@ -418,8 +426,35 @@ public static partial class ConfigStore
             OptionalSttInteger(root, path, "max_clips_per_speaker", 50, 1, 200),
             OptionalExportGapMs(root, path, "heading_gap_ms", 1200, 10000),
             OptionalExportGapMs(root, path, "scene_break_gap_ms", 2000, 10000),
-            OptionalExportGapMs(root, path, "role_switch_gap_ms", 180, 1000));
+            OptionalExportGapMs(root, path, "role_switch_gap_ms", 180, 1000),
+            OptionalVerifySynthesis(root, path));
     }
+    private static VerifySynthesisMode OptionalVerifySynthesis(JsonElement root, string path)
+    {
+        if (!root.TryGetProperty("verify_synthesis", out JsonElement value))
+            return VerifySynthesisMode.Flagged;
+        return VerifySynthesisValue(value, path);
+    }
+
+    private static VerifySynthesisMode RequireVerifySynthesis(JsonElement root, string path)
+    {
+        if (!root.TryGetProperty("verify_synthesis", out JsonElement value))
+            throw new BootstrapFailedException($"{path}: verify_synthesis is missing and keeps the current value.");
+        return VerifySynthesisValue(value, path);
+    }
+
+    private static VerifySynthesisMode VerifySynthesisValue(JsonElement value, string path)
+    {
+        string? raw = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        if (!VerifySynthesisModeNames.TryParse(raw, out VerifySynthesisMode mode))
+        {
+            string shown = raw ?? value.GetRawText();
+            throw new BootstrapFailedException(
+                $"{path}: verify_synthesis must be 'off', 'flagged', or 'local', not '{shown}'.");
+        }
+        return mode;
+    }
+
     private static int OptionalLlmConcurrency(JsonElement root, string path)
     {
         if (!root.TryGetProperty("llm", out JsonElement section))

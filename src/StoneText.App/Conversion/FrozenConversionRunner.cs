@@ -91,7 +91,8 @@ internal sealed record FrozenRunContext(
     CancellationTokenSource RunCancellation,
     FrozenConversionSink Report,
     Func<TimeSpan, CancellationToken, Task>? RetryDelay = null,
-    Func<DateTimeOffset>? Clock = null);
+    Func<DateTimeOffset>? Clock = null,
+    Func<ISynthesisTranscriber?>? CreateSynthesisTranscriber = null);
 
 /// <summary>
 /// One report of a frozen conversion run. Every member is a fact this one report settles; a null
@@ -112,7 +113,8 @@ internal sealed record FrozenConversionUpdate(
     bool? SynthesisSettled = null,
     PlannedPart? CommittedPart = null,
     string? PopKeptChunk = null,
-    FallbackChange? FallbackChange = null);
+    FallbackChange? FallbackChange = null,
+    string? AuditKeptChunk = null);
 
 /// <summary>The final counts of one finished frozen conversion run, reported once it returns.</summary>
 internal sealed record FrozenConversionOutcome(
@@ -145,6 +147,9 @@ internal sealed class FrozenConversionRunner
     // failed twice, so a resume never re-derives them from the cast.
     private readonly IReadOnlyDictionary<string, VoiceReference> _reserved;
     private bool _synthesisSettled;
+    // Fresh commits held back from the export pump while the post-synthesis audit runs, so a
+    // chapter is never exported from a take the audit is about to replace.
+    private List<CommittedChunk>? _bufferedFresh;
     // The commit gate serializes its callback, so the running count needs no more than a field.
     private int _committedChunks;
 
@@ -252,7 +257,14 @@ internal sealed class FrozenConversionRunner
                     popKept: OnChunkPopKept,
                     lexicon: _attempt.Lexicon ?? PronunciationLexicon.Empty,
                     retryDelay: _context.RetryDelay,
-                    fallbackChanged: OnFallbackChanged);
+                    fallbackChanged: OnFallbackChanged,
+                    createTranscriber: _context.CreateSynthesisTranscriber,
+                    verifySynthesis: VerifyMode());
+                if (_context.CreateSynthesisTranscriber is not null
+                    && VerifyMode() != VerifySynthesisMode.Off)
+                {
+                    _bufferedFresh = [];
+                }
             }
 
             if (run is null)
@@ -280,6 +292,22 @@ internal sealed class FrozenConversionRunner
                 catch (Exception ex)
                 {
                     synthesisError = ex;
+                }
+                if (synthesisError is null && _bufferedFresh is { } fresh)
+                {
+                    try
+                    {
+                        IReadOnlyList<CommittedChunk> audited = await run!
+                            .AuditFreshChunksAsync(fresh, OnAuditKeptChunk)
+                            .ConfigureAwait(false);
+                        foreach (CommittedChunk committed in audited)
+                            commits?.TryWrite(committed);
+                        _recovery.Write();
+                    }
+                    catch (Exception ex)
+                    {
+                        synthesisError = ex;
+                    }
                 }
                 try
                 {
@@ -385,7 +413,30 @@ internal sealed class FrozenConversionRunner
             TotalChunks: _attempt.Chunks.Count,
             FallbackChunks: _tally.Chunks,
             FallbackRoles: _tally.Roles));
-        commits.TryWrite(committed);
+        if (_bufferedFresh is { } buffered)
+            buffered.Add(committed);
+        else
+            commits.TryWrite(committed);
+    }
+
+    /// <summary>The verification mode the frozen checkpoint carries; a checkpoint written before
+    /// the audit existed reads as flagged.</summary>
+    private VerifySynthesisMode VerifyMode() =>
+        VerifySynthesisModeNames.TryParse(
+            _attempt.Snapshot.OutputPolicy.VerifySynthesis, out VerifySynthesisMode mode)
+            ? mode
+            : VerifySynthesisMode.Flagged;
+
+    /// <summary>
+    /// Reports one chunk whose every audited take failed verification and whose lowest-WER take
+    /// was kept. The label names its chapter and chunk so the Activity warning can do the same.
+    /// </summary>
+    private void OnAuditKeptChunk(SynthesisChunk chunk)
+    {
+        int ordinal = _plan.Chapters.FirstOrDefault(chapter => chapter.SpineIndex == chunk.SpineIndex)
+            ?.ChapterOrdinal ?? chunk.SpineIndex + 1;
+        Report(new FrozenConversionUpdate(
+            AuditKeptChunk: $"Chapter {ordinal} chunk {chunk.ChunkId}"));
     }
 
     /// <summary>

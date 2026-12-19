@@ -13,7 +13,10 @@ namespace StoneText.App.Conversion;
 /// to the new conversion pauses. Per-chunk leveling defaults to off in this record shape, so
 /// checkpoints written before it existed keep their historical part identity; Create defaults it
 /// to on for new conversions. Target loudness defaults to the legacy -20 LUFS in this record
-/// shape so old checkpoints keep their exact identity; Create defaults it to -17 LUFS.
+/// shape so old checkpoints keep their exact identity; Create defaults it to -17 LUFS. The
+/// synthesis verification mode defaults to <c>flagged</c> in this record shape, so a checkpoint
+/// written before the audit existed resumes with the flagged mode; it never takes part in the
+/// exported part identity, because verification shaped no encode.
 /// </summary>
 public sealed record OutputPolicy(
     string Container,
@@ -37,7 +40,8 @@ public sealed record OutputPolicy(
     int SceneBreakGapMs = 0,
     bool PerChunkLevelingEnabled = false,
     int RoleSwitchGapMs = 0,
-    double TargetLoudnessLufs = -20.0)
+    double TargetLoudnessLufs = -20.0,
+    string VerifySynthesis = "flagged")
 {
     public const string OpusContainer = "ogg_opus";
 
@@ -60,6 +64,12 @@ public sealed record OutputPolicy(
     public const double LegacyTargetLoudnessLufs = -20.0;
 
     public const double DefaultTargetLoudnessLufs = -17.0;
+
+    public const string VerifyOff = "off";
+
+    public const string VerifyFlagged = "flagged";
+
+    public const string VerifyLocal = "local";
 
     public const int MaximumBitrateBps = 256000;
 
@@ -106,7 +116,8 @@ public sealed record OutputPolicy(
         int sceneBreakGapMs = DefaultSceneBreakGapMs,
         int roleSwitchGapMs = DefaultRoleSwitchGapMs,
         bool perChunkLevelingEnabled = true,
-        double targetLoudnessLufs = DefaultTargetLoudnessLufs)
+        double targetLoudnessLufs = DefaultTargetLoudnessLufs,
+        string verifySynthesis = VerifyFlagged)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(nominalBitrateBps, MinimumBitrateBps, nameof(nominalBitrateBps));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(nominalBitrateBps, MaximumBitrateBps, nameof(nominalBitrateBps));
@@ -130,6 +141,8 @@ public sealed record OutputPolicy(
             targetLoudnessLufs, MinimumTargetLoudnessLufs, nameof(targetLoudnessLufs));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             targetLoudnessLufs, MaximumTargetLoudnessLufs, nameof(targetLoudnessLufs));
+        if (verifySynthesis is not (VerifyOff or VerifyFlagged or VerifyLocal))
+            throw new ArgumentOutOfRangeException(nameof(verifySynthesis), verifySynthesis, null);
         return new OutputPolicy(
             OpusContainer,
             VbrRateControl,
@@ -152,7 +165,8 @@ public sealed record OutputPolicy(
             sceneBreakGapMs,
             perChunkLevelingEnabled,
             roleSwitchGapMs,
-            targetLoudnessLufs);
+            targetLoudnessLufs,
+            verifySynthesis);
     }
 
     /// <summary>The silence after a chunk with this seam: the chapter gap after a chapter's last chunk, the heading gap after a chapter heading, the scene-break gap after an ornament, the paragraph gap after a paragraph break, the sentence gap after a sentence end, the role-switch gap after a mid-sentence speaker change, and no gap after anything else.</summary>

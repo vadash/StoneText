@@ -1,8 +1,11 @@
 """StoneText isolated speech-to-text worker.
 
-Serves one op, ``transcribe``, over the shared JSON-lines protocol: one request line names one
-merged audio file and the batch size, and the worker answers one ``done`` event carrying ordered
-words ``{text, start, end, speaker}``, or one ``error`` event with a named category.
+Serves two ops over the shared JSON-lines protocol. ``transcribe`` names one merged audio file
+and the batch size, and answers one ``done`` event carrying ordered words
+``{text, start, end, speaker}``, or one ``error`` event with a named category.
+``transcribe_only`` names one audio file and answers with the transcript text, the measured
+duration, and the device, running faster-whisper alone with no diarization; the worker stays
+resident across those requests and caches the loaded model in-process.
 
 The engine is staged so the two models never hold the device together: faster-whisper
 large-v3-turbo transcribes the file with word timestamps and is unloaded, then pyannote
@@ -29,8 +32,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from protocol import ProtocolError, ProtocolStream, parse_request, redirect_stdout_to_stderr
 
-# The one op this worker serves.
-OPS = ("transcribe",)
+# The ops this worker serves.
+OPS = ("transcribe", "transcribe_only")
 
 # The pinned transcription model: the CTranslate2 large-v3-turbo snapshot faster-whisper
 # resolves from the bundle's offline cache. There is no smaller fallback; a missing snapshot is
@@ -713,6 +716,70 @@ def transcribe_request(protocol_stream, request):
     protocol_stream.send("done", request["id"], words=words, device=device)
 
 
+# The transcribe-only model cache: one loaded engine per model name, reused across requests for
+# the life of this resident worker process. Diarization never enters this path.
+_TRANSCRIBE_ONLY_CACHE = {}
+
+
+def cached_transcribe_engine(model_name):
+    """Returns the cached (model, device) for the model, loading it on first use."""
+    if model_name not in _TRANSCRIBE_ONLY_CACHE:
+        _TRANSCRIBE_ONLY_CACHE[model_name] = load_engine(model_name)
+    return _TRANSCRIBE_ONLY_CACHE[model_name]
+
+
+def transcribe_only_file(path, batch_size):
+    """Transcribes one file with faster-whisper alone; returns (text, duration, device, words).
+
+    A CUDA run that fails after the model loaded evicts the cache and retries once on CPU, the
+    same single silent degradation the diarized pipeline makes. Silence yields an empty
+    transcript with its measured duration instead of a failure, because the caller judges the
+    words, not the engine.
+    """
+    duration = read_audio_duration(path)
+    model, device = cached_transcribe_engine(DEFAULT_MODEL)
+    try:
+        raw_words = transcribe_on(model, path, batch_size)
+    except TranscriptionFailure:
+        raise
+    except Exception as error:
+        if device == CPU_DEVICE:
+            raise TranscriptionFailure("transcription_failed", str(error)) from None
+        print("stt: CUDA transcription failed, retrying on CPU: %s" % error, file=sys.stderr)
+        _TRANSCRIBE_ONLY_CACHE.pop(DEFAULT_MODEL, None)
+        release_device_memory()
+        model, device = load_cpu_engine(DEFAULT_MODEL)
+        _TRANSCRIBE_ONLY_CACHE[DEFAULT_MODEL] = (model, device)
+        try:
+            raw_words = transcribe_on(model, path, batch_size)
+        except Exception as cpu_error:
+            raise TranscriptionFailure(
+                "transcription_failed", "%s (CPU fallback: %s)" % (error, cpu_error)
+            ) from None
+    try:
+        words = order_words(raw_words)
+    except TranscriptionFailure:
+        words = []
+    text = " ".join(word["text"] for word in words)
+    return text, duration, device, words
+
+
+def transcribe_only_request(protocol_stream, request):
+    audio = request.get("audio")
+    if not isinstance(audio, str) or not audio:
+        raise TranscriptionFailure("invalid_request", "transcribe_only needs an audio file path")
+    batch_size = read_batch_size(request)
+    text, duration, device, words = transcribe_only_file(audio, batch_size)
+    protocol_stream.send(
+        "done",
+        request["id"],
+        transcript=text,
+        duration_seconds=duration,
+        device=device,
+        words=words,
+    )
+
+
 def self_check():
     """Runs the staged engine over the vendored fixture and asserts its done-event shape."""
     fixture_directory = os.path.dirname(os.path.abspath(__file__))
@@ -775,8 +842,12 @@ def main(protocol_stream):
             print("protocol error: %s" % error, file=sys.stderr)
             protocol_stream.send("error", "", message=str(error))
             return 2
+        op = request.get("op")
         try:
-            transcribe_request(protocol_stream, request)
+            if op == "transcribe_only":
+                transcribe_only_request(protocol_stream, request)
+            else:
+                transcribe_request(protocol_stream, request)
         except TranscriptionFailure as failure:
             protocol_stream.send(
                 "error", request["id"], category=failure.category, message=failure.reason
@@ -787,7 +858,10 @@ def main(protocol_stream):
             protocol_stream.send(
                 "error", request["id"], category="transcription_failed", message=str(error)
             )
-        return 0
+        # The diarized op is one-shot and exits after its answer; transcribe_only keeps the
+        # session (and its cached model) alive until the client closes stdin.
+        if op != "transcribe_only":
+            return 0
 
 
 if __name__ == "__main__":

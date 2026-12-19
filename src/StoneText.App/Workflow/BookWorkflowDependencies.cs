@@ -67,6 +67,15 @@ internal sealed record BookWorkflowDependencies
     public Func<ISampleDecoder>? CreateSampleDecoder { get; init; }
 
     /// <summary>
+    /// Creates the Whisper transcriber the post-synthesis verification audit runs with, once per
+    /// audit phase. Called only after synthesis finished and released its provider workers, and
+    /// disposed before any regeneration starts. Null means the audit is not bound at all; the
+    /// production root binds the bundled STT worker and returns null with a warning when its
+    /// runtime is missing, so a conversion without STT simply skips verification.
+    /// </summary>
+    public Func<StoneText.App.Conversion.ISynthesisTranscriber?>? CreateSynthesisTranscriber { get; init; }
+
+    /// <summary>
     /// Replaces the catalog-revision capture the workflow uses to identify a synthesis. Null
     /// means the default, which reads the revisions from <see cref="Providers"/>; a test supplies
     /// a fixed identity instead of driving a provider catalog.

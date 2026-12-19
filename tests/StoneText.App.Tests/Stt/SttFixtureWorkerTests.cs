@@ -49,6 +49,44 @@ public sealed class SttFixtureWorkerTests
     }
 
     [Fact]
+    public async Task Transcribe_only_returns_transcript_and_duration_over_real_ipc_across_requests()
+    {
+        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
+        string caseDirectory = WorkPaths.NewCaseDirectory("stt-fixture-transcribe-only");
+        string temp = Path.Combine(caseDirectory, "tmp");
+        Directory.CreateDirectory(temp);
+        using var job = StoneText.App.ProcessControl.JobObject.CreateKillOnClose();
+        using var client = new SttWorkerClient(job);
+
+        for (int request = 0; request < 2; request++)
+        {
+            string correlationId = Guid.NewGuid().ToString("D");
+            var options = new SttWorkerRunOptions
+            {
+                PythonExecutable = python,
+                WorkerScript = Path.Combine(scripts, "stt_fixture_worker.py"),
+                WorkingDirectory = caseDirectory,
+                ChildEnvironment = new Dictionary<string, string> { ["TEMP"] = temp, ["TMP"] = temp },
+                RequestLine = SttProtocol.TranscribeOnlyRequest(
+                    correlationId, Path.Combine(caseDirectory, "chapter.wav")),
+                CorrelationId = correlationId,
+                HandshakeTimeout = TimeSpan.FromSeconds(20),
+                TotalTimeout = TimeSpan.FromSeconds(45),
+                ExitTimeout = TimeSpan.FromSeconds(60),
+                CancelGracePeriod = TimeSpan.FromSeconds(30),
+            };
+
+            SttTranscribeOnlyResult outcome = await client.TranscribeOnlyAsync(
+                options, CancellationToken.None);
+
+            Assert.Equal("Hello, world.", outcome.Transcript);
+            Assert.Equal(0.9, outcome.DurationSeconds);
+            Assert.Equal("fixture", outcome.Device);
+            Assert.Equal(2, outcome.Words.Count);
+        }
+    }
+
+    [Fact]
     public void Fixture_malformed_audio_is_a_named_category_over_real_ipc()
     {
         (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();

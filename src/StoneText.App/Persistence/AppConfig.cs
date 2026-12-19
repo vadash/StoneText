@@ -9,7 +9,9 @@ namespace StoneText.App.Persistence;
 /// pauses new conversions add after each chapter, chapter heading, scene break, and mid-sentence
 /// speaker change. The <c>stt</c> section is the same
 /// kind again: a document without it reads as batch size 4, an 800 ms pause split, the top 5
-/// speakers with at least 5 clips each, and at most 50 clips.
+/// speakers with at least 5 clips each, and at most 50 clips. The top-level
+/// <c>verify_synthesis</c> setting is the same kind again: a document without it reads as
+/// <c>flagged</c>, auditing only edge-rate or quality-retried chunks after synthesis.
 /// </summary>
 public sealed record AppConfig(
     string DataRoot,
@@ -42,4 +44,5 @@ public sealed record AppConfig(
     int MaxClipsPerSpeaker = 50,
     int HeadingGapMs = 1200,
     int SceneBreakGapMs = 2000,
-    int RoleSwitchGapMs = 180);
+    int RoleSwitchGapMs = 180,
+    VerifySynthesisMode VerifySynthesis = VerifySynthesisMode.Flagged);

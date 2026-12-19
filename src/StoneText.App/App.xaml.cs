@@ -13,6 +13,8 @@ using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
+using StoneText.App.Stt;
+using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
 
 namespace StoneText.App;
@@ -116,7 +118,8 @@ public partial class App : Application
             _bootstrap.Config.ChapterGapMs,
             _bootstrap.Config.HeadingGapMs,
             _bootstrap.Config.SceneBreakGapMs,
-            _bootstrap.Config.RoleSwitchGapMs);
+            _bootstrap.Config.RoleSwitchGapMs,
+            verifySynthesis: VerifySynthesisModeNames.Name(_bootstrap.Config.VerifySynthesis));
         // The Settings screen edits the record loaded above through one document; it never reads
         // config.json itself. The workflow reads the same document's bans when it plans a cast.
         var document = new ConfigDocument(_bootstrap.Config, AppContext.BaseDirectory);
@@ -137,6 +140,25 @@ public partial class App : Application
             // The commit gate's pop check reads the same bundled pair, resolved once per run; a
             // missing pair warns instead of failing a synthesis the export would prove anyway.
             CreateSampleDecoder = () => new BundledSampleDecoder(_bootstrap.Folder.ResolveFfmpeg()),
+            // The verification audit's Whisper session runs the bundled STT worker's
+            // transcribe-only op. A missing STT runtime warns and leaves the audit unbound,
+            // exactly like the sample decoder above, so synthesis never stops over a diagnostic.
+            CreateSynthesisTranscriber = () =>
+            {
+                var launch = new VoiceSttLaunch(folder.Root);
+                if (!File.Exists(launch.PythonExecutable) || !File.Exists(launch.WorkerScript))
+                {
+                    Log.Warning(
+                        "The STT runtime is missing ({PythonExecutable}, {WorkerScript}); synthesis verification is skipped.",
+                        launch.PythonExecutable,
+                        launch.WorkerScript);
+                    return null;
+                }
+                var job = JobObject.CreateKillOnClose();
+                var client = new SttWorkerClient(job);
+                return new SttSynthesisTranscriber(
+                    client, job, launch.PythonExecutable, launch.WorkerScript, launch.WorkingDirectory);
+            },
             ExcludedVoices = () => document.BannedReferences,
             RememberedVoices = () => document.RememberedVoices,
             PronunciationLexiconSource =

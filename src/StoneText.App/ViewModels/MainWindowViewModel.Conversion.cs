@@ -312,6 +312,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     private int _activityFallbackRecoveries;
 
+    private int _activityAuditKept;
+
     // Chunk commits arrive continuously; each visible sync is bounded to this interval, while
     // stage changes, part facts, and the settlement always publish.
     private static readonly TimeSpan ConversionProgressInterval = TimeSpan.FromMilliseconds(150);
@@ -374,10 +376,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             _activityFallbacks = 0;
             _activityFallbackSwitches = 0;
             _activityFallbackRecoveries = 0;
+            _activityAuditKept = 0;
         }
         if (Activity.CurrentRun?.Scope == StoneText.App.Activity.ActivityScope.Conversion)
         {
             NoteFallbackChanges(status);
+            NoteAuditKept(status);
             NoteCompletedParts(status);
         }
         if (status.Phase != _activityPhase)
@@ -510,6 +514,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                         ? " 1 chunk was voiced by its role's fallback voice."
                         : $" {status.FallbackChunks} chunks were voiced by their roles' fallback voices.";
                 }
+                if (status.AuditKeptChunks.Count > 0)
+                {
+                    completion += status.AuditKeptChunks.Count == 1
+                        ? " 1 chunk kept its lowest-WER take after synthesis verification failed."
+                        : $" {status.AuditKeptChunks.Count} chunks kept their lowest-WER take after synthesis verification failed.";
+                }
                 Activity.EndRun(
                     StoneText.App.Activity.ActivityKind.Note,
                     completion);
@@ -551,6 +561,22 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 StoneText.App.Activity.ActivityKind.Note,
                 StoneText.App.Activity.ActivityScope.Conversion,
                 $"Role {role} recovered and returned to its assigned voice.");
+        }
+    }
+
+    /// <summary>
+    /// Notes each chunk whose every audited take failed verification as a Warning naming its
+    /// chapter and chunk, so the garbled passage the listener will hear is never silent.
+    /// </summary>
+    private void NoteAuditKept(ConversionStatus status)
+    {
+        while (_activityAuditKept < status.AuditKeptChunks.Count)
+        {
+            string label = status.AuditKeptChunks[_activityAuditKept++];
+            Activity.Note(
+                StoneText.App.Activity.ActivityKind.Warning,
+                StoneText.App.Activity.ActivityScope.Conversion,
+                $"Synthesis verification kept the lowest-WER take for {label} after every audited take failed.");
         }
     }
 

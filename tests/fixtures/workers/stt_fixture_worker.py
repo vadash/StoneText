@@ -15,12 +15,33 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from protocol import ProtocolError, ProtocolStream, parse_request, redirect_stdout_to_stderr
 
-OPS = ("transcribe",)
+OPS = ("transcribe", "transcribe_only")
 
 WORDS = [
     {"text": "Hello,", "start": 0.0, "end": 0.42, "speaker": "SPEAKER_00"},
     {"text": "world.", "start": 0.42, "end": 0.9, "speaker": "SPEAKER_00"},
 ]
+
+
+def transcribe_only(stream, request):
+    correlation_id = request["id"]
+    audio = request.get("audio")
+    if not isinstance(audio, str) or not audio:
+        stream.send(
+            "error",
+            correlation_id,
+            category="invalid_request",
+            message="transcribe_only needs an audio file path",
+        )
+        return
+    stream.send(
+        "done",
+        correlation_id,
+        transcript="Hello, world.",
+        duration_seconds=0.9,
+        device="fixture",
+        words=WORDS,
+    )
 
 
 def transcribe(stream, request):
@@ -58,6 +79,9 @@ def main(stream):
             print("protocol error: %s" % error, file=sys.stderr)
             stream.send("error", "", message=str(error))
             return 2
+        if request.get("op") == "transcribe_only":
+            transcribe_only(stream, request)
+            continue
         transcribe(stream, request)
         return 0
 

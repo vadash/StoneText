@@ -10,6 +10,8 @@ public sealed partial class BookWorkflow
 {
     private int _popKeptChunks;
 
+    private int _auditKeptChunks;
+
     private int _fallbackSwitches;
 
     /// <summary>What one admitted attempt does: a fresh checkpoint, a resume, or cleanup alone.</summary>
@@ -62,6 +64,7 @@ public sealed partial class BookWorkflow
     {
         BookState.RunScope scope = _state.BeginConversionRun();
         Volatile.Write(ref _popKeptChunks, 0);
+        Volatile.Write(ref _auditKeptChunks, 0);
         Volatile.Write(ref _fallbackSwitches, 0);
         ConversionPhase phaseBeforePrepare = _state.ReadStatus().Phase;
         Stopwatch elapsed = Stopwatch.StartNew();
@@ -105,7 +108,8 @@ public sealed partial class BookWorkflow
                             RunCancellation: runCancellation,
                             Report: update => OnConversionUpdate(update, progress),
                             RetryDelay: _retryDelay,
-                            Clock: _clock);
+                            Clock: _clock,
+                            CreateSynthesisTranscriber: _createSynthesisTranscriber);
                         await RunFrozenConversionAsync(
                             run.Attempt,
                             context,
@@ -156,6 +160,13 @@ public sealed partial class BookWorkflow
                 Log.Warning(
                     "Conversion kept {PopKeptChunks} chunk(s) whose best playable attempt still carried a quality defect.",
                     popKept);
+            }
+            int auditKept = Volatile.Read(ref _auditKeptChunks);
+            if (auditKept > 0)
+            {
+                Log.Warning(
+                    "Conversion kept {AuditKeptChunks} chunk(s) at their lowest-WER take after every audited take failed synthesis verification.",
+                    auditKept);
             }
             int fallbackChunks = _state.ReadStatus().FallbackChunks;
             if (fallbackChunks > 0)
@@ -311,6 +322,8 @@ public sealed partial class BookWorkflow
             }
             if (update.PopKeptChunk is { } kept)
                 next = next with { PopKeptChunks = [.. next.PopKeptChunks, kept] };
+            if (update.AuditKeptChunk is { } auditKept)
+                next = next with { AuditKeptChunks = [.. next.AuditKeptChunks, auditKept] };
             if (update.SynthesisSettled is { } settled)
                 facts.ConversionSynthesisSettled = settled;
             facts.ConversionStatus = next;
@@ -328,6 +341,13 @@ public sealed partial class BookWorkflow
             Log.Debug(
                 "Chunk {ChunkId} kept its best playable attempt, which still carried a quality defect.",
                 chunkId);
+        }
+        if (update.AuditKeptChunk is { } auditKeptLabel)
+        {
+            Interlocked.Increment(ref _auditKeptChunks);
+            Log.Debug(
+                "{AuditKeptChunk} kept its lowest-WER take after every audited take failed synthesis verification.",
+                auditKeptLabel);
         }
         if (update.FallbackChange is { Recovered: false })
             Interlocked.Increment(ref _fallbackSwitches);

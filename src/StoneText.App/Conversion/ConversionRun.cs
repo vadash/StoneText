@@ -18,7 +18,10 @@ internal sealed record CommittedChunk(
     VoiceReference? Voice = null,
     double? ActiveRmsDbfs = null,
     double? PeakDbfs = null,
-    double? ActiveDurationSeconds = null);
+    double? ActiveDurationSeconds = null,
+    double? SpeakingRateCharsPerSecond = null,
+    bool QualityRetried = false,
+    int LastAttemptIndex = 0);
 
 /// <summary>
 /// The bounded synthesis run over the frozen checkpoint. Each participating provider's chunks
@@ -47,6 +50,8 @@ internal sealed partial class ConversionRun
     private readonly Func<TimeSpan, CancellationToken, Task> _retryDelay;
     private readonly Action<FallbackChange>? _fallbackChanged;
     private readonly PronunciationLexicon _lexicon;
+    private readonly Func<ISynthesisTranscriber?>? _createTranscriber;
+    private readonly VerifySynthesisMode _verifySynthesis;
 
     private readonly object _commitLock = new();
     private readonly object _committedCallbackLock = new();
@@ -71,7 +76,9 @@ internal sealed partial class ConversionRun
         Action<string>? popKept = null,
         PronunciationLexicon? lexicon = null,
         Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
-        Action<FallbackChange>? fallbackChanged = null)
+        Action<FallbackChange>? fallbackChanged = null,
+        Func<ISynthesisTranscriber?>? createTranscriber = null,
+        VerifySynthesisMode verifySynthesis = VerifySynthesisMode.Off)
     {
         _providers = providers;
         _chunks = chunks;
@@ -89,6 +96,8 @@ internal sealed partial class ConversionRun
         _retryDelay = retryDelay ?? (static (delay, token) => Task.Delay(delay, token));
         _fallbackChanged = fallbackChanged;
         _lexicon = lexicon ?? PronunciationLexicon.Empty;
+        _createTranscriber = createTranscriber;
+        _verifySynthesis = verifySynthesis;
         // The validation materialized these chunks, so every one already matches its snapshot
         // chunk. A committed index is never dispatched again, and the returned and reported
         // commit counts include it, so the run covers the whole snapshot even though it only

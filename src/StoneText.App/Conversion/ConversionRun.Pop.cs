@@ -66,7 +66,13 @@ internal sealed partial class ConversionRun
                 if (verdict is CommittedAudioVerdict.Accepted accepted)
                 {
                     return CommitAccepted(
-                        chunk, attempt.Destination, attempt.Section, attempt.Voice, accepted.Facts);
+                        chunk,
+                        attempt.Destination,
+                        attempt.Section,
+                        attempt.Voice,
+                        accepted.Facts,
+                        qualityRetried: sequence > 0 || staged.Count > 0,
+                        attemptIndex: attempt.AttemptIndex);
                 }
 
                 if (verdict is CommittedAudioVerdict.Repair { Playable: false } unplayable)
@@ -126,7 +132,9 @@ internal sealed partial class ConversionRun
             best.Attempt.Destination,
             best.Attempt.Section,
             best.Attempt.Voice,
-            best.Repair.Facts!);
+            best.Repair.Facts!,
+            qualityRetried: true,
+            attemptIndex: best.Attempt.AttemptIndex);
         if (committed)
             _popKept?.Invoke(chunk.ChunkId);
         return committed;

@@ -38,7 +38,10 @@ public static class SttProtocol
         string? Event,
         string? Message,
         string? Category,
-        JsonElement? Words)
+        JsonElement? Words,
+        string? Transcript = null,
+        double? DurationSeconds = null,
+        string? Device = null)
     {
         public bool IsProtocolMismatch => Protocol != Version;
 
@@ -109,6 +112,26 @@ public static class SttProtocol
         }
         parsed.DecodedWords();
         return parsed;
+    }
+
+    /// <summary>
+    /// One transcribe-only request line naming one audio file to transcribe without diarization:
+    /// faster-whisper alone answers with the transcript text, the measured duration, and the
+    /// device that ran it. The worker stays resident across these requests and caches its model.
+    /// </summary>
+    public static string TranscribeOnlyRequest(
+        string correlationId, string audioPath, int batchSize = DefaultBatchSize)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, MinBatchSize);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(batchSize, MaxBatchSize);
+        return JsonSerializer.Serialize(new
+        {
+            protocol = Version,
+            id = correlationId,
+            op = "transcribe_only",
+            audio = audioPath,
+            batch_size = batchSize,
+        });
     }
 
     /// <summary>
