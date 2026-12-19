@@ -49,10 +49,9 @@ Do not add a pass-through interface so a test can call a private step. If a rule
 ## Which layer owns which rule
 
 - A seam test owns logic, state transitions, and invariants over real files, and process lifetime against the job object: assigning, closing, and killing a worker it owns.
-- A smoke scenario owns only what a seam cannot see: the real WPF surface, UIA reachability, the published application's own process tree, and a real bundled binary.
-- A verdict is a pure function over recorded evidence.
+- A smoke probe owns only what a seam cannot see: the published self-contained portable bundle booting cleanly and talking to real OS, native, and hardware runtimes.
 
-A smoke criterion that restates a seam assertion is a defect in the smoke, not extra safety.
+A smoke probe that restates a seam assertion is a defect in the smoke, not extra safety.
 
 Test helpers call the seam under test, never mirror its logic locally — a mirror passes while disagreeing with the seam.
 

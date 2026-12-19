@@ -133,7 +133,7 @@ Fetch downloads that archive like any other pinned asset; the private release re
 The pin records the archive by URL, archive root, staged path, tool and library names, reported version, model file names and catalog; it records no hash and no size. Two inputs live in the workflow and must move with the toolkit: the kernels compile as C++17 (`NVCC_APPEND_FLAGS`), and the executable delay-loads the CUDA driver so `--version` starts without a display driver while synthesis still requires one.
 
 ## Where the files live
-`build/` root holds the three entry points, the test entry, `BuildKit.ps1`, and the pinned records. `build/core/` holds the build substrates every entry point loads — `ProcessRunner.ps1`, `Download.ps1` (the one downloader), and `HardLinks.ps1` — plus the smoke lane's `BuildParts.ps1`, `EvidenceRecorder.ps1`, `Verdicts.ps1`, `UiaDriver.ps1`, and `uia/` parts. `build/bundle/` holds the pinned artifacts and the worker staging: `WorkerInstall.ps1`, `PhononBundle.ps1`, `FfmpegBundle.ps1`, `CalibreBundle.ps1`, the `worker-install`, `rail`, and `phonon` parts. `build/verdicts/` holds the smoke verdict families. `build/phonon-cuda/` holds the CUDA pin composer and its self-test plus the entry point `.github/workflows/phonon-cuda.yml` runs. `build/smoke/` drives the built application, `build/tools/Set-GitHooks.ps1` installs the hook, and `build/patches/` owns the vendored patches.
+`build/` root holds the three entry points, the test entry, `BuildKit.ps1`, and the pinned records. `build/core/` holds the build substrates every entry point loads — `ProcessRunner.ps1`, `Download.ps1` (the one downloader), and `HardLinks.ps1`. `build/bundle/` holds the pinned artifacts and the worker staging: `WorkerInstall.ps1`, `PhononBundle.ps1`, `FfmpegBundle.ps1`, `CalibreBundle.ps1`, the `worker-install`, `rail`, and `phonon` parts. `build/phonon-cuda/` holds the CUDA pin composer and its self-test plus the entry point `.github/workflows/phonon-cuda.yml` runs. `build/smoke/` runs packaging and hardware probes against the published bundle, `build/tools/Set-GitHooks.ps1` installs the hook, and `build/patches/` owns the vendored patches.
 
 ## The work root
 
@@ -191,15 +191,3 @@ The script that builds the solution once, runs the test tiers, and owns the test
 
 **Source version**:
 The version in `Directory.Build.props` that stamps the assembly and the window title; it names no folder and never forces a relink.
-
-**Smoke sample**:
-The committed recording one smoke scenario declares as its proof.
-
-**Smoke mutation**:
-The one-field corruption of a smoke sample the verdict must fail.
-
-**Smoke verdict**:
-The pure function over recorded evidence that passes or fails one smoke scenario.
-
-**Proof drift**:
-One committed smoke sample, mutation, or verdict criterion that no longer matches the live app surface; the live surface wins by definition.
