@@ -1,6 +1,6 @@
 # StoneText
 
-StoneText turns one book at a time into an audiobook on Windows. The four numbered screens - Book, Review, Casting, Conversion - import a book, analyze its chapters for characters and dialogue (offline BookNLP or online LLM), review and merge the cast, assign voices from Edge, Phonon, or OmniVoice, and export chapter audio; an optional Carry-over brings a finished book's character voices into the next book by name. The app is C# WPF on .NET 10. Analysis and synthesis run in pinned CPython workers and native provider binaries, and the portable bundle ships its runtimes, models, and FFmpeg, so the machine needs no Python install.
+StoneText turns one book at a time into an audiobook on Windows. The four numbered screens - Book, Review, Casting, Conversion - import a book, analyze its chapters for characters and dialogue (offline BookNLP or online LLM), review and merge the cast, assign voices from Edge, Phonon, or OmniVoice, and export chapter audio (Ogg Opus parts or a single M4B audiobook); an optional Carry-over brings a finished book's character voices into the next book by name. The app is C# WPF on .NET 10. Analysis and synthesis run in pinned CPython workers and native provider binaries, and the portable bundle ships its runtimes, models, and FFmpeg, so the machine needs no Python install.
 
 ## Docs map
 

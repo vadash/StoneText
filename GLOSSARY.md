@@ -93,7 +93,7 @@ A provider automatic casting skips; its voices stay manually assignable.
 _Avoid_: disabled provider
 
 **Eligible voice**:
-A voice automatic casting may choose for a role under the accent selection, casting preference, multilingual mark, banned voices, reserved voices, and excluded providers in force; a child voice never enters a non-child role's pool while a child role's pool keeps every age; manual assignment is never eligibility.
+A voice automatic casting may choose for a role under the active accent, preference, age, multilingual, ban, reservation, and provider rules; manual assignment is never gated by eligibility.
 _Avoid_: available voice
 
 **Casting preference**:
@@ -139,7 +139,7 @@ _Avoid_: frozen request
 The conversion phase that turns committed synthesis chunks into final chapter parts.
 
 **Finalization**:
-The conversion phase that writes both metadata copies and leaves cleanup pending.
+The conversion phase that writes both metadata copies, packages the M4B audiobook when configured, and leaves cleanup pending.
 
 **Cleanup**:
 The conversion phase that removes one finalized conversion's work tree after the audio and metadata are safe.
@@ -183,7 +183,10 @@ _Avoid_: character
 One WAV file and its exact transcript sidecar that a custom voice offers for synthesis; a generated reference clip is a 5–9 second per-speaker assembly joined with exactly 300 ms of silence.
 
 **Golden clip**:
-The starred reference clip selected during voice creation to set loudness matching; schema-2 `voice.json` saves its filename as `golden_clip`, synthesis pins it on the normal attempt and rotates to other clips on retries, and older packages without a usable pointer fall back to the first usable clip in natural filename order.
+The starred reference clip selected during voice creation to set loudness matching and serve as the default pinned synthesis clip.
 
 **Voice package**:
 A custom voice's synthesis asset and metadata saved together.
+
+**Pronunciation lexicon**:
+A file-backed list of word or pattern respellings applied before speech synthesis without altering stored book text.

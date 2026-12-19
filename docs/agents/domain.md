@@ -17,8 +17,8 @@ A provider's wording can live in its vendored executable, not the repo: reproduc
 
 ## Field data
 
-The portable bundle keeps the app's run data beside the exe: `data/logs/stonetext-YYYYMMDD.log` and `data/work/<conversion-id>/` (`snapshot.json`, `recovery.json`, `native/`, `analysis/`). Query a generated JSON artifact instead of dumping it: `read <file>?q=.failure`.
-Live LLM probes run sequential, one in-flight request per entry, ~2s spacing; fan-out drops connections. Vendor reasoning switches live in `docs/research/llm-payload.md` (Nemotron `chat_template_kwargs`, OpenAI-shape `temperature`).
+The portable bundle keeps the app's run data beside the exe: `data/logs/stonetext-YYYYMMDD.log` and `data/work/<conversion-id>/` (`snapshot.json`, `recovery.json`, `native/`, `analysis/`, `anchors/`). Query a generated JSON artifact instead of dumping it: `read <file>?q=.failure`.
+Live LLM probes run sequential, one in-flight request per entry, ~2s spacing; fan-out drops connections.
 
 ## Glossary and decisions
 
