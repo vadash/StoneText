@@ -33,7 +33,10 @@ public sealed class PreviewLexiconTests
             new TtsCatalogResult([], "fixture-catalog", DateTimeOffset.UnixEpoch),
             ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10));
         var store = new PreviewStore(
-            new PreviewCache(dataRoot), new TtsProviderRegistry(provider), CastingViewModel.PreviewSentence);
+            new PreviewCache(dataRoot),
+            new TtsProviderRegistry(provider),
+            CastingViewModel.PreviewSentence,
+            () => PronunciationLexicon.Load(dataRoot));
         PreviewVoice voice = store.Describe(Aria, "pkg-1");
 
         store.Synthesize(voice, CancellationToken.None);

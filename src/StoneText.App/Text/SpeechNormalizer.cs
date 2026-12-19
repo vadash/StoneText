@@ -64,9 +64,13 @@ internal static partial class SpeechNormalizer
 
     private static string RomanMatch(Match match)
     {
-        if (!TryParseRoman(match.Groups["roman"].Value, out int value))
+        string prefix = match.Groups["prefix"].Value;
+        string roman = match.Groups["roman"].Value;
+        if (roman.Equals("I", StringComparison.OrdinalIgnoreCase) && char.IsLower(prefix[0]))
             return match.Value;
-        return match.Groups["prefix"].Value + " " + value.ToString(CultureInfo.InvariantCulture);
+        if (!TryParseRoman(roman, out int value))
+            return match.Value;
+        return prefix + " " + value.ToString(CultureInfo.InvariantCulture);
     }
 
     private static bool TryParseRoman(string text, out int value)

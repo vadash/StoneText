@@ -28,10 +28,10 @@ internal sealed class PreviewStore(
     PreviewCache cache,
     TtsProviderRegistry providers,
     string sentence,
-    PronunciationLexicon? lexicon = null)
+    Func<PronunciationLexicon>? lexiconSource = null)
 {
     private PronunciationLexicon ActiveLexicon() =>
-        lexicon ?? PronunciationLexicon.Load(Path.GetDirectoryName(cache.Root) ?? cache.Root);
+        lexiconSource?.Invoke() ?? PronunciationLexicon.Empty;
     /// <summary>
     /// The preview identity of one voice, or <see cref="PreviewUnavailableException"/> when the
     /// registry holds no usable description of its provider. The key carries the provider's

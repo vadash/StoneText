@@ -124,59 +124,31 @@ internal static partial class SpeechText
         return start == 0 && end == text.Length ? text : text[start..end];
     }
 
+    private static readonly (char Open, char Close)[] DelimiterPairs =
+    [
+        ('"', '"'),
+        ('\'', '\''),
+        ('*', '*'),
+        ('(', ')'),
+        ('[', ']'),
+        ('{', '}'),
+        ('\u201C', '\u201D'),
+        ('\u2018', '\u2019'),
+    ];
+
     private static bool IsUnmatchedCloser(string text, char closer)
     {
-        char? opener = closer switch
-        {
-            '"' => '"',
-            '\'' => '\'',
-            ')' => '(',
-            ']' => '[',
-            '}' => '{',
-            '*' => '*',
-            '\u201D' => '\u201C',
-            '\u2019' => '\u2018',
-            _ => null,
-        };
-        if (opener is null)
+        if (MatchingOpener(closer) is not { } opener)
             return false;
-        int opens = 0;
-        int closes = 0;
-        foreach (char value in text)
-        {
-            if (value == opener)
-                opens++;
-            if (value == closer)
-                closes++;
-        }
+        (int opens, int closes) = CountDelimiters(text, opener, closer);
         return closes > opens || (opener == closer && closes % 2 == 1);
     }
 
     private static bool IsUnmatchedOpener(string text, char opener)
     {
-        char? closer = opener switch
-        {
-            '"' => '"',
-            '\'' => '\'',
-            '(' => ')',
-            '[' => ']',
-            '{' => '}',
-            '*' => '*',
-            '\u201C' => '\u201D',
-            '\u2018' => '\u2019',
-            _ => null,
-        };
-        if (closer is null)
+        if (MatchingCloser(opener) is not { } closer)
             return false;
-        int opens = 0;
-        int closes = 0;
-        foreach (char value in text)
-        {
-            if (value == opener)
-                opens++;
-            if (value == closer)
-                closes++;
-        }
+        (int opens, int closes) = CountDelimiters(text, opener, closer);
         return opens > closes || (opener == closer && opens % 2 == 1);
     }
 
@@ -186,41 +158,54 @@ internal static partial class SpeechText
             return text;
         char first = text[0];
         char last = text[^1];
-        char? closer = first switch
-        {
-            '"' => '"',
-            '\'' => '\'',
-            '*' => '*',
-            '[' => ']',
-            '(' => ')',
-            '{' => '}',
-            _ => null,
-        };
-        if (closer is null || last != closer)
+        if (MatchingCloser(first) is not { } closer || last != closer)
             return text;
         if (first == last)
         {
             if (first == '\'')
             {
-                bool enclosing = Count(text, '\'') % 2 == 0
+                bool enclosing = CountDelimiters(text, '\'', '\'').Opens % 2 == 0
                     ? IsEnclosingSamePair(text, '\'')
                     : true;
                 return enclosing ? text[1..^1] : text;
             }
             return IsEnclosingSamePair(text, first) ? text[1..^1] : text;
         }
-        return IsEnclosingDistinctPair(text, first, closer.Value) ? text[1..^1] : text;
+        return IsEnclosingDistinctPair(text, first, closer) ? text[1..^1] : text;
     }
 
-    private static int Count(string text, char value)
+    private static char? MatchingCloser(char opener)
     {
-        int count = 0;
-        foreach (char current in text)
+        foreach ((char open, char close) in DelimiterPairs)
         {
-            if (current == value)
-                count++;
+            if (open == opener)
+                return close;
         }
-        return count;
+        return null;
+    }
+
+    private static char? MatchingOpener(char closer)
+    {
+        foreach ((char open, char close) in DelimiterPairs)
+        {
+            if (close == closer)
+                return open;
+        }
+        return null;
+    }
+
+    private static (int Opens, int Closes) CountDelimiters(string text, char opener, char closer)
+    {
+        int opens = 0;
+        int closes = 0;
+        foreach (char value in text)
+        {
+            if (value == opener)
+                opens++;
+            if (value == closer)
+                closes++;
+        }
+        return (opens, closes);
     }
 
     private static bool IsEnclosingSamePair(string text, char delimiter)

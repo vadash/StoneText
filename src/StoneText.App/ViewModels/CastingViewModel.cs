@@ -128,7 +128,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         _post = post ?? marshal;
         _activity = activity;
         _dispatcher = Dispatcher.CurrentDispatcher;
-        _store = new PreviewStore(new PreviewCache(workflow.DataRoot), providers, PreviewSentence);
+        _store = new PreviewStore(
+            new PreviewCache(workflow.DataRoot),
+            providers,
+            PreviewSentence,
+            () => PronunciationLexicon.Load(workflow.DataRoot));
         _priority = new PreviewWorkPriority();
         _warmup = CreateWarmup();
         _audition = new PreviewAudition(

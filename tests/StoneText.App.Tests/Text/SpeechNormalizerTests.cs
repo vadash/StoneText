@@ -18,6 +18,11 @@ public sealed class SpeechNormalizerTests
     [InlineData("King Louis XIV", "King Louis 14")]
     [InlineData("World War II", "World War 2")]
     [InlineData("I think I know", "I think I know")]
+    [InlineData("the book I read", "the book I read")]
+    [InlineData("the part I played", "the part I played")]
+    [InlineData("the act I saw", "the act I saw")]
+    [InlineData("Chapter I", "Chapter 1")]
+    [InlineData("Book I", "Book 1")]
     public void Roman_numerals_convert_only_in_a_context_that_names_them(string text, string expected)
     {
         Assert.Equal(expected, SpeechNormalizer.Normalize(text));

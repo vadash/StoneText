@@ -568,7 +568,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             if (_openFolder is not null && _openFolder(folder))
                 return;
         }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        catch (Exception failure)
         {
             Log.Error(failure, "Opening the pronunciation folder failed: {Message}", failure.Message);
         }

@@ -836,8 +836,9 @@ public partial class MainWindow : Window
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
             return true;
         }
-        catch (Exception)
+        catch (Exception failure)
         {
+            Serilog.Log.Error(failure, "Opening the folder failed: {Path}", path);
             return false;
         }
     }

@@ -50,17 +50,12 @@ internal sealed class PronunciationLexicon
 
     /// <summary>
     /// Loads the global lexicon under <paramref name="dataRoot"/>, or <see cref="Empty"/> when the
-    /// file does not exist. An existing file path or a path ending in <c>.json</c> is read directly
-    /// as a lexicon file.
+    /// file does not exist.
     /// </summary>
     public static PronunciationLexicon Load(string dataRoot)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataRoot);
-        string path = File.Exists(dataRoot)
-            || (dataRoot.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && !Directory.Exists(dataRoot))
-                ? dataRoot
-                : GlobalPath(dataRoot);
-        List<Entry> entries = ReadFile(path);
+        List<Entry> entries = ReadFile(GlobalPath(dataRoot));
         return entries.Count == 0 ? Empty : new PronunciationLexicon(entries);
     }
 

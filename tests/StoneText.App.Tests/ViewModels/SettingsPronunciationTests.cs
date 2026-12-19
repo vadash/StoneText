@@ -89,4 +89,20 @@ public sealed class SettingsPronunciationTests
 
         Assert.Equal(dataRoot, opened);
     }
+
+    [Fact]
+    public void Open_folder_command_reports_a_non_io_exception_on_the_status_line()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-pronunciation-open-failure");
+        DataRoot(directory);
+        SettingsViewModel settings = Settings(directory);
+        string? failure = null;
+        settings.FailureRecorded += message => failure = message;
+        settings.OpenFolder = _ => throw new InvalidOperationException("Shell refused.");
+
+        settings.OpenPronunciationFolderCommand.Execute(null);
+
+        Assert.Contains("could not be opened", settings.StatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(settings.StatusText, failure);
+    }
 }
