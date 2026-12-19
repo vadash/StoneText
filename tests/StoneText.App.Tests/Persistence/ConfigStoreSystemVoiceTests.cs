@@ -1,4 +1,5 @@
 using StoneText.App.Persistence;
+using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
 namespace StoneText.App.Tests.Persistence;
@@ -18,8 +19,7 @@ public sealed class ConfigStoreSystemVoiceTests
 
     private static AppConfig Load(string configJson)
     {
-        string directory = Path.Combine(Path.GetTempPath(), "stonetext-config-sys-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
+        string directory = WorkPaths.NewCaseDirectory("config-sys");
         try
         {
             File.WriteAllText(Path.Combine(directory, "config.json"), configJson);

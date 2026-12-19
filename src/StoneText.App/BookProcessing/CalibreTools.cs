@@ -197,14 +197,7 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
         var spineByHref = new Dictionary<string, EpubSpineItem>(StringComparer.Ordinal);
         foreach (EpubSpineItem item in package.Spine)
             spineByHref.TryAdd(item.Href, item);
-        var landmarksByHref = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (EpubLandmark landmark in package.Landmarks)
-        {
-            if (!landmarksByHref.TryGetValue(landmark.Href, out List<string>? types))
-                landmarksByHref[landmark.Href] = types = [];
-            if (!types.Contains(landmark.Type))
-                types.Add(landmark.Type);
-        }
+        Dictionary<string, List<string>> landmarksByHref = package.LandmarksByHref();
 
         var tocByTitle = new Dictionary<string, Queue<string>>(StringComparer.Ordinal);
         foreach (EpubTocEntry entry in package.TocEntries)
@@ -223,7 +216,7 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
                 && tocByTitle.TryGetValue(chapter.Title, out Queue<string>? tocHrefs)
                 && tocHrefs.Count > 0)
                 href = tocHrefs.Dequeue();
-            else if (index < package.Spine.Count)
+            else if (chapters.Count == package.Spine.Count && index < package.Spine.Count)
                 href = package.Spine[index].Href;
             if (href is null)
             {

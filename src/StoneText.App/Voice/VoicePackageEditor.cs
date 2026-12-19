@@ -102,6 +102,8 @@ internal sealed class VoicePackageEdit
     /// <summary>The saved golden reference clip filename; null when the package has none or the clip is removed.</summary>
     public string? GoldenClip { get; set; }
 
+    public string? Age { get; set; } = null;
+
     public IList<VoicePackageClipEdit> Clips { get; }
 
     internal string Provider { get; }
@@ -254,6 +256,7 @@ internal sealed class VoicePackageEditor
         {
             CatalogVoiceId = inspected.VoiceId,
             AccentCode = inspected.Metadata?.AccentCode,
+            Age = inspected.Metadata?.Age,
         };
     }
 
@@ -295,6 +298,7 @@ internal sealed class VoicePackageEditor
             CatalogVoiceId = Path.GetFileName(folder),
             AccentCode = package.Metadata?.AccentCode,
             GoldenClip = package.Metadata?.GoldenClip,
+            Age = package.Metadata?.Age,
         };
     }
 
@@ -323,7 +327,8 @@ internal sealed class VoicePackageEditor
             edit.Accent,
             edit.Note ?? "",
             phonon ? edit.AccentCode : null,
-            phonon ? null : RetainedGoldenClip(edit));
+            phonon ? null : RetainedGoldenClip(edit),
+            edit.Age);
         // The folder schema has one codec: the accent is the raw code when set (FR), the enum word
         // otherwise — never the stock conversion shape, which would split the accent in two keys.
         byte[] metadataBytes = VoicePackageMetadataJson.Serialize(metadata);

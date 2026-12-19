@@ -197,8 +197,8 @@ internal sealed partial class ConversionExportRun
             LoudnormPostChainFilter = twoPass ? AudioChainFilter.BuildAfterNormalize(policy) : "",
             TargetLoudnessLufs = policy.TargetLoudnessLufs,
             TrimChunkEdges = policy.SilenceRemovalEnabled,
-            Album = IsM4bAac ? null : AlbumFor(),
-            Artist = IsM4bAac ? null : ArtistFor(),
+            Album = IsM4bAac ? null : _snapshot.Book.EffectiveAlbum,
+            Artist = IsM4bAac ? null : _snapshot.Book.EffectiveArtist,
             ChapterTitle = IsM4bAac ? null : ChapterTitleFor(chapter, part),
             TrackTotal = IsM4bAac ? null : _plan.TotalParts,
             CoverImagePath = IsM4bAac ? null : CoverPathFor(),
@@ -271,12 +271,6 @@ internal sealed partial class ConversionExportRun
         }
     }
 
-    /// <summary>The frozen book title the encoder writes as the album tag; a book with no declared
-    /// title albums under its file stem.</summary>
-    private string AlbumFor() => _snapshot.Book.EffectiveAlbum;
-
-    private string? ArtistFor() => _snapshot.Book.EffectiveArtist;
-
     /// <summary>The human chapter title for one part, naming its part when the chapter split.</summary>
     private static string? ChapterTitleFor(PlannedChapter chapter, PlannedPart part)
     {
@@ -299,8 +293,8 @@ internal sealed partial class ConversionExportRun
         : new PartTagExpectation(
             ChapterTitleFor(chapter, part) ?? part.FileStem,
             part.TrackNumber,
-            AlbumFor(),
-            ArtistFor(),
+            _snapshot.Book.EffectiveAlbum,
+            _snapshot.Book.EffectiveArtist,
             _plan.TotalParts,
             CoverPathFor() is not null);
 

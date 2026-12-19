@@ -46,6 +46,10 @@ public sealed record CastRole(
         CastRoleKind.FallbackMale => "fallback-male",
         _ => CharacterId ?? throw new InvalidOperationException("A character role carries a character id."),
     };
+
+    internal bool IsSystemRole => Kind == CastRoleKind.Character
+        && (string.Equals(DisplayName, "System", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(CharacterId, "System", StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>How a voice assignment was produced: an explicit user choice, or a choice a randomize
@@ -137,9 +141,7 @@ internal static class CastReset
         var assignments = new Dictionary<string, CastAssignment>(kept, StringComparer.Ordinal);
         foreach (CastRole role in roles)
         {
-            bool isSystemCharacter = role.Kind == CastRoleKind.Character
-                && (string.Equals(role.DisplayName, "System", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(role.CharacterId, "System", StringComparison.OrdinalIgnoreCase));
+            bool isSystemCharacter = role.IsSystemRole;
             if ((role.Kind == CastRoleKind.Character && !isSystemCharacter) || assignments.ContainsKey(role.RoleKey))
                 continue;
             RememberedVoice? choice = remembered.FirstOrDefault(candidate =>

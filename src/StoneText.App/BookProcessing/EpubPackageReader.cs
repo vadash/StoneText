@@ -32,6 +32,20 @@ internal sealed record EpubPackage(
     IReadOnlyList<EpubExtractedChapter> Chapters)
 {
     public static EpubPackage Empty { get; } = new(null, null, null, null, null, [], [], [], []);
+
+    internal Dictionary<string, List<string>> LandmarksByHref()
+    {
+        var landmarksByHref = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (EpubLandmark landmark in Landmarks)
+        {
+            if (!landmarksByHref.TryGetValue(landmark.Href, out List<string>? types))
+                landmarksByHref[landmark.Href] = types = [];
+            if (!types.Contains(landmark.Type))
+                types.Add(landmark.Type);
+        }
+
+        return landmarksByHref;
+    }
 }
 
 /// <summary>
@@ -68,8 +82,10 @@ internal static class EpubPackageReader
         IReadOnlyList<EpubSpineItem> spine = ReadSpine(package, manifest, out string? tocId);
         (IReadOnlyList<EpubTocEntry> tocEntries, IReadOnlyList<EpubLandmark> landmarks) =
             ReadNavigation(archive, manifest, tocId);
-        IReadOnlyList<EpubExtractedChapter> chapters = ExtractChapters(archive, manifest, spine, tocId, tocEntries, landmarks);
-        return new EpubPackage(title, author, language, publisher, cover, tocEntries, landmarks, spine, chapters);
+        var epubPackage = new EpubPackage(title, author, language, publisher, cover, tocEntries, landmarks, spine, []);
+        IReadOnlyList<EpubExtractedChapter> chapters = ExtractChapters(
+            archive, manifest, spine, tocId, tocEntries, epubPackage.LandmarksByHref());
+        return epubPackage with { Chapters = chapters };
     }
 
     private sealed record ManifestItem(
@@ -307,19 +323,11 @@ internal static class EpubPackageReader
         IReadOnlyList<EpubSpineItem> spine,
         string? tocId,
         IReadOnlyList<EpubTocEntry> tocEntries,
-        IReadOnlyList<EpubLandmark> landmarks)
+        Dictionary<string, List<string>> landmarksByHref)
     {
         var tocByHref = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (EpubTocEntry entry in tocEntries)
             tocByHref.TryAdd(entry.Href, entry.Title);
-        var landmarksByHref = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (EpubLandmark landmark in landmarks)
-        {
-            if (!landmarksByHref.TryGetValue(landmark.Href, out List<string>? types))
-                landmarksByHref[landmark.Href] = types = [];
-            if (!types.Contains(landmark.Type))
-                types.Add(landmark.Type);
-        }
 
         var chapters = new List<EpubExtractedChapter>();
         foreach (EpubSpineItem item in spine)

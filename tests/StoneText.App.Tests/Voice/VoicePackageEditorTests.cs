@@ -113,6 +113,37 @@ public sealed class VoicePackageEditorTests
     }
 
     [Fact]
+    public void Saving_a_custom_voice_preserves_its_age()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-edit-age");
+        string folder = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "voice.json"), """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator",
+              "gender": "female",
+              "accent": "us",
+              "age": "young",
+              "note": "A warm voice."
+            }
+            """);
+        File.WriteAllBytes(Path.Combine(folder, "clip-000002.wav"), Pcm16Wav.Encode(new short[4800]));
+        File.WriteAllText(Path.Combine(folder, "clip-000002.txt"), "Hello.");
+        var editor = new VoicePackageEditor(area);
+        VoicePackageEdit edit = editor.Load("narrator");
+        Assert.Equal("young", edit.Age);
+        edit.Name = "Renamed";
+
+        editor.Save(edit);
+
+        using JsonDocument saved = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "voice.json")));
+        Assert.Equal("young", saved.RootElement.GetProperty("age").GetString());
+        Assert.Equal("young", editor.Load("narrator").Age);
+    }
+
+    [Fact]
     public void Save_refuses_removing_the_last_usable_clip()
     {
         string area = WorkPaths.NewCaseDirectory("voice-edit-last-clip");

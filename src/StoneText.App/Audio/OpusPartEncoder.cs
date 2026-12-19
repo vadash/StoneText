@@ -499,11 +499,11 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     /// </summary>
     internal static void WriteMetadataFile(PartEncodingRequest request, string path)
     {
-        var lines = new List<string> { ";FFMETADATA1", "title=" + EscapeMetadata(request.EffectiveTitle) };
+        var lines = new List<string> { ";FFMETADATA1", "title=" + FfMetadata.Escape(request.EffectiveTitle) };
         if (!string.IsNullOrWhiteSpace(request.Album))
-            lines.Add("album=" + EscapeMetadata(request.Album.Trim()));
+            lines.Add("album=" + FfMetadata.Escape(request.Album.Trim()));
         if (!string.IsNullOrWhiteSpace(request.Artist))
-            lines.Add("artist=" + EscapeMetadata(request.Artist.Trim()));
+            lines.Add("artist=" + FfMetadata.Escape(request.Artist.Trim()));
         lines.Add("track=" + request.TrackNumber.ToString(CultureInfo.InvariantCulture));
         if (request.TrackTotal is { } trackTotal)
             lines.Add("tracktotal=" + trackTotal.ToString(CultureInfo.InvariantCulture));
@@ -516,15 +516,6 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         }
         File.WriteAllLines(path, lines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
-
-    private static string EscapeMetadata(string value) => value
-        .Replace("\\", "\\\\", StringComparison.Ordinal)
-        .Replace("=", "\\=", StringComparison.Ordinal)
-        .Replace(";", "\\;", StringComparison.Ordinal)
-        .Replace("#", "\\#", StringComparison.Ordinal)
-        .Replace("\r\n", "\\n", StringComparison.Ordinal)
-        .Replace("\r", "\\n", StringComparison.Ordinal)
-        .Replace("\n", "\\n", StringComparison.Ordinal);
 
     private void RunEncode(PartEncodingRequest request, string graphPath, CancellationToken cancellation)
     {

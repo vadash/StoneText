@@ -48,7 +48,23 @@ public sealed class CastingVoicePreferencesTests
         ConfigDocument Document,
         CastingViewModel Casting);
 
-    private static Screen NewScreen(string name, params VoicePreference[] voices)
+    private const string SystemCannedJson = """
+        {"characters":[
+          {"character_id":"System","display_name":"System","passage_count":2,"aliases":[],
+           "samples":["\"Hello,\"","\"Why?\""],
+           "spans":[{"spine_index":0,"char_start":26,"char_end":34},
+                    {"spine_index":1,"char_start":26,"char_end":32}],
+           "pronouns":{"he":1,"his":1}}
+        ]}
+        """;
+
+    private static Screen NewScreen(string name, string cannedJson, params VoicePreference[] voices) =>
+        NewScreenCore(name, cannedJson, voices);
+
+    private static Screen NewScreen(string name, params VoicePreference[] voices) =>
+        NewScreenCore(name, CannedJson, voices);
+
+    private static Screen NewScreenCore(string name, string cannedJson, VoicePreference[] voices)
     {
         string caseDirectory = WorkPaths.NewCaseDirectory(name);
         string dataRoot = Path.Combine(caseDirectory, "data");
@@ -65,8 +81,8 @@ public sealed class CastingVoicePreferencesTests
                 .Build(caseDirectory, "voices.epub"),
             (job, _, _, _) =>
             {
-                File.WriteAllText(job.ResultFile, CannedJson);
-                return AnalysisResult.FromJson(CannedJson, job.ResultFile);
+                File.WriteAllText(job.ResultFile, cannedJson);
+                return AnalysisResult.FromJson(cannedJson, job.ResultFile);
             },
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
@@ -294,6 +310,23 @@ public sealed class CastingVoicePreferencesTests
         Assert.Contains("\"remembered_voices\": [", text, StringComparison.Ordinal);
         Assert.Contains("\"role\": \"narrator\"", text, StringComparison.Ordinal);
         Assert.Equal(Aria, screen.Workflow.ReadSnapshot().Cast.StateOf(narrator.Role)?.Assignment?.Voice);
+    }
+
+    [Fact]
+    public void Assigning_the_system_character_remembers_the_system_voice()
+    {
+        Screen screen = NewScreen("voice-remember-system", SystemCannedJson);
+        CastingViewModel casting = screen.Casting;
+        CastRoleRowViewModel system = casting.RoleRows.Single(row =>
+            row.Kind == CastRoleKind.Character && row.Role.DisplayName == "System");
+
+        casting.SelectedRoleRow = system;
+        casting.SelectedRow = Row(casting, Aria);
+
+        Assert.Equal(
+            new RememberedVoice("system", Aria.Provider, Aria.VoiceId),
+            Assert.Single(screen.Document.RememberedVoices));
+        Assert.Equal(Aria, screen.Workflow.ReadSnapshot().Cast.StateOf(system.Role)?.Assignment?.Voice);
     }
 
     [Fact]

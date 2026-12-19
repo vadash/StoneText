@@ -141,8 +141,8 @@ internal static class ChapterPartPlanner
                 trackNumber + draft.Chunks.Length,
                 snapshot.OutputPolicy,
                 paths,
-                AlbumOf(snapshot),
-                ArtistOf(snapshot),
+                snapshot.Book.EffectiveAlbum,
+                snapshot.Book.EffectiveArtist,
                 draft.Title,
                 CoverOf(snapshot, paths.TempDirectory));
             List<SynthesisChunk[]> runs = FitCommandLineBudget(draft.Chunks, draft.PartCount, budget);
@@ -217,8 +217,8 @@ internal static class ChapterPartPlanner
                 part.TrackNumber,
                 snapshot.OutputPolicy,
                 PathsFor(snapshot, PlanningFallbackDataRoot),
-                AlbumOf(snapshot),
-                ArtistOf(snapshot),
+                snapshot.Book.EffectiveAlbum,
+                snapshot.Book.EffectiveArtist,
                 snapshot.Chapters.FirstOrDefault(chapter => chapter.SpineIndex == part.SpineIndex)?.Title,
                 CoverOf(snapshot, PathsFor(snapshot, PlanningFallbackDataRoot).TempDirectory)));
 
@@ -324,10 +324,6 @@ internal static class ChapterPartPlanner
     }
 
     private static string PartExtension(OutputPolicy policy) => policy.IsM4bAac ? ".m4a" : ".opus";
-
-    private static string AlbumOf(ConversionSnapshot snapshot) => snapshot.Book.EffectiveAlbum;
-
-    private static string? ArtistOf(ConversionSnapshot snapshot) => snapshot.Book.EffectiveArtist;
 
     private static string? CoverOf(ConversionSnapshot snapshot, string tempDirectory) =>
         string.IsNullOrEmpty(snapshot.Book.CoverImagePath)

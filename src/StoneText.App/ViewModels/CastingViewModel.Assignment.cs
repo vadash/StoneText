@@ -363,7 +363,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             return false;
         }
         AssignmentProblemText = "";
-        if (role.Kind != CastRoleKind.Character)
+        if (role.Kind != CastRoleKind.Character || role.IsSystemRole)
             RememberVoice(role, voice);
         return true;
     }
@@ -376,7 +376,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     {
         try
         {
-            _document.SetRememberedVoice(role.RoleKey, voice);
+            _document.SetRememberedVoice(role.IsSystemRole ? "system" : role.RoleKey, voice);
         }
         catch (BootstrapFailedException failure)
         {

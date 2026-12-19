@@ -377,6 +377,47 @@ public sealed class CalibreToolsTests
             });
     }
 
+    [Fact]
+    public void Import_fallback_skipped_illustration_chapter_does_not_shift_spine_enrichment()
+    {
+        var book = EpubBuilder.Book()
+            .AddChapterParagraphs("Text/illus.xhtml", "Illustration", ["A plate."])
+            .AddRawDocument("Text/ch01.xhtml",
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Broken</title></head><body><h1>Chapter 1</h1><p>Unclosed paragraph.</body></html>
+                """)
+            .AddChapterParagraphs("Text/ch02.xhtml", "Chapter 2", ["Second body."])
+            .SetSpineOrder("Text/illus.xhtml", "Text/ch01.xhtml", "Text/ch02.xhtml")
+            .SetTocOrder("Text/illus.xhtml", "Text/ch01.xhtml", "Text/ch02.xhtml")
+            .WithNonLinear("Text/illus.xhtml")
+            .AddLandmark("bodymatter", "Text/illus.xhtml", "Start")
+            .AddLandmark("toc", "Text/ch01.xhtml", "Contents");
+        var arranged = ArrangeEpubFixture(book,
+            "Chapter 1\n\nFirst body.\n\nChapter 2\n\nSecond body.",
+            "\tDetected chapter: Chapter 1\n\tDetected chapter: Chapter 2\n",
+            ["Cover", "Chapter One", "Chapter Two"]);
+        var importer = new CalibreImporter(arranged.Tools);
+
+        CalibreImportResult result = importer.Import(arranged.InputPath, arranged.WorkDirectory, CancellationToken.None);
+
+        Assert.True(File.Exists(Path.Combine(arranged.WorkDirectory, "calibre", "capture.json")),
+            "the converter is the fallback for a malformed EPUB");
+        Assert.Collection(result.Chapters,
+            first =>
+            {
+                Assert.Equal("Chapter 1", first.Title);
+                Assert.True(first.Linear);
+                Assert.Null(first.LandmarkTypes);
+            },
+            second =>
+            {
+                Assert.Equal("Chapter 2", second.Title);
+                Assert.True(second.Linear);
+                Assert.Null(second.LandmarkTypes);
+            });
+    }
+
     private static (CalibreTools Tools, string InputPath, string WorkDirectory) ArrangeEpubFixture(
         EpubBuilder book,
         string output,

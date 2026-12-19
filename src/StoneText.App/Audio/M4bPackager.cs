@@ -43,6 +43,18 @@ internal interface IM4bPackager : IDisposable
     M4bVerification Package(M4bPackageRequest request, CancellationToken cancellation);
 }
 
+internal static class FfMetadata
+{
+    internal static string Escape(string value) => value
+        .Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace("=", "\\=", StringComparison.Ordinal)
+        .Replace(";", "\\;", StringComparison.Ordinal)
+        .Replace("#", "\\#", StringComparison.Ordinal)
+        .Replace("\r\n", "\\n", StringComparison.Ordinal)
+        .Replace("\r", "\\n", StringComparison.Ordinal)
+        .Replace("\n", "\\n", StringComparison.Ordinal);
+}
+
 /// <summary>
 /// The pure ffmetadata document of one M4B book. Chapter timestamps aggregate every part of a
 /// chapter into one marker, so a split chapter stays one chapter in the player and the markers
@@ -83,29 +95,20 @@ internal static class M4bFfMetadata
     {
         var text = new StringBuilder();
         text.Append(";FFMETADATA1\n");
-        text.Append("title=").Append(Escape(metadata.Title)).Append('\n');
+        text.Append("title=").Append(FfMetadata.Escape(metadata.Title)).Append('\n');
         if (!string.IsNullOrWhiteSpace(metadata.Artist))
-            text.Append("artist=").Append(Escape(metadata.Artist.Trim())).Append('\n');
-        text.Append("album=").Append(Escape(metadata.Album)).Append('\n');
+            text.Append("artist=").Append(FfMetadata.Escape(metadata.Artist.Trim())).Append('\n');
+        text.Append("album=").Append(FfMetadata.Escape(metadata.Album)).Append('\n');
         foreach (M4bChapter chapter in metadata.Chapters)
         {
             text.Append("[CHAPTER]\n");
             text.Append("TIMEBASE=1/1000\n");
             text.Append("START=").Append(chapter.StartMs.ToString(CultureInfo.InvariantCulture)).Append('\n');
             text.Append("END=").Append(chapter.EndMs.ToString(CultureInfo.InvariantCulture)).Append('\n');
-            text.Append("title=").Append(Escape(chapter.Title)).Append('\n');
+            text.Append("title=").Append(FfMetadata.Escape(chapter.Title)).Append('\n');
         }
         return text.ToString();
     }
-
-    private static string Escape(string value) => value
-        .Replace("\\", "\\\\", StringComparison.Ordinal)
-        .Replace("=", "\\=", StringComparison.Ordinal)
-        .Replace(";", "\\;", StringComparison.Ordinal)
-        .Replace("#", "\\#", StringComparison.Ordinal)
-        .Replace("\r\n", "\\n", StringComparison.Ordinal)
-        .Replace("\r", "\\n", StringComparison.Ordinal)
-        .Replace("\n", "\\n", StringComparison.Ordinal);
 }
 
 /// <summary>
