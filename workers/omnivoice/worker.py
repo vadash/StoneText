@@ -17,6 +17,7 @@ Usage: python worker.py [--self-check | --synth-check --instruct <string> --text
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -25,6 +26,7 @@ import sys
 import threading
 import uuid
 import wave
+from collections import OrderedDict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -38,6 +40,17 @@ OPS = ("synthesize",)
 CUDA_UNAVAILABLE_REASON = "no usable CUDA device"
 
 SAMPLE_RATE = 24000
+
+# OmniVoice scales generated audio by ref_rms / 0.1, so a reference clip padded with digital-zero
+# joins loses loudness. Every prompt this worker builds or loads is pinned to this healthy value.
+TARGET_REF_RMS = 0.1
+
+PAD_DURATION = 0.02
+FADE_DURATION = 0.015
+PEAK_LIMIT = 0.98
+PROMPT_CACHE_MAX = 64
+
+ANCHOR_TEXT = "The morning light settled quietly across the wooden desk as the pages turned."
 
 MODEL_ID = "k2-fsa/OmniVoice"
 
@@ -65,10 +78,12 @@ class CudaUnavailable(Exception):
 
 
 class Runtime:
-    def __init__(self, torch, numpy, model):
+    def __init__(self, torch, numpy, model, prompt_class=None):
         self.torch = torch
         self.numpy = numpy
         self.model = model
+        self.prompt_class = prompt_class
+        self.prompt_cache = OrderedDict()
 
 
 def probe_cuda():
@@ -128,7 +143,7 @@ def runtime():
     probe_cuda()
     import numpy
     import torch
-    from omnivoice import OmniVoice
+    from omnivoice import OmniVoice, VoiceClonePrompt
 
     torch.cuda.reset_peak_memory_stats()
     options = {"device_map": "cuda:0", "dtype": torch.float16}
@@ -137,7 +152,7 @@ def runtime():
         options["revision"] = revision
     model = OmniVoice.from_pretrained(MODEL_ID, **options)
     register_cancel_hook(model)
-    _runtime = Runtime(torch, numpy, model)
+    _runtime = Runtime(torch, numpy, model, prompt_class=VoiceClonePrompt)
     return _runtime
 
 
@@ -267,24 +282,166 @@ def invalid_request_field(request):
         return "exactly one of instruct or ref_audio with ref_text must be present"
     if has_ref and not os.path.isabs(request["ref_audio"]):
         return "ref_audio must be an absolute path"
+    anchor_path = request.get("anchor_path")
+    if anchor_path is not None:
+        if not _is_nonempty(anchor_path):
+            return "anchor_path must not be empty"
+        if not has_instruct:
+            return "anchor_path requires instruct"
+        if not os.path.isabs(anchor_path):
+            return "anchor_path must be an absolute path"
+    seed = request.get("seed")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or seed < 0):
+        return "seed must be a non-negative integer"
+    language = request.get("language")
+    if language is not None and not _is_nonempty(language):
+        return "language must be a non-empty string"
     if not os.path.isabs(request["dest"]):
         return "dest must be an absolute path"
     return None
 
 
-def render(state, text, instruct=None, ref_audio=None, ref_text=None):
+def _apply_seed(state, seed):
+    if seed is None:
+        return
+    state.torch.manual_seed(seed)
+    if state.torch.cuda.is_available():
+        state.torch.cuda.manual_seed_all(seed)
+
+
+def _prompt_cache(state):
+    cache = getattr(state, "prompt_cache", None)
+    if cache is None:
+        cache = OrderedDict()
+        state.prompt_cache = cache
+    return cache
+
+
+def _cached_prompt(state, key):
+    cache = _prompt_cache(state)
+    prompt = cache.get(key)
+    if prompt is not None:
+        cache.move_to_end(key)
+    return prompt
+
+
+def _remember_prompt(state, key, prompt):
+    cache = _prompt_cache(state)
+    cache[key] = prompt
+    cache.move_to_end(key)
+    while len(cache) > PROMPT_CACHE_MAX:
+        cache.popitem(last=False)
+
+
+def _custom_prompt(state, ref_audio, ref_text):
+    normalized_ref_text = None if ref_text is None else normalize_newlines(ref_text)
+    digest = hashlib.sha256((normalized_ref_text or "").encode("utf-8")).hexdigest()
+    key = ("ref", ref_audio, os.stat(ref_audio).st_mtime_ns, digest)
+    prompt = _cached_prompt(state, key)
+    if prompt is not None:
+        return prompt
+    prompt = state.model.create_voice_clone_prompt(
+        ref_audio=ref_audio,
+        ref_text=normalized_ref_text,
+        preprocess_prompt=True,
+    )
+    prompt.ref_rms = TARGET_REF_RMS
+    _remember_prompt(state, key, prompt)
+    return prompt
+
+
+def _save_anchor_prompt(prompt, anchor_path):
+    os.makedirs(os.path.dirname(anchor_path), exist_ok=True)
+    temp = "%s.part-%d-%s" % (anchor_path, os.getpid(), uuid.uuid4().hex)
+    try:
+        prompt.save(temp)
+        os.replace(temp, anchor_path)
+    except BaseException:
+        discard(temp)
+        raise
+
+
+def _anchor_prompt(state, anchor_path, normalized_instruct, seed, language):
+    if os.path.exists(anchor_path):
+        key = ("anchor", anchor_path, os.stat(anchor_path).st_mtime_ns)
+        prompt = _cached_prompt(state, key)
+        if prompt is not None:
+            return prompt
+        prompt = state.prompt_class.load(anchor_path, map_location="cpu")
+        prompt.ref_rms = TARGET_REF_RMS
+        _remember_prompt(state, key, prompt)
+        return prompt
+
+    _apply_seed(state, seed)
+    audio = state.model.generate(
+        text=ANCHOR_TEXT,
+        instruct=normalized_instruct,
+        language=language,
+        pad_duration=PAD_DURATION,
+        fade_duration=FADE_DURATION,
+    )
+    anchor_samples = state.numpy.asarray(audio, dtype=state.numpy.float32).reshape(-1)
+    prompt = state.model.create_voice_clone_prompt(
+        ref_audio=(anchor_samples, SAMPLE_RATE),
+        ref_text=ANCHOR_TEXT,
+        preprocess_prompt=True,
+    )
+    prompt.ref_rms = TARGET_REF_RMS
+    _save_anchor_prompt(prompt, anchor_path)
+    key = ("anchor", anchor_path, os.stat(anchor_path).st_mtime_ns)
+    _remember_prompt(state, key, prompt)
+    return prompt
+
+
+def render(
+    state,
+    text,
+    instruct=None,
+    ref_audio=None,
+    ref_text=None,
+    anchor_path=None,
+    seed=None,
+    language="en",
+):
     """Generates the one chunk this worker serves and returns its int16 PCM bytes."""
     text = normalize_newlines(text)
+    if language is None:
+        language = "en"
     if instruct is not None:
-        audio = state.model.generate(text=text, instruct=normalize_newlines(instruct))
+        normalized_instruct = normalize_newlines(instruct)
+        if anchor_path is not None:
+            prompt = _anchor_prompt(state, anchor_path, normalized_instruct, seed, language)
+            _apply_seed(state, seed)
+            audio = state.model.generate(
+                text=text,
+                voice_clone_prompt=prompt,
+                language=language,
+                pad_duration=PAD_DURATION,
+                fade_duration=FADE_DURATION,
+            )
+        else:
+            _apply_seed(state, seed)
+            audio = state.model.generate(
+                text=text,
+                instruct=normalized_instruct,
+                language=language,
+                pad_duration=PAD_DURATION,
+                fade_duration=FADE_DURATION,
+            )
     else:
+        prompt = _custom_prompt(state, ref_audio, ref_text)
+        _apply_seed(state, seed)
         audio = state.model.generate(
             text=text,
-            ref_audio=ref_audio,
-            ref_text=None if ref_text is None else normalize_newlines(ref_text),
+            voice_clone_prompt=prompt,
+            language=language,
+            pad_duration=PAD_DURATION,
+            fade_duration=FADE_DURATION,
         )
     samples = state.numpy.asarray(audio, dtype=state.numpy.float32).reshape(-1)
-    samples = state.numpy.clip(samples, -1.0, 1.0)
+    peak = float(state.numpy.max(state.numpy.abs(samples))) if samples.size else 0.0
+    if peak > PEAK_LIMIT:
+        samples = samples * (PEAK_LIMIT / peak)
     return (samples * 32767.0).astype(state.numpy.int16).tobytes()
 
 
@@ -337,10 +494,26 @@ def synthesize(protocol_stream, request, cancel_event=None):
     _active_cancel_event = cancel_event
     try:
         try:
+            seed = request.get("seed")
+            language = request.get("language") or "en"
             if _is_nonempty(request.get("instruct")):
-                pcm = render(state, request["text"], instruct=request["instruct"])
+                pcm = render(
+                    state,
+                    request["text"],
+                    instruct=request["instruct"],
+                    anchor_path=request.get("anchor_path"),
+                    seed=seed,
+                    language=language,
+                )
             else:
-                pcm = render(state, request["text"], ref_audio=request["ref_audio"], ref_text=request["ref_text"])
+                pcm = render(
+                    state,
+                    request["text"],
+                    ref_audio=request["ref_audio"],
+                    ref_text=request["ref_text"],
+                    seed=seed,
+                    language=language,
+                )
         except GenerationCancelled:
             protocol_stream.send("cancelled", correlation_id)
             return

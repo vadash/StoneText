@@ -37,6 +37,36 @@ public sealed class OmniVoiceWorkerScriptTests
         RunDriver("omnivoice-newlines", NewlineDriver);
     }
 
+    [Fact]
+    public void Custom_voice_prompts_are_cached_normalized_and_invalidated_by_mtime_and_ref_text()
+    {
+        RunDriver("omnivoice-custom-prompts", CustomPromptCacheDriver);
+    }
+
+    [Fact]
+    public void Designed_voice_anchors_are_created_saved_reused_and_loaded_across_restarts()
+    {
+        RunDriver("omnivoice-design-anchors", DesignAnchorDriver);
+    }
+
+    [Fact]
+    public void Render_scales_peaks_without_clipping_and_handles_empty_audio()
+    {
+        RunDriver("omnivoice-peak-scaling", PeakScalingDriver);
+    }
+
+    [Fact]
+    public void Invalid_request_fields_reject_bad_anchor_seed_and_language()
+    {
+        RunDriver("omnivoice-field-validation", FieldValidationDriver);
+    }
+
+    [Fact]
+    public void Synthesize_threads_anchor_seed_and_language_into_generation()
+    {
+        RunDriver("omnivoice-synth-threading", SynthThreadingDriver);
+    }
+
     private static void RunDriver(string caseName, string driver)
     {
         (string python, _) = WorkerRuntimeFixture.EnsureStaged();
@@ -137,6 +167,8 @@ public sealed class OmniVoiceWorkerScriptTests
         spec.loader.exec_module(worker)
 
         class FakeArray:
+            size = 0
+
             def reshape(self, *args):
                 return self
 
@@ -155,6 +187,12 @@ public sealed class OmniVoiceWorkerScriptTests
 
             def asarray(self, audio, dtype=None):
                 return FakeArray()
+
+            def abs(self, samples):
+                return samples
+
+            def max(self, samples):
+                return 0.0
 
             def clip(self, samples, low, high):
                 return samples
@@ -210,6 +248,7 @@ public sealed class OmniVoiceWorkerScriptTests
         numpy.clip = FakeNumpy().clip
         omnivoice = types.ModuleType("omnivoice")
         omnivoice.OmniVoice = FakeOmniVoice
+        omnivoice.VoiceClonePrompt = object
         sys.modules["torch"] = torch
         sys.modules["torchaudio"] = torchaudio
         sys.modules["numpy"] = numpy
@@ -339,7 +378,13 @@ public sealed class OmniVoiceWorkerScriptTests
         worker = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(worker)
 
+        ref_path = os.path.join(root, "ref.wav")
+        with open(ref_path, "wb") as handle:
+            handle.write(b"RIFFfake")
+
         class FakeTensor:
+            size = 0
+
             def reshape(self, *args):
                 return self
 
@@ -359,30 +404,34 @@ public sealed class OmniVoiceWorkerScriptTests
             def asarray(self, audio, dtype=None):
                 return FakeTensor()
 
-            def clip(self, samples, low, high):
+            def abs(self, samples):
                 return samples
+
+            def max(self, samples):
+                return 0.0
+
+        class FakePrompt:
+            def __init__(self, ref_text):
+                self.ref_text = ref_text
+                self.ref_rms = 0.03
 
         class FakeModel:
             def __init__(self):
                 self.texts = []
                 self.ref_texts = []
 
+            def create_voice_clone_prompt(self, ref_audio, ref_text, preprocess_prompt):
+                assert "\n" not in ref_text and "\r" not in ref_text, repr(ref_text)
+                self.ref_texts.append(ref_text)
+                return FakePrompt(ref_text)
+
             def generate(self, **kwargs):
                 text = kwargs["text"]
                 assert "\n" not in text and "\r" not in text, repr(text)
                 self.texts.append(text)
-                if kwargs.get("ref_text") is not None:
-                    ref_text = kwargs["ref_text"]
-                    assert "\n" not in ref_text and "\r" not in ref_text, repr(ref_text)
-                    self.ref_texts.append(ref_text)
                 return object()
 
-        class State:
-            def __init__(self):
-                self.model = FakeModel()
-                self.numpy = FakeNumpy()
-
-        state = State()
+        state = worker.Runtime(None, FakeNumpy(), FakeModel())
         worker.render(state, "Strength: 14\nAgility: 12", instruct="calm narration")
         assert state.model.texts[-1] == "Strength: 14. Agility: 12", state.model.texts
         worker.render(state, "Hello.\nWorld", instruct="calm narration")
@@ -391,7 +440,7 @@ public sealed class OmniVoiceWorkerScriptTests
         assert state.model.texts[-1] == "Strength: 14. Agility: 12", state.model.texts
         worker.render(state, "He said \"Stop!\"\nNext", instruct="calm narration")
         assert state.model.texts[-1] == "He said \"Stop!\" Next", state.model.texts
-        worker.render(state, "One\n\nTwo", ref_audio="ref.wav", ref_text="Ref line\nRef next")
+        worker.render(state, "One\n\nTwo", ref_audio=ref_path, ref_text="Ref line\nRef next")
         assert state.model.texts[-1] == "One. Two", state.model.texts
         assert state.model.ref_texts[-1] == "Ref line. Ref next", state.model.ref_texts
         print("ok")
@@ -431,6 +480,7 @@ public sealed class OmniVoiceWorkerScriptTests
         numpy = types.ModuleType("numpy")
         omnivoice = types.ModuleType("omnivoice")
         omnivoice.OmniVoice = FakeModel
+        omnivoice.VoiceClonePrompt = object
         sys.modules["torch"] = torch
         sys.modules["torchaudio"] = torchaudio
         sys.modules["numpy"] = numpy
@@ -449,6 +499,594 @@ public sealed class OmniVoiceWorkerScriptTests
         worker.runtime()
         args, kwargs = calls[1]
         assert "revision" not in kwargs, kwargs
+        print("ok")
+        """;
+
+    private const string CustomPromptCacheDriver = """
+        import importlib.util
+        import os
+
+        root = os.path.dirname(os.path.abspath(__file__))
+        spec = importlib.util.spec_from_file_location("omnivoice_worker", os.path.join(root, "worker.py"))
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+
+        wav_path = os.path.join(root, "ref.wav")
+        with open(wav_path, "wb") as handle:
+            handle.write(b"RIFFfake")
+
+        class FakeArray:
+            def __init__(self, values):
+                self.values = list(values)
+
+            @property
+            def size(self):
+                return len(self.values)
+
+            def reshape(self, *args):
+                return self
+
+            def __mul__(self, factor):
+                return FakeArray([value * factor for value in self.values])
+
+            def astype(self, dtype):
+                return self
+
+            def tobytes(self):
+                return bytes(2 * self.size)
+
+        class FakeNumpy:
+            float32 = "float32"
+            int16 = "int16"
+
+            def asarray(self, audio, dtype=None):
+                return FakeArray(audio)
+
+            def abs(self, samples):
+                return FakeArray([abs(value) for value in samples.values])
+
+            def max(self, samples):
+                return max(samples.values)
+
+        class FakePrompt:
+            def __init__(self, ref_text):
+                self.ref_text = ref_text
+                self.ref_rms = 0.03
+
+        class FakeModel:
+            def __init__(self):
+                self.creates = []
+                self.generates = []
+                self.prompt = FakePrompt("")
+
+            def create_voice_clone_prompt(self, **kwargs):
+                self.creates.append(kwargs)
+                self.prompt = FakePrompt(kwargs["ref_text"])
+                return self.prompt
+
+            def generate(self, **kwargs):
+                self.generates.append(kwargs)
+                return [0.1]
+
+        class FakeCuda:
+            def __init__(self):
+                self.available = False
+                self.seeds = []
+
+            def is_available(self):
+                return self.available
+
+            def manual_seed_all(self, seed):
+                self.seeds.append(seed)
+
+        class FakeTorch:
+            def __init__(self):
+                self.seeds = []
+                self.cuda = FakeCuda()
+
+            def manual_seed(self, seed):
+                self.seeds.append(seed)
+
+        torch = FakeTorch()
+        model = FakeModel()
+        state = worker.Runtime(torch, FakeNumpy(), model)
+
+        worker.render(state, "Hello", ref_audio=wav_path, ref_text="Ref line\nNext")
+        assert len(model.creates) == 1, model.creates
+        assert model.creates[0] == {
+            "ref_audio": wav_path,
+            "ref_text": "Ref line. Next",
+            "preprocess_prompt": True,
+        }, model.creates[0]
+        prompt = model.prompt
+        assert prompt.ref_rms == 0.1, prompt.ref_rms
+        assert len(model.generates) == 1
+        generate = model.generates[0]
+        assert generate["text"] == "Hello", generate
+        assert generate["voice_clone_prompt"] is prompt, generate
+        assert generate["language"] == "en", generate
+        assert generate["pad_duration"] == 0.02, generate
+        assert generate["fade_duration"] == 0.015, generate
+        assert "ref_audio" not in generate and "ref_text" not in generate, generate
+
+        worker.render(state, "Hello again", ref_audio=wav_path, ref_text="Ref line\nNext")
+        assert len(model.creates) == 1, "a repeated reference must hit the cache"
+        assert len(model.generates) == 2
+        assert model.generates[1]["voice_clone_prompt"] is prompt, "the cache must reuse the prompt object"
+
+        worker.render(state, "Normalized", ref_audio=wav_path, ref_text="Ref line. Next")
+        assert len(model.creates) == 1, "normalized ref_text must share the key"
+
+        stat = os.stat(wav_path)
+        os.utime(wav_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+        worker.render(state, "Hello", ref_audio=wav_path, ref_text="Ref line. Next")
+        assert len(model.creates) == 2, "an mtime change must rebuild the prompt"
+        assert model.prompt is not prompt
+
+        worker.render(state, "Hello", ref_audio=wav_path, ref_text="Different ref")
+        assert len(model.creates) == 3, "a ref_text change must rebuild the prompt"
+
+        lru_state = worker.Runtime(torch, FakeNumpy(), FakeModel())
+        for index in range(65):
+            worker.render(lru_state, "Line", ref_audio=wav_path, ref_text="Ref %d" % index)
+        assert len(lru_state.prompt_cache) == 64, len(lru_state.prompt_cache)
+        creates_before = len(lru_state.model.creates)
+        worker.render(lru_state, "Line", ref_audio=wav_path, ref_text="Ref 64")
+        assert len(lru_state.model.creates) == creates_before, "the newest entry must stay cached"
+        worker.render(lru_state, "Line", ref_audio=wav_path, ref_text="Ref 0")
+        assert len(lru_state.model.creates) == creates_before + 1, "the oldest entry must be evicted"
+
+        torch.cuda.available = True
+        worker.render(state, "Seeded", ref_audio=wav_path, ref_text="Ref line. Next", seed=5)
+        assert torch.seeds[-1] == 5, torch.seeds
+        assert torch.cuda.seeds[-1] == 5, torch.cuda.seeds
+        print("ok")
+        """;
+
+    private const string DesignAnchorDriver = """
+        import importlib.util
+        import json
+        import os
+
+        root = os.path.dirname(os.path.abspath(__file__))
+        spec = importlib.util.spec_from_file_location("omnivoice_worker", os.path.join(root, "worker.py"))
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+
+        anchor_path = os.path.join(root, "work", "anchors", "stone-elowen.pt")
+        anchors_dir = os.path.dirname(anchor_path)
+
+        class FakeArray:
+            def __init__(self, values):
+                self.values = list(values)
+
+            @property
+            def size(self):
+                return len(self.values)
+
+            def reshape(self, *args):
+                return self
+
+            def __mul__(self, factor):
+                return FakeArray([value * factor for value in self.values])
+
+            def astype(self, dtype):
+                return self
+
+            def tobytes(self):
+                return bytes(2 * self.size)
+
+        class FakeNumpy:
+            float32 = "float32"
+            int16 = "int16"
+
+            def asarray(self, audio, dtype=None):
+                return FakeArray(audio)
+
+            def abs(self, samples):
+                return FakeArray([abs(value) for value in samples.values])
+
+            def max(self, samples):
+                return max(samples.values)
+
+        class FakePrompt:
+            load_calls = []
+
+            def __init__(self, ref_text, ref_rms):
+                self.ref_text = ref_text
+                self.ref_rms = ref_rms
+
+            def save(self, path):
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump({"ref_text": self.ref_text, "ref_rms": self.ref_rms}, handle)
+
+            @classmethod
+            def load(cls, path, map_location="cpu"):
+                cls.load_calls.append((path, map_location))
+                with open(path, "r", encoding="utf-8") as handle:
+                    data = json.load(handle)
+                return cls(data["ref_text"], ref_rms=0.02)
+
+        events = []
+
+        class FakeCuda:
+            def is_available(self):
+                return True
+
+            def manual_seed_all(self, seed):
+                events.append(("cuda_seed_all", seed))
+
+        class FakeTorch:
+            cuda = FakeCuda()
+
+            def manual_seed(self, seed):
+                events.append(("manual_seed", seed))
+
+        class FakeModel:
+            def __init__(self, record_events):
+                self.creates = []
+                self.generates = []
+                self.anchor_input = None
+                self.created_prompt = None
+                self.record_events = record_events
+
+            def create_voice_clone_prompt(self, **kwargs):
+                self.creates.append(kwargs)
+                samples, rate = kwargs["ref_audio"]
+                self.anchor_input = (list(samples.values), rate)
+                self.created_prompt = FakePrompt(kwargs["ref_text"], ref_rms=0.03)
+                return self.created_prompt
+
+            def generate(self, **kwargs):
+                self.generates.append(kwargs)
+                if self.record_events:
+                    events.append(("generate", kwargs["text"]))
+                if kwargs["text"] == worker.ANCHOR_TEXT:
+                    return [0.2, -0.2]
+                return [0.1]
+
+        torch = FakeTorch()
+        model = FakeModel(True)
+        state = worker.Runtime(torch, FakeNumpy(), model, prompt_class=FakePrompt)
+
+        worker.render(
+            state,
+            "Target line",
+            instruct="calm narration\nsoftly",
+            anchor_path=anchor_path,
+            seed=7,
+            language="de",
+        )
+        assert os.path.exists(anchor_path), "the anchor prompt must persist to disk"
+        assert not [name for name in os.listdir(anchors_dir) if ".part" in name], os.listdir(anchors_dir)
+        assert len(model.generates) == 2, model.generates
+        anchor_call, target_call = model.generates
+        assert anchor_call["text"] == worker.ANCHOR_TEXT, anchor_call
+        assert anchor_call["instruct"] == "calm narration. softly", anchor_call
+        assert anchor_call["language"] == "de", anchor_call
+        assert anchor_call["pad_duration"] == 0.02 and anchor_call["fade_duration"] == 0.015, anchor_call
+        assert "voice_clone_prompt" not in anchor_call, anchor_call
+        assert target_call["text"] == "Target line", target_call
+        assert target_call["voice_clone_prompt"] is model.created_prompt, target_call
+        assert target_call["language"] == "de", target_call
+        assert target_call["pad_duration"] == 0.02 and target_call["fade_duration"] == 0.015, target_call
+        assert "instruct" not in target_call, target_call
+        assert len(model.creates) == 1, model.creates
+        create = model.creates[0]
+        assert create["ref_text"] == worker.ANCHOR_TEXT and create["preprocess_prompt"] is True, create
+        assert model.anchor_input == ([0.2, -0.2], 24000), model.anchor_input
+        assert model.created_prompt.ref_rms == 0.1, model.created_prompt.ref_rms
+        with open(anchor_path, "r", encoding="utf-8") as handle:
+            saved = json.load(handle)
+        assert saved["ref_rms"] == 0.1, saved
+        expected_events = [
+            ("manual_seed", 7),
+            ("cuda_seed_all", 7),
+            ("generate", worker.ANCHOR_TEXT),
+            ("manual_seed", 7),
+            ("cuda_seed_all", 7),
+            ("generate", "Target line"),
+        ]
+        assert events == expected_events, events
+
+        events_before = len(events)
+        working_prompt = model.created_prompt
+        worker.render(
+            state,
+            "Second line",
+            instruct="calm narration\nsoftly",
+            anchor_path=anchor_path,
+            seed=7,
+            language="de",
+        )
+        assert len(model.generates) == 3, model.generates
+        assert model.generates[2]["text"] == "Second line", model.generates[2]
+        assert model.generates[2]["voice_clone_prompt"] is working_prompt, model.generates[2]
+        assert len(model.creates) == 1, "the memory cache must skip the anchor text"
+        assert len(FakePrompt.load_calls) == 0, FakePrompt.load_calls
+        assert events[events_before:] == [
+            ("manual_seed", 7),
+            ("cuda_seed_all", 7),
+            ("generate", "Second line"),
+        ], events[events_before:]
+
+        fresh_model = FakeModel(False)
+        fresh_state = worker.Runtime(torch, FakeNumpy(), fresh_model, prompt_class=FakePrompt)
+        worker.render(fresh_state, "Resumed line", instruct="calm narration", anchor_path=anchor_path)
+        assert FakePrompt.load_calls == [(anchor_path, "cpu")], FakePrompt.load_calls
+        assert len(fresh_model.creates) == 0, fresh_model.creates
+        assert len(fresh_model.generates) == 1, fresh_model.generates
+        resumed = fresh_model.generates[0]
+        assert resumed["text"] == "Resumed line", resumed
+        assert resumed["language"] == "en", resumed
+        assert resumed["voice_clone_prompt"].ref_rms == 0.1, resumed["voice_clone_prompt"].ref_rms
+        assert resumed["voice_clone_prompt"].ref_text == worker.ANCHOR_TEXT, resumed
+        assert "instruct" not in resumed, resumed
+        worker.render(fresh_state, "Resumed again", instruct="calm narration", anchor_path=anchor_path)
+        assert len(FakePrompt.load_calls) == 1, "the second call must hit the memory cache"
+        print("ok")
+        """;
+
+    private const string PeakScalingDriver = """
+        import importlib.util
+        import os
+        import struct
+        import sys
+
+        root = os.path.dirname(os.path.abspath(__file__))
+        spec = importlib.util.spec_from_file_location("omnivoice_worker", os.path.join(root, "worker.py"))
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+
+        class FakeArray:
+            def __init__(self, values):
+                self.values = list(values)
+
+            @property
+            def size(self):
+                return len(self.values)
+
+            def reshape(self, *args):
+                return self
+
+            def __mul__(self, factor):
+                return FakeArray([value * factor for value in self.values])
+
+            def astype(self, dtype):
+                return FakeArray([int(value) for value in self.values])
+
+            def tobytes(self):
+                return struct.pack("<%dh" % len(self.values), *[int(value) for value in self.values])
+
+        class FakeNumpy:
+            float32 = "float32"
+            int16 = "int16"
+
+            def asarray(self, audio, dtype=None):
+                return FakeArray(audio)
+
+            def abs(self, samples):
+                return FakeArray([abs(value) for value in samples.values])
+
+            def max(self, samples):
+                return max(samples.values)
+
+        class FakeModel:
+            def __init__(self, audio):
+                self.audio = audio
+                self.generates = []
+
+            def generate(self, **kwargs):
+                self.generates.append(kwargs)
+                return self.audio
+
+        def render(audio):
+            model = FakeModel(audio)
+            state = worker.Runtime(None, FakeNumpy(), model)
+            pcm = worker.render(state, "Hi", instruct="calm")
+            return pcm, model
+
+        def decode(pcm):
+            return list(struct.unpack("<%dh" % (len(pcm) // 2), pcm))
+
+        pcm, model = render([0.5, 2.0, -1.0])
+        values = decode(pcm)
+        assert len(values) == 3, values
+        assert abs(values[0] - 8027) <= 1, values
+        assert abs(values[1] - 32111) <= 1, values
+        assert abs(values[2] + 16055) <= 1, values
+        assert values[1] < 32767, "the peak must scale below full scale, not clip"
+        assert abs(values[0] / values[1] - 0.25) < 0.001, values
+        assert abs(values[2] / values[1] + 0.5) < 0.001, values
+
+        pcm, _ = render([0.2, -0.4])
+        values = decode(pcm)
+        assert abs(values[0] - 6553) <= 1, values
+        assert abs(values[1] + 13106) <= 1, values
+
+        pcm, _ = render([])
+        assert pcm == b"", pcm
+        print("ok")
+        """;
+
+    private const string FieldValidationDriver = """
+        import importlib.util
+        import os
+
+        root = os.path.dirname(os.path.abspath(__file__))
+        spec = importlib.util.spec_from_file_location("omnivoice_worker", os.path.join(root, "worker.py"))
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+
+        dest = os.path.abspath(os.path.join(root, "out.wav"))
+        anchor = os.path.abspath(os.path.join(root, "anchor.pt"))
+        ref = os.path.abspath(os.path.join(root, "ref.wav"))
+        designed = {"id": "1", "text": "Hi", "dest": dest, "instruct": "calm"}
+
+        assert worker.invalid_request_field(designed) is None
+        assert worker.invalid_request_field({**designed, "seed": 0}) is None
+        assert worker.invalid_request_field({**designed, "language": "en"}) is None
+        assert worker.invalid_request_field({**designed, "language": None}) is None
+        assert worker.invalid_request_field({**designed, "anchor_path": anchor}) is None
+
+        for field, value in (
+            ("seed", True),
+            ("seed", -1),
+            ("seed", "12"),
+            ("seed", 1.5),
+            ("language", ""),
+            ("language", "   "),
+            ("language", 123),
+            ("anchor_path", "relative.pt"),
+            ("anchor_path", ""),
+        ):
+            invalid = worker.invalid_request_field({**designed, field: value})
+            assert invalid is not None, (field, value)
+
+        custom = {"id": "2", "text": "Hi", "dest": dest, "ref_audio": ref, "ref_text": "Ref"}
+        assert worker.invalid_request_field(custom) is None
+        paired = worker.invalid_request_field({**custom, "anchor_path": anchor})
+        assert paired is not None, "anchor_path paired with ref_audio must fail validation"
+        print("ok")
+        """;
+
+    private const string SynthThreadingDriver = """
+        import importlib.util
+        import json
+        import os
+
+        root = os.path.dirname(os.path.abspath(__file__))
+        spec = importlib.util.spec_from_file_location("omnivoice_worker", os.path.join(root, "worker.py"))
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+
+        ref_path = os.path.join(root, "ref.wav")
+        with open(ref_path, "wb") as handle:
+            handle.write(b"RIFFfake")
+        anchor_path = os.path.join(root, "anchors", "stone-elowen.pt")
+
+        class FakeArray:
+            def __init__(self, values):
+                self.values = list(values)
+
+            @property
+            def size(self):
+                return len(self.values)
+
+            def reshape(self, *args):
+                return self
+
+            def __mul__(self, factor):
+                return FakeArray([value * factor for value in self.values])
+
+            def astype(self, dtype):
+                return self
+
+            def tobytes(self):
+                return bytes(2 * self.size)
+
+        class FakeNumpy:
+            float32 = "float32"
+            int16 = "int16"
+
+            def asarray(self, audio, dtype=None):
+                return FakeArray(audio)
+
+            def abs(self, samples):
+                return FakeArray([abs(value) for value in samples.values])
+
+            def max(self, samples):
+                return max(samples.values)
+
+        class FakePrompt:
+            def __init__(self, ref_text):
+                self.ref_text = ref_text
+                self.ref_rms = 0.03
+
+            def save(self, path):
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump({"ref_text": self.ref_text}, handle)
+
+            @classmethod
+            def load(cls, path, map_location="cpu"):
+                with open(path, "r", encoding="utf-8") as handle:
+                    return cls(json.load(handle)["ref_text"])
+
+        class FakeModel:
+            def __init__(self):
+                self.generates = []
+                self.prompt = None
+
+            def create_voice_clone_prompt(self, **kwargs):
+                self.prompt = FakePrompt(kwargs["ref_text"])
+                return self.prompt
+
+            def generate(self, **kwargs):
+                self.generates.append(kwargs)
+                return [0.1]
+
+        class FakeCuda:
+            def is_available(self):
+                return True
+
+            def manual_seed_all(self, seed):
+                pass
+
+        class FakeTorch:
+            cuda = FakeCuda()
+
+            def manual_seed(self, seed):
+                pass
+
+        class FakeStream:
+            def __init__(self):
+                self.events = []
+
+            def send(self, event, correlation_id, **fields):
+                self.events.append((event, correlation_id, fields))
+
+        model = FakeModel()
+        state = worker.Runtime(FakeTorch(), FakeNumpy(), model, prompt_class=FakePrompt)
+        worker.runtime = lambda: state
+        stream = FakeStream()
+        dest = os.path.join(root, "out", "chunk.wav")
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+
+        designed = {
+            "protocol": 1,
+            "id": "chunk-1",
+            "op": "synthesize",
+            "voice": "stone-elowen",
+            "text": "Designed line",
+            "instruct": "calm narration",
+            "anchor_path": anchor_path,
+            "seed": 9,
+            "language": "fr",
+            "dest": dest,
+        }
+        worker.synthesize(stream, designed)
+        assert stream.events[-1][0] == "done", stream.events
+        assert model.generates[-1]["text"] == "Designed line", model.generates[-1]
+        assert model.generates[-1]["language"] == "fr", model.generates[-1]
+        assert model.generates[-1]["voice_clone_prompt"] is model.prompt, model.generates[-1]
+
+        custom = {
+            "protocol": 1,
+            "id": "chunk-2",
+            "op": "synthesize",
+            "voice": "custom-voice",
+            "text": "Custom line",
+            "ref_audio": ref_path,
+            "ref_text": "Ref line",
+            "seed": 4,
+            "language": "de",
+            "dest": dest,
+        }
+        worker.synthesize(stream, custom)
+        assert stream.events[-1][0] == "done", stream.events
+        assert model.generates[-1]["text"] == "Custom line", model.generates[-1]
+        assert model.generates[-1]["language"] == "de", model.generates[-1]
+        assert model.generates[-1]["voice_clone_prompt"].ref_text == "Ref line", model.generates[-1]
         print("ok")
         """;
 }
