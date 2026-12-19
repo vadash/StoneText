@@ -70,13 +70,11 @@ internal static class ChunkAudioQuality
 
     private const double NativePopSeverity = 0.9;
 
-    private const double MinimumActiveSecondsForRate = 0.05;
-
     /// <summary>
     /// Judges one decoded mono 16-bit buffer. <paramref name="speakableText"/> is the text form
     /// the provider spoke; its letter count gates the silence check and its letter-or-digit
     /// count is the speaking-rate numerator. The active duration comes from
-    /// <paramref name="loudness"/>, and a missing or tiny active duration yields no rate rather
+    /// <paramref name="loudness"/>, and a missing or zero active duration yields no rate rather
     /// than an infinite one.
     /// </summary>
     internal static ChunkAudioQualityReport Analyze(
@@ -95,7 +93,7 @@ internal static class ChunkAudioQuality
         double? speakingRate = null;
         if (speakableChars > 0
             && loudness.ActiveDurationSeconds is { } activeSeconds
-            && activeSeconds >= MinimumActiveSecondsForRate)
+            && activeSeconds > 0)
         {
             speakingRate = speakableChars / activeSeconds;
         }

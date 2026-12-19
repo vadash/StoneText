@@ -154,7 +154,7 @@ public sealed partial class BookWorkflow
             if (popKept > 0)
             {
                 Log.Warning(
-                    "Conversion kept {PopKeptChunks} chunk(s) whose regeneration still carried a native pop.",
+                    "Conversion kept {PopKeptChunks} chunk(s) whose best playable attempt still carried a quality defect.",
                     popKept);
             }
             int fallbackChunks = _state.ReadStatus().FallbackChunks;
@@ -326,7 +326,7 @@ public sealed partial class BookWorkflow
         {
             Interlocked.Increment(ref _popKeptChunks);
             Log.Debug(
-                "Chunk {ChunkId} kept its first attempt: a native pop came back after its one regeneration.",
+                "Chunk {ChunkId} kept its best playable attempt, which still carried a quality defect.",
                 chunkId);
         }
         if (update.FallbackChange is { Recovered: false })

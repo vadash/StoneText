@@ -163,7 +163,7 @@ The fixed five-stage filter over each concatenated part: EQ, De-Ess, Compressor,
 The silence the export adds at a chunk seam, selected by the seam's kind.
 
 **Native pop**:
-A full-scale transient inside a provider's committed chunk, caught at commit and retried once.
+A full-scale transient inside a provider's committed chunk, caught at commit as a quality defect. The chunk is retried up to three attempts; if every attempt still carries a defect, the best playable attempt is kept.
 
 **Activity**:
 The user-facing stream of work-in-flight and finished facts shown in the Activity dock; it is not the diagnostic log.

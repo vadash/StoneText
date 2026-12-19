@@ -94,6 +94,17 @@ public sealed class ChunkAudioQualityTests
     }
 
     [Fact]
+    public void Thirty_speakable_characters_in_a_tiny_loud_burst_is_too_fast()
+    {
+        var loudness = new ChunkLoudnessResult(-20.0, -12.0, 0.04);
+
+        ChunkAudioQualityReport report = Analyze(Tone(0.04), new string('a', 30), loudness: loudness);
+
+        Assert.Contains(report.Defects, defect => defect.Kind == ChunkAudioDefectKind.SpeakingRateTooFast);
+        Assert.Equal(750.0, report.SpeakingRateCharsPerSecond!.Value, 9);
+    }
+
+    [Fact]
     public void Fewer_than_thirty_speakable_characters_never_triggers_the_rate_gate()
     {
         ChunkAudioQualityReport report = Analyze(Tone(0.2), "Oh really?");

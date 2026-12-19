@@ -169,8 +169,8 @@ public sealed record ConversionStatus(
     public ConversionFailure? DiscardFailure { get; init; }
 
     /// <summary>
-    /// The chunks whose first attempt was kept because a native pop came back after the one
-    /// regeneration. The stage line names them, so a defect the listener will hear stays visible
+    /// The chunks whose best playable attempt was kept even though it still carried a quality
+    /// defect. The stage line names them, so a defect the listener will hear stays visible
     /// after the work tree is gone; a chunk that regenerated clean names nothing.
     /// </summary>
     public IReadOnlyList<string> PopKeptChunks { get; init; } = [];
@@ -231,8 +231,9 @@ public sealed record ConversionStatus(
     /// <summary>
     /// The line the screen shows for this status. A run that reached its fallback voices appends
     /// how many chunks they voiced and which roles, because the substitution changes what the
-    /// listener hears; a run that kept a chunk's first attempt over a repeated native pop names
-    /// those chunks for the same reason. Each suffix is empty when its fact does not apply.
+    /// listener hears; a run that kept a chunk's best playable attempt even though it still
+    /// carried a defect names those chunks for the same reason. Each suffix is empty when its
+    /// fact does not apply.
     /// </summary>
     public string StageText => CoreText + FallbackText + PopText;
 
@@ -333,8 +334,8 @@ public sealed record ConversionStatus(
                 return "";
             string chunks = string.Join(", ", PopKeptChunks);
             return PopKeptChunks.Count == 1
-                ? $" 1 chunk kept its first attempt because a native pop came back ({chunks})."
-                : $" {PopKeptChunks.Count} chunks kept their first attempt because a native pop came back ({chunks}).";
+                ? $" 1 chunk kept its best playable attempt, which still carried a defect ({chunks})."
+                : $" {PopKeptChunks.Count} chunks kept their best playable attempt, which still carried a defect ({chunks}).";
         }
     }
 }

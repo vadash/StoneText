@@ -3,21 +3,6 @@ using StoneText.App.Audio;
 namespace StoneText.App.Tests.Fixtures;
 
 /// <summary>
-/// The sample decoder a conversion test binds when it wants the commit gate's pop check inert:
-/// every file decodes to one second of silence, so no chunk trips and no process starts. A test
-/// that proves the gate binds a decoder that returns the audio it wants instead.
-/// </summary>
-internal sealed class SilentSampleDecoder : ISampleDecoder
-{
-    public const int SampleRateHz = 24000;
-
-    public static SilentSampleDecoder Instance { get; } = new();
-
-    public DecodedSamples Decode(string path, CancellationToken cancellation) =>
-        new(new short[SampleRateHz], SampleRateHz);
-}
-
-/// <summary>
 /// The sample decoder a conversion test binds by default: one second of quiet speech-like tone,
 /// so a synthetic chunk passes the silence, clipping, DC, and active-frame gates the way real
 /// provider speech does and the run attempts each chunk once. The tone ignores the file it was

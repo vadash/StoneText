@@ -62,7 +62,7 @@ internal sealed partial class ConversionRun
                 }
 
                 nextAttemptIndex = attempt.AttemptIndex + 1;
-                CommittedAudioVerdict verdict = VerifyAttempt(chunk, attempt, tolerateDefects: false);
+                CommittedAudioVerdict verdict = VerifyAttempt(chunk, attempt);
                 if (verdict is CommittedAudioVerdict.Accepted accepted)
                 {
                     return CommitAccepted(

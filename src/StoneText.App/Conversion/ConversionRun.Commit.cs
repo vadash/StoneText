@@ -12,9 +12,8 @@ namespace StoneText.App.Conversion;
 /// </summary>
 internal sealed partial class ConversionRun
 {
-    private CommittedAudioVerdict VerifyAttempt(
-        SynthesisChunk chunk, SynthesisAttempt attempt, bool tolerateDefects) =>
-        VerifyAttempt(chunk, attempt.Destination, attempt.Section, attempt.Voice, attempt.Result, tolerateDefects);
+    private CommittedAudioVerdict VerifyAttempt(SynthesisChunk chunk, SynthesisAttempt attempt) =>
+        VerifyAttempt(chunk, attempt.Destination, attempt.Section, attempt.Voice, attempt.Result);
 
     /// <summary>
     /// Runs the one committed-audio decision for a fresh attempt in the speech form its provider
@@ -25,8 +24,7 @@ internal sealed partial class ConversionRun
         string destination,
         SynthesisProviderIdentity section,
         VoiceReference voice,
-        TtsSynthesisResult result,
-        bool tolerateDefects)
+        TtsSynthesisResult result)
     {
         VoiceReference assigned = AssignedVoice(chunk);
         VoiceReference? reserved = _fallbacks.Reserved(chunk.Role);
@@ -52,7 +50,6 @@ internal sealed partial class ConversionRun
             expectation,
             claim,
             _sampleDecoder,
-            tolerateDefects,
             SpeechText.ForProvider(chunk.Text, voice.Provider, _lexicon),
             _cancellation.Token);
     }

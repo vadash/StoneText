@@ -31,17 +31,6 @@ internal static class CommittedAudio
     internal const double PerChunkTrimToleranceSeconds = 0.04;
 
     /// <summary>
-    /// The words that mark a repair as carrying a native pop. The marker is written once, here,
-    /// beside the verdict that carries it, so readers match the same words instead of restating
-    /// them.
-    /// </summary>
-    internal const string NativePopMarker = "carries a native pop at";
-
-    /// <summary>Whether a repair reason is the native pop gate's refusal.</summary>
-    internal static bool IsNativePopRepair(string reason) =>
-        reason.Contains(NativePopMarker, StringComparison.Ordinal);
-
-    /// <summary>
     /// The one chunk input fingerprint formula: the provider, voice, output profile, runtime
     /// revision, and frozen text hash joined with newlines, UTF-8, lowercase hex SHA-256. Commit
     /// and recovery validation both call it so the two can never drift.
@@ -80,8 +69,8 @@ internal static class CommittedAudio
     /// A fresh commit supplies a <paramref name="sampleDecoder"/>, and the decoded audio is then
     /// the last check: the one buffer feeds the native pop scan, the speech loudness measurement,
     /// and the PCM quality gates, so no second decode or process runs. A pop or a quality defect
-    /// is a repair the run retries, unless <paramref name="tolerateDefects"/> keeps the best
-    /// attempt anyway. A fresh file the decoder cannot read is corrupt audio and a repair too,
+    /// is a repair the run retries; the best-of-three loop keeps the best playable attempt itself.
+    /// A fresh file the decoder cannot read is corrupt audio and a repair too,
     /// never silently accepted. A recorded claim is never scanned, because committed audio a
     /// resume finds is reused as it is and keeps its recorded loudness.
     /// </summary>
@@ -90,7 +79,6 @@ internal static class CommittedAudio
         CommittedAudioExpectation expectation,
         CommittedAudioClaim claim,
         ISampleDecoder? sampleDecoder = null,
-        bool tolerateDefects = false,
         string? speakableText = null,
         CancellationToken cancellation = default)
     {
@@ -220,7 +208,7 @@ internal static class CommittedAudio
                 speakingRate,
                 defectCount,
                 maxSeverity);
-            if (!tolerateDefects && quality.DefectCount > 0)
+            if (quality.DefectCount > 0)
             {
                 string reasons = string.Join("; ", quality.Defects.Select(defect => defect.Reason));
                 return new CommittedAudioVerdict.Repair(
@@ -366,7 +354,7 @@ internal sealed record CommittedAudioClaim(
 /// <summary>
 /// The measured audio and the derived record values an accepted chunk commits with, plus the
 /// PCM quality score of the fresh decode: the speaking rate and the defect count and maximum
-/// severity the retry loop ranks attempts by. A tolerated defective commit keeps its score.
+/// severity the retry loop ranks attempts by. A kept defective commit keeps its score.
 /// </summary>
 internal sealed record CommittedAudioFacts(
     NativeAudioInfo Measured,
