@@ -42,10 +42,6 @@ internal static class BookOutput
     public static string CoverPath(string booksParent, string folderName, string coverFileName) =>
         Path.Combine(booksParent, folderName, coverFileName);
 
-    /// <summary>The record-relative cover path, relative to the DATA root.</summary>
-    public static string RelativeCoverPath(string folderName, string coverFileName) =>
-        $"{RootFolderName}/{folderName}/{coverFileName}";
-
     /// <summary>The record-relative audio path, relative to the DATA root.</summary>
     public static string RelativeAudioPath(string folderName, string fileName) =>
         $"{RootFolderName}/{folderName}/{fileName}";

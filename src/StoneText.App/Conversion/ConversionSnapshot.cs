@@ -176,7 +176,14 @@ internal sealed record SnapshotBook(
     string? Language = null,
     string? Publisher = null,
     string? CoverImagePath = null,
-    string? CoverMediaType = null);
+    string? CoverMediaType = null)
+{
+    public string EffectiveAlbum =>
+        string.IsNullOrWhiteSpace(BookTitle) ? BookStem : BookTitle.Trim();
+
+    public string? EffectiveArtist =>
+        string.IsNullOrWhiteSpace(Author) ? null : Author.Trim();
+}
 
 internal sealed record SnapshotRevisions(
     string Extraction,

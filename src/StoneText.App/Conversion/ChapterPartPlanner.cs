@@ -319,13 +319,9 @@ internal static class ChapterPartPlanner
                 : snapshot.Synthesis.Providers.Max(provider => provider.NativeFormat.Container.Length + 1));
     }
 
-    private static string AlbumOf(ConversionSnapshot snapshot) =>
-        string.IsNullOrWhiteSpace(snapshot.Book.BookTitle)
-            ? snapshot.Book.BookStem
-            : snapshot.Book.BookTitle.Trim();
+    private static string AlbumOf(ConversionSnapshot snapshot) => snapshot.Book.EffectiveAlbum;
 
-    private static string? ArtistOf(ConversionSnapshot snapshot) =>
-        string.IsNullOrWhiteSpace(snapshot.Book.Author) ? null : snapshot.Book.Author.Trim();
+    private static string? ArtistOf(ConversionSnapshot snapshot) => snapshot.Book.EffectiveArtist;
 
     private static string? CoverOf(ConversionSnapshot snapshot, string tempDirectory) =>
         string.IsNullOrEmpty(snapshot.Book.CoverImagePath)

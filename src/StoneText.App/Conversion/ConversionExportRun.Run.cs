@@ -270,13 +270,9 @@ internal sealed partial class ConversionExportRun
 
     /// <summary>The frozen book title the encoder writes as the album tag; a book with no declared
     /// title albums under its file stem.</summary>
-    private string AlbumFor() =>
-        string.IsNullOrWhiteSpace(_snapshot.Book.BookTitle)
-            ? _snapshot.Book.BookStem
-            : _snapshot.Book.BookTitle.Trim();
+    private string AlbumFor() => _snapshot.Book.EffectiveAlbum;
 
-    private string? ArtistFor() =>
-        string.IsNullOrWhiteSpace(_snapshot.Book.Author) ? null : _snapshot.Book.Author.Trim();
+    private string? ArtistFor() => _snapshot.Book.EffectiveArtist;
 
     /// <summary>The human chapter title for one part, naming its part when the chapter split.</summary>
     private static string? ChapterTitleFor(PlannedChapter chapter, PlannedPart part)
