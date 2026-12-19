@@ -63,7 +63,7 @@ public sealed class ConfigExchangeTests
         ConfigImport imported = ConfigExchange.Import(path, current);
 
         Assert.Equal(1, imported.Applied);
-        Assert.Equal(29, imported.Kept);
+        Assert.Equal(30, imported.Kept);
         Assert.Equal(2, imported.Ignored);
         Assert.Equal(8, imported.Config.EdgeConcurrency);
         Assert.Equal(current.DataRoot, imported.Config.DataRoot);
