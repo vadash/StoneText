@@ -195,6 +195,16 @@ public sealed partial class AnalysisWorkflowTests
                 };
             }
             string content = respond(OnlinePromptLines(user));
+            bool streaming = document.RootElement.TryGetProperty("stream", out JsonElement streamElement)
+                && streamElement.ValueKind == JsonValueKind.True;
+            if (streaming)
+            {
+                string chunk = JsonSerializer.Serialize(new { choices = new[] { new { delta = new { content } } } });
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("data: " + chunk + "\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream"),
+                };
+            }
             string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
