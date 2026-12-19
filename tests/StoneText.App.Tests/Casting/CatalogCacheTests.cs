@@ -14,6 +14,7 @@ namespace StoneText.App.Tests.Casting;
 /// fresh import. A completed refresh saves it under the DATA root, the next workflow publishes it
 /// before any provider read, and an import clears the cast without touching the catalog.
 /// </summary>
+[Trait("Tier", "Integration")]
 public sealed class CatalogCacheTests
 {
     [Fact]

@@ -10,6 +10,7 @@ namespace StoneText.App.Tests.Edge;
 /// one supported control and synthesizes through the real fixture worker.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class EdgeSettingsTests
 {
     private static TtsSynthesisRequest Request(EdgeProviderOptions options) => new(

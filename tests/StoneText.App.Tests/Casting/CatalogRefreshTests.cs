@@ -14,6 +14,7 @@ namespace StoneText.App.Tests.Casting;
 /// land, and a read in which no provider succeeds leaves the held catalog instance untouched.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class CatalogRefreshTests
 {
     private static BookWorkflow AnalyzedWorkflow(

@@ -10,6 +10,7 @@ using Xunit;
 
 namespace StoneText.App.Tests.BookProcessing;
 
+[Trait("Tier", "Integration")]
 public sealed class CalibreToolsTests
 {
     [Fact]

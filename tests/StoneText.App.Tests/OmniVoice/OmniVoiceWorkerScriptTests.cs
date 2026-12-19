@@ -11,6 +11,7 @@ namespace StoneText.App.Tests.OmniVoice;
 /// manifest-pinned revision from the child environment to the model loader.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class OmniVoiceWorkerScriptTests
 {
     [Fact]

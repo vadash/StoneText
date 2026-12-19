@@ -8,6 +8,7 @@ namespace StoneText.App.Tests.ProcessControl;
 /// must fail the launch instead of running across every core, and a zero mask leaves the child
 /// exactly as it was.
 /// </summary>
+[Trait("Tier", "Integration")]
 public sealed class ChildAffinityTests
 {
     [Fact]

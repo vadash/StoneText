@@ -20,7 +20,7 @@ public sealed class HelpScreenTests
         string directory = WorkPaths.NewCaseDirectory(caseName);
         dataRoot = Path.Combine(directory, "data");
         Directory.CreateDirectory(dataRoot);
-        return new MainWindowViewModel(
+        return TestViewModels.MainWindow(
             BookWorkflowFixture.Open(dataRoot),
             TtsProviderRegistry.Empty,
             MarshalInline,

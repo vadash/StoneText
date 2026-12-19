@@ -11,6 +11,7 @@ namespace StoneText.App.Tests.Edge;
 /// truncated, discontinuous, or garbage-tailed stream as a synthesis failure.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class EdgeWorkerScriptTests
 {
     [Fact]

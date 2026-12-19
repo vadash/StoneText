@@ -29,7 +29,7 @@ public sealed class VoiceIngressTests
 
     private static MainWindowViewModel Model(BookWorkflow workflow)
     {
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             workflow,
             TtsProviderRegistry.Empty,
             MarshalInline,
@@ -111,7 +111,7 @@ public sealed class VoiceIngressTests
         string merged = Path.Combine(directory, "merged.wav");
         File.WriteAllBytes(merged, [0]);
         var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("voice-ingress-two")));
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             workflow,
             TtsProviderRegistry.Empty,
             MarshalInline,
@@ -141,7 +141,7 @@ public sealed class VoiceIngressTests
         string directory = WorkPaths.NewCaseDirectory("voice-ingress-redrop-source");
         int calls = 0;
         var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("voice-ingress-redrop")));
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             workflow,
             TtsProviderRegistry.Empty,
             MarshalInline,

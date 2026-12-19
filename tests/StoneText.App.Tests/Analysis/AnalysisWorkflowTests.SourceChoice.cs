@@ -21,7 +21,7 @@ public sealed partial class AnalysisWorkflowTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        return new MainWindowViewModel(
+        return TestViewModels.MainWindow(
             BookWorkflowFixture.Open(dataRoot),
             TtsProviderRegistry.Empty,
             action => action(),
@@ -148,17 +148,10 @@ public sealed partial class AnalysisWorkflowTests
         Directory.CreateDirectory(dataRoot);
         string epub = AttributionEpub(caseDirectory);
         var workflow = NewWorkflow(dataRoot);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             workflow,
-            TtsProviderRegistry.Empty,
-            action => action(),
-            TestSettings.For(workflow.DataRoot),
-            new ScriptedPreviewPlayer(),
-            TestSettings.Document(workflow.DataRoot),
-            llmEntryCount: () => 2)
-        {
-            PickEpubPath = () => epub,
-        };
+            llmEntryCount: () => 2,
+            pickEpubPath: () => epub);
 
         Assert.Equal(AttributionSource.BookNlp, model.SelectedAttributionSource);
 

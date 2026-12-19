@@ -11,6 +11,7 @@ namespace StoneText.App.Tests.Edge;
 /// synthesis commits no output.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class EdgeFailureMappingTests
 {
     public static TheoryData<string, TtsFailureCategory> FailureModes => new()

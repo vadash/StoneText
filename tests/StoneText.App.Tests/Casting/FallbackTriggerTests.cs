@@ -53,7 +53,7 @@ public sealed class FallbackTriggerTests
             ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         ScriptedProvider phonon = FallbackProvider();
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, edge, phonon);
-        var casting = new CastingViewModel(
+        var casting = TestViewModels.Casting(
             workflow, new TtsProviderRegistry(edge, phonon), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         var failures = new List<string>();
         casting.PreviewFailed += failures.Add;

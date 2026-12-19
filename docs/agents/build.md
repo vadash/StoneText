@@ -40,8 +40,9 @@ Run them from the repository root under `pwsh` (PowerShell 7.4 or later). Every 
 | `build/Invoke-Fetch.ps1 -PruneDownloads` | after every unit is ready, delete unreferenced archives from `.work/cache/downloads` (hardlink count 1, except the Python embed zip) | seconds |
 | `build/Invoke-Assemble.ps1` | relink the cache into `.work/portable/StoneText-win-x64` when a stamp moved, then publish; skip the relink when it did not | minutes warm; the 20-minute budget is shared with Publish |
 | `build/Invoke-Publish.ps1` | one self-contained `win-x64` publish into the assembled folder and a top-level compaction pass; `-DeadlineSeconds` defaults to 1200, `-NoCompact` / `STONETEXT_NO_COMPACT=1` skip compaction | ~2-3 min warm |
-| `build/Invoke-Test.ps1` | one Debug build, then the `Tier!=Slow` tier with `--no-build` | well inside 10 min |
-| `build/Invoke-Test.ps1 -Slow` | the same, then the slow tier | minutes-scale |
+| `build/Invoke-Test.ps1` | one Debug build, then the Fast in-process tier (`Tier!=Integration&Tier!=Slow`) with `--no-build` | seconds warm |
+| `build/Invoke-Test.ps1 -Integration` | the same, plus `Tier=Integration` (fixture Python workers, Calibre, subprocesses) | ~1-2 min |
+| `build/Invoke-Test.ps1 -Slow` | the same, plus `Tier=Slow` (full suite) | minutes-scale |
 | `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at `build/git-hooks`; pre-commit scans staged paths for CRLF, ADR caps, and broken markdown links; pre-push runs full-worktree LF + doc scans (no tests) | instant |
 
 The source version comes from `Directory.Build.props` (`<Version>`). It stamps the assembly and the window title and nothing else; it names no folder. The bundle folder is fixed at `.work/portable/StoneText-win-x64`, so no script derives a path from the version.

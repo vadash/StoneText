@@ -10,6 +10,7 @@ namespace StoneText.App.Tests.Stt;
 /// through the pinned embeddable interpreter, so this stays in the fast tier.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class SttFixtureWorkerTests
 {
     [Fact]

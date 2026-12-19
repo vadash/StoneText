@@ -18,6 +18,7 @@ namespace StoneText.App.Tests.Casting;
 /// rests on the screen's mirror of the product state.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class CastingSeamTests
 {
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");

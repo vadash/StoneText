@@ -14,6 +14,7 @@ namespace StoneText.App.Tests.Edge;
 /// their own timers so the next request starts a fresh one.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class EdgeResidentTests
 {
     [Fact]

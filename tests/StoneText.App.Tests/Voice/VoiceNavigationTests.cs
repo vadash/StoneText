@@ -25,7 +25,7 @@ public sealed class VoiceNavigationTests
         Action<string>? copyPath = null)
     {
         player ??= new ScriptedPreviewPlayer();
-        return new MainWindowViewModel(
+        return TestViewModels.MainWindow(
             workflow,
             StoneText.App.Speech.TtsProviderRegistry.Empty,
             MarshalInline,

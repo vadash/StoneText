@@ -91,7 +91,7 @@ public sealed class CastingVoicePreferencesTests
         // The catalog read goes through the workflow so the picker starts filled and no
         // background warm-up pass owns the preview cache this slice never plays.
         workflow.RefreshCatalog(CancellationToken.None);
-        var casting = new CastingViewModel(
+        var casting = TestViewModels.Casting(
             workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), document);
         return new(caseDirectory, workflow, document, casting);
     }

@@ -18,6 +18,7 @@ namespace StoneText.App.Tests.Casting;
 /// changes only when the facts it states change, so a held state is never visual-only.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class AccessibleNameTests
 {
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
@@ -42,7 +43,7 @@ public sealed class AccessibleNameTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory(name);
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, EdgeRegistry());
-        var casting = new CastingViewModel(workflow, EdgeRegistry(), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, EdgeRegistry(), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         return (workflow, casting);
     }
 

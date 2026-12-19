@@ -27,7 +27,7 @@ public sealed class PreviewStartupTests
         string caseDirectory = WorkPaths.NewCaseDirectory("startup-lifecycle");
         ScriptedProvider provider = Provider(Aria, Ryan, Sonia);
         BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
-        var casting = new CastingViewModel(
+        var casting = TestViewModels.Casting(
             workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         Assert.False(workflow.ReadSnapshot().HasImport);
 
@@ -91,7 +91,7 @@ public sealed class PreviewStartupTests
             },
             ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
-        var casting = new CastingViewModel(
+        var casting = TestViewModels.Casting(
             workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.StartupRefreshAsync();
@@ -132,7 +132,7 @@ public sealed class PreviewStartupTests
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         var dock = new ActivityDockViewModel(MarshalInline, workflow.DataRoot);
         dock.IsExpanded = false;
-        var casting = new CastingViewModel(
+        var casting = TestViewModels.Casting(
             workflow,
             new TtsProviderRegistry(provider),
             MarshalInline,
@@ -185,7 +185,7 @@ public sealed class PreviewStartupTests
             new FailingCatalogProvider(),
             warm);
         BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
-        var casting = new CastingViewModel(
+        var casting = TestViewModels.Casting(
             workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.StartupRefreshAsync();
@@ -241,7 +241,7 @@ public sealed class PreviewStartupTests
             () => "55555555-5555-5555-5555-555555555555",
             (_, _, _, _) => throw new InvalidOperationException("the preview slice never runs the analysis"),
             TtsProviderRegistry.Empty);
-        var casting = new CastingViewModel(
+        var casting = TestViewModels.Casting(
             workflow, TtsProviderRegistry.Empty, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         // A registry that holds no provider refuses the read; the startup path keeps the screen

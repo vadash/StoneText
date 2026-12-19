@@ -18,6 +18,7 @@ namespace StoneText.App.Tests.Casting;
 /// preference chip the selected-role strip shows.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class CastingAuditionControlsTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
@@ -81,7 +82,7 @@ public sealed class CastingAuditionControlsTests
     {
         BookWorkflow workflow = ImportedWorkflow(WorkPaths.NewCaseDirectory(label), providers);
         var player = new ScriptedPreviewPlayer();
-        var casting = new CastingViewModel(workflow, providers, MarshalInline, player, TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, providers, MarshalInline, player, TestSettings.Document(workflow.DataRoot));
         // The read goes through the workflow so the picker starts filled and no background
         // warm-up pass owns the preview cache this test drives.
         workflow.RefreshCatalog(CancellationToken.None);
@@ -241,7 +242,7 @@ public sealed class CastingAuditionControlsTests
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
             TtsProviderRegistry.Empty);
-        var casting = new CastingViewModel(
+        var casting = TestViewModels.Casting(
             workflow, TtsProviderRegistry.Empty, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         Assert.True(casting.HasSelectedRole);

@@ -13,6 +13,7 @@ namespace StoneText.App.Tests.Analysis;
 /// lands during model load surfaces as the protocol cancelled event rather than a generic error.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class BookNlpWorkerTests
 {
     private const string Chapter1 = "Tom said, \"Hello";

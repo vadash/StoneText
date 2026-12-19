@@ -21,7 +21,7 @@ public sealed partial class ConversionViewModelTests
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
         int prompts = 0;
         string? asked = null;
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             ready.Workflow,
             TtsProviderRegistry.Empty,
             MarshalInline,
@@ -53,7 +53,7 @@ public sealed partial class ConversionViewModelTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-discard-confirmed");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             ready.Workflow,
             TtsProviderRegistry.Empty,
             MarshalInline,

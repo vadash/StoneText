@@ -17,6 +17,7 @@ namespace StoneText.App.Tests.Casting;
 /// third provider's voices select and preview like the wired ones.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class VoicePickerColumnsTests
 {
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
@@ -149,7 +150,7 @@ public sealed class VoicePickerColumnsTests
             third);
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, providers);
         var player = new ScriptedPreviewPlayer();
-        var casting = new CastingViewModel(workflow, providers, action => action(), player, TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, providers, action => action(), player, TestSettings.Document(workflow.DataRoot));
 
         // The catalog read goes through the workflow so the screen starts from it without a
         // background warm-up pass: this test is about the user's own preview recording.

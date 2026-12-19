@@ -363,7 +363,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private void NoteConversionActivity(ConversionStatus status)
     {
         bool live = status.LiveText.Length > 0;
-        if (live && Activity.CurrentRun?.Scope != StoneText.App.Activity.ActivityScope.Conversion)
+        bool terminalTransition = status.Phase != _activityPhase
+            && status.Phase is ConversionPhase.CleanupPending or ConversionPhase.Completed
+                or ConversionPhase.Failed or ConversionPhase.Cancelled;
+        if ((live || terminalTransition) && Activity.CurrentRun?.Scope != StoneText.App.Activity.ActivityScope.Conversion)
         {
             Activity.BeginRun(StoneText.App.Activity.ActivityScope.Conversion, "Conversion");
             Activity.Note(

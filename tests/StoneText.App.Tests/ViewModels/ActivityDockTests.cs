@@ -52,7 +52,7 @@ public sealed partial class ActivityDockTests
         BookWorkflow workflow = analyze is null
             ? BookWorkflowFixture.Open(dataRoot)
             : BookWorkflowFixture.Open(dataRoot, analyzeRun: analyze);
-        return new MainWindowViewModel(
+        return TestViewModels.MainWindow(
             workflow,
             providers ?? TtsProviderRegistry.Empty,
             MarshalInline,
@@ -306,7 +306,7 @@ public sealed partial class ActivityDockTests
         };
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2), unavailable);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             BookWorkflowFixture.Open(dataRoot),
             new TtsProviderRegistry(provider),
             MarshalInline,
@@ -578,7 +578,7 @@ public sealed partial class ActivityDockTests
                 ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
         int voices = ready.Workflow.ReadSnapshot().Catalog?.Records.Count ?? 0;
         Assert.True(voices > 0);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             ready.Workflow,
             new TtsProviderRegistry(),
             MarshalInline,
@@ -615,7 +615,7 @@ public sealed partial class ActivityDockTests
                     request, settings, cancellation);
             });
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             ready.Workflow,
             new TtsProviderRegistry(provider),
             MarshalInline,
@@ -644,7 +644,7 @@ public sealed partial class ActivityDockTests
                 ReadyWorkflow.Catalog(),
                 ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)),
             assignVoices: false);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             ready.Workflow,
             new TtsProviderRegistry(),
             MarshalInline,
@@ -677,7 +677,7 @@ public sealed partial class ActivityDockTests
             ReadyWorkflow.Catalog(),
             ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             ready.Workflow,
             new TtsProviderRegistry(provider),
             MarshalInline,
@@ -706,7 +706,7 @@ public sealed partial class ActivityDockTests
             ReadyWorkflow.Catalog(),
             (request, settings, cancellation) => throw new TtsFailedException("The voice is gone.", TtsFailureKind.WorkerReported));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             ready.Workflow,
             new TtsProviderRegistry(provider),
             MarshalInline,

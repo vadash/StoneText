@@ -12,6 +12,7 @@ namespace StoneText.App.Tests.Edge;
 /// — survives. Live-service cancellation belongs to the smoke slice; this proves the wiring.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class EdgeCancellationTests
 {
     [Fact]

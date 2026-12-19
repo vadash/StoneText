@@ -21,6 +21,7 @@ namespace StoneText.App.Tests.Casting;
 /// decision.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed partial class AutomaticCastingTests
 {
     // The writer-fixture book (booknlp_output_proximity): Abel (he/his → male), Baker

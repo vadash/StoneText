@@ -4,12 +4,13 @@
 
 ```powershell
 pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Test.ps1
+pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Test.ps1 -Integration
 pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Test.ps1 -Slow
 ```
 
-A fresh clone runs `build/Invoke-Fetch.ps1` once before its first test run. A change is proven by the default tier; reach for `-Slow` only when the code you touched is what makes the slow tier slow.
+A fresh clone runs `build/Invoke-Fetch.ps1` once before its first test run. The default Fast tier covers the inner refactor loop in seconds; run `-Integration` before merging changes that touch workers, casting, analysis, or external tools; reach for `-Slow` only when the code you touched is what makes the slow tier slow.
 
-A green fast-tier run is cached in `.work/cache/test-cache.json`, keyed by the exact tree (a throwaway-index `write-tree` of the worktree, uncommitted changes included), the effective filter, the FFmpeg binary hash, the cache generation stamp, the `.env` hash, and the SDK version. A repeat run on an unchanged tree prints the cached pass instead of rebuilding. Failures are never cached, `-Slow` never reads or writes the cache (its bundle state lives outside the tree), entries older than seven days are pruned on write, and `-NoCache` bypasses it. A corrupt cache file degrades to a normal run.
+A green Fast or `-Integration` run is cached in `.work/cache/test-cache.json`, keyed by the exact tree (a throwaway-index `write-tree` of the worktree, uncommitted changes included), the effective filter, the FFmpeg binary stamp, the cache generation stamp, the `.env` hash, and the SDK version. A repeat run on an unchanged tree prints the cached pass instead of rebuilding. Failures are never cached, `-Slow` never reads or writes the cache (its bundle state lives outside the tree), entries older than seven days are pruned on write, and `-NoCache` bypasses it. A corrupt cache file degrades to a normal run.
 
 ## -Filter
 
@@ -19,18 +20,19 @@ Narrow a run with `-Filter '<vstest expression>'`, e.g. a Conversion-only run:
 pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Test.ps1 -Filter 'FullyQualifiedName~Conversion'
 ```
 
-Without `-Slow` the filter narrows the default tier (`(<Filter>)&(Tier!=Slow)`); with `-Slow` it narrows the full suite, so `-Slow` still means every test unless `-Filter` narrows it.
+The filter composes with the selected tier: default narrows Fast (`(<Filter>)&(Tier!=Integration&Tier!=Slow)`), `-Integration` narrows Fast + Integration (`(<Filter>)&(Tier!=Slow)`), and `-Slow` passes `<Filter>` through unchanged.
 
-## Two tiers
+## Three tiers
 
 | Tier | Filter | Holds | Cost |
 | --- | --- | --- | --- |
-| Fast (default) | `Tier!=Slow` | the workflow seam, the scripted-transport matrix, pure units, real files and real work trees, and fixture workers and providers that run through the pinned embeddable interpreter | seconds to a couple of minutes |
-| Slow | `Tier=Slow` | the proofs that need a production artifact or minutes: the real worker bootstrap and stdio handshake, job ownership and kill with orphan reaping, the production Edge worker, real FFmpeg encode and decode, and the real import process | minutes-scale |
+| Fast (default) | `Tier!=Integration&Tier!=Slow` | pure in-process .NET units, scripted-transport matrix, workflow seam and ViewModel tests with no child processes | seconds (parallel) |
+| Integration (`-Integration`) | `Tier=Integration` (flag runs `Tier!=Slow`) | fixture Python workers (`FixtureAnalyze`, Edge/OmniVoice/STT fixture workers), Calibre runner, and child-process tests | ~1-2 min |
+| Slow (`-Slow`) | `Tier=Slow` (flag runs all tiers) | the proofs that need a production artifact or minutes: the real worker bootstrap and stdio handshake, job ownership and kill with orphan reaping, the production Edge worker, real FFmpeg encode and decode, and the real import process | minutes-scale |
 
-Declare slow with `[Trait("Tier", "Slow")]` on the class or method; it is the only trait in the suite. It marks the production artifact or the minutes, not the mere fact of a child process: a fixture worker or provider driven through the pinned embeddable interpreter is `Tier!=Slow`.
+Declare tiers with `[Trait("Tier", "Integration")]` (any test that spawns a child process or embedded Python fixture worker) or `[Trait("Tier", "Slow")]` (production artifacts or minutes-scale proofs). Every test belongs to at most one trait; untagged tests are Fast.
 
-Run `-Slow` to close a big ticket, not ad hoc, when you change process lifetime, worker bootstrap, worker-runtime launch arguments, FFmpeg invocation, or the real-import path. It runs every test, fast and slow together, and needs the same fetched cache the default tier uses.
+Run `-Slow` to close a big ticket, not ad hoc, when you change process lifetime, worker bootstrap, worker-runtime launch arguments, FFmpeg invocation, or the real-import path. It runs every test, fast, integration, and slow together, and needs the same fetched cache the default tier uses.
 
 ## The git hooks
 

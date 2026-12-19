@@ -15,6 +15,7 @@ namespace StoneText.App.Tests.OmniVoice;
 /// fallback row of the same gender, while an Edge voice is still refused.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class OmniVoicePolicyTests
 {
     [Fact]

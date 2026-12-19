@@ -18,6 +18,7 @@ namespace StoneText.App.Tests.OmniVoice;
 /// text marker.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class OmniVoiceProviderTests
 {
     [Fact]

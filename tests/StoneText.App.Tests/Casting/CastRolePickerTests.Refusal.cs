@@ -20,7 +20,7 @@ public sealed partial class CastRolePickerTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-fallback-held");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
@@ -65,7 +65,7 @@ public sealed partial class CastRolePickerTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-fallback-column");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
@@ -98,7 +98,7 @@ public sealed partial class CastRolePickerTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-stale-row");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();

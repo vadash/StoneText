@@ -12,6 +12,7 @@ namespace StoneText.App.Tests.Edge;
 /// request before any worker starts, and the known child personas catalog as age child.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class EdgeSpeedTests
 {
     [Fact]

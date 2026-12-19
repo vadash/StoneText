@@ -20,6 +20,7 @@ namespace StoneText.App.Tests.Casting;
 /// the gender the view groups on.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class CastingWorkflowTests
 {
     private static BookWorkflow ImportedWorkflow(string caseDirectory, ITtsProvider edge)
@@ -72,7 +73,7 @@ public sealed class CastingWorkflowTests
             synth: new EdgeProvider(EdgeFixtureSupport.Options("synthesize-ok")));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, recording);
         var player = new ScriptedPreviewPlayer();
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(recording), MarshalInline, player, TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, new TtsProviderRegistry(recording), MarshalInline, player, TestSettings.Document(workflow.DataRoot));
 
         // The catalog read goes through the workflow so the screen starts from it without a
         // background warm-up pass: this test is about the user's own preview recording.
@@ -117,7 +118,7 @@ public sealed class CastingWorkflowTests
                 rest: new EdgeProvider(EdgeFixtureSupport.Options("synthesize-ok"))));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, recording);
         var player = new ScriptedPreviewPlayer();
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(recording), MarshalInline, player, TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, new TtsProviderRegistry(recording), MarshalInline, player, TestSettings.Document(workflow.DataRoot));
 
         // The catalog read goes through the workflow so the screen starts from it without a
         // background warm-up pass: this test is about the user's own preview recording.
@@ -158,7 +159,7 @@ public sealed class CastingWorkflowTests
             synth: new EdgeProvider(EdgeFixtureSupport.Options("synthesize-ok")));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, gated);
         var player = new ScriptedPreviewPlayer();
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(gated), MarshalInline, player, TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, new TtsProviderRegistry(gated), MarshalInline, player, TestSettings.Document(workflow.DataRoot));
 
         // The catalog read goes through the workflow so the screen starts from it without a
         // background warm-up pass: this test is about the user's own preview recording.
@@ -196,7 +197,7 @@ public sealed class CastingWorkflowTests
         // The narrator holds the choice before the picker ever refreshes; assignments are the
         // workflow's, so the row leaves the table while the assignment stands.
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", "en-US-GoneNeural"), CastingChoices.None);
-        var casting = new CastingViewModel(
+        var casting = TestViewModels.Casting(
             workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.RefreshAsync();
@@ -218,7 +219,7 @@ public sealed class CastingWorkflowTests
         using var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", "en-GB-SoniaNeural"), CastingChoices.None);
-        var casting = new CastingViewModel(
+        var casting = TestViewModels.Casting(
             workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.RefreshAsync();
@@ -247,7 +248,7 @@ public sealed class CastingWorkflowTests
             new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
             new EdgeProvider(EdgeFixtureSupport.Options("catalog-outage")));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, switching);
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(switching), MarshalInline, player, TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, new TtsProviderRegistry(switching), MarshalInline, player, TestSettings.Document(workflow.DataRoot));
         List<string> failures = [];
         casting.RefreshFailed += failures.Add;
 
@@ -277,7 +278,7 @@ public sealed class CastingWorkflowTests
         var player = new ScriptedPreviewPlayer();
         using var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-outage"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, player, TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, new TtsProviderRegistry(provider), MarshalInline, player, TestSettings.Document(workflow.DataRoot));
         string? failure = null;
         casting.RefreshFailed += message => failure = message;
 
@@ -302,7 +303,7 @@ public sealed class CastingWorkflowTests
         var providers = new TtsProviderRegistry(provider);
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         var player = new ScriptedPreviewPlayer();
-        var casting = new CastingViewModel(workflow, providers, MarshalInline, player, TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, providers, MarshalInline, player, TestSettings.Document(workflow.DataRoot));
 
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.

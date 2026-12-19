@@ -33,7 +33,7 @@ public sealed partial class BookWorkflowImportTests
         string epub = EpubBuilder.Book().AddChapter("Text/source.xhtml", "Source body")
             .Build(caseDirectory, "book.epub");
         var workflow = BookWorkflowFixture.Open(dataRoot, importerFactory: () => new ScriptedCalibreImporter(scriptedBook));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot)) { PickEpubPath = () => epub };
+        var model = TestViewModels.MainWindow(workflow, pickEpubPath: () => epub);
         await model.ImportAsync();
         return (workflow, model, workflow.ReadSnapshot().Import!);
     }

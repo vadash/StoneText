@@ -41,6 +41,7 @@ public sealed class WorkerIpcTests
     }
 
     [Fact]
+    [Trait("Tier", "Integration")]
     public void Attribution_fixture_worker_normalizes_canned_output_over_real_ipc()
     {
         WorkerRunOptions options = Options(

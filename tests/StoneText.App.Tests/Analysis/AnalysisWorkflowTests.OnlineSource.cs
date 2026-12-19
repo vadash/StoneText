@@ -73,7 +73,7 @@ public sealed partial class AnalysisWorkflowTests
         workflow.Import(epub);
         AppConfig effective = config ?? TestSettings.Config(appDirectory);
         var document = new ConfigDocument(effective, appDirectory);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             workflow,
             TtsProviderRegistry.Empty,
             action => action(),
@@ -94,10 +94,8 @@ public sealed partial class AnalysisWorkflowTests
                         cap,
                         directory,
                         TimeSpan.FromMinutes(4),
-                        delay: delay)))
-        {
-            PickEpubPath = () => epub,
-        };
+                        delay: delay)),
+            pickEpubPath: () => epub);
         model.SelectedAttributionSource = AttributionSource.Online;
         return new OnlineComposition(model, workflow, handler, appDirectory, document);
     }

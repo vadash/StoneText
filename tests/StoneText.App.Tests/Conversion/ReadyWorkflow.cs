@@ -263,17 +263,20 @@ internal sealed class ReadyWorkflow
         static void WaitForRelease(Task gate) =>
             Assert.True(gate.Wait(TimeSpan.FromSeconds(20)), "The interrupt gate was never released.");
         int calls = 0;
-        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, cancellation) =>
-        {
-            if (Interlocked.Increment(ref calls) > commits)
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (request, settings, cancellation) =>
             {
-                WaitForRelease(release.Task);
-                cancellation.ThrowIfCancellationRequested();
-                throw new InvalidOperationException("A cancelled request never completes.");
-            }
-            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
-                request, settings, CancellationToken.None);
-        });
+                if (Interlocked.Increment(ref calls) > commits)
+                {
+                    WaitForRelease(release.Task);
+                    cancellation.ThrowIfCancellationRequested();
+                    throw new InvalidOperationException("A cancelled request never completes.");
+                }
+                return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
+                    request, settings, CancellationToken.None);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(requestedConcurrency));
         var encoder = new ScriptedOpusEncoder
         {
             Handler = (request, _) =>

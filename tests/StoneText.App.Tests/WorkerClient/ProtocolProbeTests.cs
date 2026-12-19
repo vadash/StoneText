@@ -11,6 +11,7 @@ namespace StoneText.App.Tests.WorkerClient;
 /// through the pinned interpreter for every value shape a client can send.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class ProtocolProbeTests
 {
     [Fact]

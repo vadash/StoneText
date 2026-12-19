@@ -12,6 +12,7 @@ namespace StoneText.App.Tests.Stt;
 /// Merge keeps input order and text; ordering sorts validated words by start then end.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class SttMergeTests
 {
     public static TheoryData<string, string[], string[], double, double> MergeCases => new()

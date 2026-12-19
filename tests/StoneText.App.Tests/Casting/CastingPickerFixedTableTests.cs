@@ -19,6 +19,7 @@ namespace StoneText.App.Tests.Casting;
 /// names the selected role's current voice.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class CastingPickerFixedTableTests
 {
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
@@ -205,7 +206,7 @@ public sealed class CastingPickerFixedTableTests
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
             providers);
-        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         casting.StopWarmup();
 
@@ -260,7 +261,7 @@ public sealed class CastingPickerFixedTableTests
         var providers = new TtsProviderRegistry(
             new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")), phonon);
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
-        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
@@ -303,7 +304,7 @@ public sealed class CastingPickerFixedTableTests
             providers);
         var document = TestSettings.Document(workflow.DataRoot);
         document.SetNote(new VoiceReference(ScriptedProviderDescriptions.WavProviderId, "custom-cherie"), "config note");
-        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), document);
+        var casting = TestViewModels.Casting(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), document);
         await casting.RefreshAsync();
         casting.StopWarmup();
 
@@ -381,7 +382,7 @@ public sealed class CastingPickerFixedTableTests
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
             providers);
-        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         casting.StopWarmup();
         return (casting, workflow);

@@ -49,7 +49,7 @@ public sealed class ShellScreenTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var provider = GatedProvider(entered, release);
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
-        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
+        var model = TestViewModels.MainWindow(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
         return new GatedConversion(ready.Workflow, model, entered, release);
     }
 
@@ -83,7 +83,7 @@ public sealed class ShellScreenTests
             .Build(caseDirectory, "ready.epub");
         workflow.Import(epub);
         canned = ReadyBook.AnalysisForChapters(workflow.ReadSnapshot().Import!.Chapters);
-        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         return new GatedConversion(workflow, model, entered, release);
     }
 
@@ -116,7 +116,7 @@ public sealed class ShellScreenTests
     public void A_blank_book_opens_on_book_with_a_status_line_per_screen()
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-blank")));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         Assert.Equal(AppScreen.Book, model.ActiveScreen);
         Assert.True(model.IsBookActive);
@@ -139,7 +139,7 @@ public sealed class ShellScreenTests
     public void Rail_reads_four_numbered_screens_and_an_optional_carry_over()
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-rail-map")));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         Assert.Equal(
             ["Book", "Review", "Carry-over", "Casting", "Conversion"],
@@ -170,7 +170,7 @@ public sealed class ShellScreenTests
         string caseDirectory = WorkPaths.NewCaseDirectory("shell-imported");
         string epub = TwoChapterEpub(caseDirectory);
         var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await model.DropAsync([epub]);
 
@@ -242,7 +242,7 @@ public sealed class ShellScreenTests
     public void A_name_filter_survives_leaving_and_returning_to_casting()
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-name-filter")));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         model.Casting.NameFilter = "Aria";
 
         model.ShowReviewCommand.Execute(null);
@@ -261,7 +261,7 @@ public sealed class ShellScreenTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("shell-bottom");
         var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         string textFile = Path.Combine(caseDirectory, "notes.txt");
         File.WriteAllText(textFile, "Plain text is not a book.");
 
@@ -290,7 +290,7 @@ public sealed class ShellScreenTests
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-footer-silent")));
         var provider = ScriptedProviderDescriptions.OfflineCastingProvider();
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         // A healthy provider writes no row at all: its picker band already names it.
@@ -349,7 +349,7 @@ public sealed class ShellScreenTests
     {
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(
             WorkPaths.NewCaseDirectory("shell-recovery"), commits: 1);
-        var model = new MainWindowViewModel(ready.Workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
+        var model = TestViewModels.MainWindow(ready.Workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
 
         Assert.True(model.IsRecoveryOffered);
         Assert.Equal(AppScreen.Conversion, model.ActiveScreen);

@@ -17,6 +17,7 @@ namespace StoneText.App.Tests.Conversion;
 /// the source EPUB nor the analysis files once it has started.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class EndToEndConversionTests
 {
     [Fact]

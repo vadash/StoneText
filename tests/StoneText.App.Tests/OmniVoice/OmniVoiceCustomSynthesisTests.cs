@@ -14,6 +14,7 @@ namespace StoneText.App.Tests.OmniVoice;
 /// unusable.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class OmniVoiceCustomSynthesisTests
 {
     internal static string WritePoolPackage(

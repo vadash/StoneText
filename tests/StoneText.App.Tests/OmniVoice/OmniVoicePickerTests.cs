@@ -16,6 +16,7 @@ namespace StoneText.App.Tests.OmniVoice;
 /// descriptions, so the test never restates a provider table of its own.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class OmniVoicePickerTests
 {
     private static BookWorkflow ImportedWorkflow(string caseDirectory, TtsProviderRegistry providers)
@@ -49,7 +50,7 @@ public sealed class OmniVoicePickerTests
         using var omniVoice = new OmniVoiceProvider(fixture.Options());
         TtsProviderRegistry providers = Registry(omniVoice);
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, providers);
-        var casting = new CastingViewModel(workflow, providers, action => action(), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, providers, action => action(), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         TtsCatalogResult catalog = omniVoice.Catalog(CancellationToken.None);
 
         await casting.RefreshAsync();
@@ -102,7 +103,7 @@ public sealed class OmniVoicePickerTests
         TtsProviderRegistry providers = Registry(omniVoice);
 
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, providers);
-        var casting = new CastingViewModel(workflow, providers, action => action(), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, providers, action => action(), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.

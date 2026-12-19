@@ -12,6 +12,7 @@ namespace StoneText.App.Tests.Analysis;
 /// shared fixture book and worker stubs every part builds on.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed partial class AnalysisWorkflowTests
 {
     private static int _sequence;

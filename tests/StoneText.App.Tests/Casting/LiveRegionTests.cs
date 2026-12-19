@@ -14,7 +14,6 @@ namespace StoneText.App.Tests.Casting;
 /// voice speaks ready again because it is a new event, and a stop or an unchanged state speaks
 /// nothing.
 /// </summary>
-[Collection("WorkerProcesses")]
 public sealed class LiveRegionTests
 {
     private static readonly VoiceReference Aria = new(EdgeProvider.ProviderId, "en-US-AriaNeural");
@@ -67,7 +66,7 @@ public sealed class LiveRegionTests
         workflow.Import(EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
             .Build(Path.GetDirectoryName(dataRoot)!, "live-region.epub"));
-        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var casting = TestViewModels.Casting(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         workflow.RefreshCatalog(CancellationToken.None);
         casting.RefreshRoles();
         return (casting, workflow);

@@ -18,16 +18,7 @@ public sealed partial class AnalysisWorkflowTests
         Directory.CreateDirectory(dataRoot);
         string epub = AttributionEpub(caseDirectory);
         var workflow = NewWorkflow(dataRoot);
-        var model = new MainWindowViewModel(
-            workflow,
-            TtsProviderRegistry.Empty,
-            action => action(),
-            TestSettings.For(workflow.DataRoot),
-            new ScriptedPreviewPlayer(),
-            TestSettings.Document(workflow.DataRoot))
-        {
-            PickEpubPath = () => epub,
-        };
+        var model = TestViewModels.MainWindow(workflow, pickEpubPath: () => epub);
         await model.ImportAsync();
         workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         return model;

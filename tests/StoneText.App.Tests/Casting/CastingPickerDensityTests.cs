@@ -16,7 +16,6 @@ namespace StoneText.App.Tests.Casting;
 /// matches case-insensitively on the display name or the accent label, persists across role
 /// selection, and narrows the offer alone so a hidden assignment stands and the title names it.
 /// </summary>
-[Collection("WorkerProcesses")]
 public sealed class CastingPickerDensityTests
 {
     private static BookWorkflow ImportedWorkflow(string caseDirectory, TtsProviderRegistry providers)

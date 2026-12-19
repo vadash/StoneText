@@ -11,6 +11,7 @@ namespace StoneText.App.Tests.Stt;
 /// never imports or loads pyannote, and builds the Whisper model once across requests.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class SttWorkerScriptTests
 {
     [Fact]

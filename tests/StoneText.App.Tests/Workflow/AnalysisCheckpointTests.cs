@@ -16,6 +16,7 @@ namespace StoneText.App.Tests.Workflow;
 /// still at round zero. The file belongs to the conversion work tree, not to a saved session.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class AnalysisCheckpointTests
 {
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");

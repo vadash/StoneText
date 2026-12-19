@@ -16,6 +16,7 @@ namespace StoneText.App.Tests.Casting;
 /// still judges the manual voice against the catalog. A failed analysis leaves the cast exactly as
 /// it was.
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class AnalysisCastResetTests
 {
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");

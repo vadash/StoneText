@@ -138,7 +138,7 @@ public sealed partial class AnalysisWorkflowTests
         Directory.CreateDirectory(dataRoot);
         string epub = AttributionEpub(caseDirectory);
         var workflow = NewWorkflow(dataRoot);
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot)) { PickEpubPath = () => epub };
+        var model = TestViewModels.MainWindow(workflow, pickEpubPath: () => epub);
         await model.ImportAsync();
         workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
 
@@ -169,7 +169,7 @@ public sealed partial class AnalysisWorkflowTests
             }, token);
             throw new InvalidOperationException("unreachable");
         });
-        var failingModel = new MainWindowViewModel(failingWorkflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(failingWorkflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(failingWorkflow.DataRoot));
+        var failingModel = TestViewModels.MainWindow(failingWorkflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(failingWorkflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(failingWorkflow.DataRoot));
         failingModel.AnalysisFailed += message => visible = message;
         await failingModel.ImportPathAsync(epub);
         failingWorkflow.SetChapterIncluded(failingWorkflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
@@ -193,7 +193,7 @@ public sealed partial class AnalysisWorkflowTests
         // new conversion, never on the spent one.
         var workflow = BookWorkflowFixture.Open(dataRoot, () => Guid.NewGuid().ToString("D"),
             (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot)) { PickEpubPath = () => epub };
+        var model = TestViewModels.MainWindow(workflow, pickEpubPath: () => epub);
 
         // No import yet: nothing to analyze.
         Assert.False(model.AnalyzeCommand.CanExecute(null));
@@ -235,7 +235,7 @@ public sealed partial class AnalysisWorkflowTests
                 Thread.Sleep(10);
             throw new AnalysisFailedException("Analysis was cancelled; no result was committed.", AnalysisFailureKind.Cancelled);
         });
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot)) { PickEpubPath = () => epub };
+        var model = TestViewModels.MainWindow(workflow, pickEpubPath: () => epub);
         string? visible = null;
         model.AnalysisFailed += message => visible = message;
         int settled = 0;
@@ -270,7 +270,7 @@ public sealed partial class AnalysisWorkflowTests
                 cancellation.ThrowIfCancellationRequested();
                 return AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, null);
             });
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await model.ImportPathAsync(epub);
         workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         int settled = 0;

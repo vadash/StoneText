@@ -18,6 +18,7 @@ namespace StoneText.App.Tests.OmniVoice;
 /// process serves both attempts.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed partial class OmniVoiceWorkflowTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);

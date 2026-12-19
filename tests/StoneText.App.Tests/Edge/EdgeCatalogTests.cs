@@ -14,6 +14,7 @@ namespace StoneText.App.Tests.Edge;
 /// typed failure, and a catalog read never carries a freshness verdict of its own.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class EdgeCatalogTests
 {
     internal static EdgeProviderOptions Options(string mode)

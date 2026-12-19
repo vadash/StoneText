@@ -160,7 +160,7 @@ public sealed class WindowShortcutTests
             NewDataRoot(caseDirectory),
             analyzeRun: (_, _, _, _) => AnalysisResult.FromJson(ThreeCharacters, "shortcut"),
             providers: registry);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             workflow,
             registry,
             MarshalInline,

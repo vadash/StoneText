@@ -16,6 +16,7 @@ namespace StoneText.App.Tests.Analysis;
 /// The pure derivation contracts live in CharacterReviewTests without any worker process.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class ReviewWorkflowTests
 {
     private static readonly string[] HeHis = ["He", "His"];

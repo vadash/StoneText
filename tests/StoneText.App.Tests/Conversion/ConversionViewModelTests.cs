@@ -1,4 +1,3 @@
-using System.Reflection;
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
@@ -52,7 +51,7 @@ public sealed partial class ConversionViewModelTests
             clock: clock,
             voiceProvider: voiceProvider,
             sampleDecoder: sampleDecoder);
-        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
+        var model = TestViewModels.MainWindow(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
         return (ready.Workflow, model, provider);
     }
 
@@ -160,7 +159,7 @@ public sealed partial class ConversionViewModelTests
                 request, settings, CancellationToken.None);
         });
         BookWorkflow locked = ReadyWorkflow.Open(ready.DataRoot, lockedProvider, requestedConcurrency: 1);
-        var lockedModel = new MainWindowViewModel(locked, new TtsProviderRegistry(lockedProvider), MarshalInline, TestSettings.For(locked.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(locked.DataRoot));
+        var lockedModel = TestViewModels.MainWindow(locked, new TtsProviderRegistry(lockedProvider), MarshalInline, TestSettings.For(locked.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(locked.DataRoot));
         Task run = lockedModel.ResumeConversionAsync();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
@@ -334,32 +333,6 @@ public sealed partial class ConversionViewModelTests
         await run.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
-    [Fact]
-    public void The_screen_offers_the_recovery_controls_and_the_view_model_surface()
-    {
-        string xaml = File.ReadAllText(Path.Combine(WorkPaths.RepoRoot, "src", "StoneText.App", "MainWindow.xaml"));
-
-        Assert.Contains("ResumeConversionButton", xaml, StringComparison.Ordinal);
-        Assert.Contains("DiscardConversionButton", xaml, StringComparison.Ordinal);
-        Assert.Contains("ConversionRecoveryNotice", xaml, StringComparison.Ordinal);
-        Assert.Contains("{Binding IsRecoveryOffered", xaml, StringComparison.Ordinal);
-        Assert.Contains("{Binding ResumeConversionCommand", xaml, StringComparison.Ordinal);
-        Assert.Contains("{Binding DiscardConversionCommand", xaml, StringComparison.Ordinal);
-        Assert.Contains("StartConvertingButton", xaml, StringComparison.Ordinal);
-        Assert.Contains("CancelConversionButton", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("ConversionProgressBar", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("ConversionStatus", xaml, StringComparison.Ordinal);
-        Assert.Contains("ConversionFailure", xaml, StringComparison.Ordinal);
-        Assert.Contains("ConversionLockedNotice", xaml, StringComparison.Ordinal);
-        Assert.Contains("{Binding IsBookLocked", xaml, StringComparison.Ordinal);
-        Assert.Contains("{Binding ConversionLockedText", xaml, StringComparison.Ordinal);
-
-        PropertyInfo[] properties = typeof(MainWindowViewModel).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        Assert.Contains(properties, property => property.Name == "ResumeConversionCommand");
-        Assert.Contains(properties, property => property.Name == "DiscardConversionCommand");
-        Assert.Contains(properties, property => property.Name == "IsRecoveryOffered");
-        Assert.Contains(properties, property => property.Name == "RecoveryNoticeText");
-    }
 
     [Fact]
     public async Task An_unfinished_conversion_offers_resume_or_discard_and_resume_fills_the_book()
@@ -369,7 +342,7 @@ public sealed partial class ConversionViewModelTests
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
-        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         Assert.True(model.IsRecoveryOffered);
         Assert.Equal(
@@ -422,7 +395,7 @@ public sealed partial class ConversionViewModelTests
             ConversionTestSupport.CatalogFor(ReadyBook.UnknownVoice, ReadyBook.TomVoice),
             ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
-        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         var failures = new List<string>();
         model.ConversionFailed += failures.Add;
 
@@ -480,7 +453,7 @@ public sealed partial class ConversionViewModelTests
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider, requestedConcurrency: 1);
-        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         Task run = model.ResumeConversionAsync();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));

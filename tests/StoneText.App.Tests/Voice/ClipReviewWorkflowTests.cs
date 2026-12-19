@@ -316,7 +316,7 @@ public sealed class ClipReviewWorkflowTests
         File.WriteAllBytes(merged, [0]);
         var workflow = BookWorkflowFixture.Open(
             Path.Combine(WorkPaths.NewCaseDirectory("voice-leave-data"), "data"));
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             workflow,
             TtsProviderRegistry.Empty,
             action => action(),
@@ -343,7 +343,7 @@ public sealed class ClipReviewWorkflowTests
         var workflow = BookWorkflowFixture.Open(
             Path.Combine(WorkPaths.NewCaseDirectory("voice-review-drop"), "data"));
         var player = new SpanPlayer();
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             workflow,
             TtsProviderRegistry.Empty,
             action => action(),
@@ -369,7 +369,7 @@ public sealed class ClipReviewWorkflowTests
         var workflow = BookWorkflowFixture.Open(
             Path.Combine(WorkPaths.NewCaseDirectory("voice-review-pick"), "data"));
         var player = new SpanPlayer();
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             workflow,
             TtsProviderRegistry.Empty,
             action => action(),

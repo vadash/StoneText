@@ -401,16 +401,6 @@ public sealed class VoiceLibraryViewModelTests
         Assert.True(player.CloseCount > closes);
     }
 
-    [Fact]
-    public void Detail_title_binds_to_the_saved_voice_name()
-    {
-        string xaml = File.ReadAllText(Path.Combine(WorkPaths.RepoRoot, "src", "StoneText.App", "MainWindow.xaml"));
-
-        Assert.Contains("{Binding VoiceLibrary.SelectedVoice.Name}", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("VoiceLibrary.SelectedVoice.DisplayName", xaml, StringComparison.Ordinal);
-        Assert.NotNull(typeof(SavedVoiceViewModel).GetProperty("Name"));
-        Assert.Null(typeof(SavedVoiceViewModel).GetProperty("DisplayName"));
-    }
 
     [Fact]
     public async Task Save_reloads_the_detail_removed_clips_stay_gone_and_pending_still_runs()

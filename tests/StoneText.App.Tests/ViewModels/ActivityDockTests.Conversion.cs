@@ -39,7 +39,7 @@ public sealed partial class ActivityDockTests
             ReadyWorkflow.Catalog(),
             ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             ready.Workflow,
             new TtsProviderRegistry(provider),
             MarshalInline,
@@ -124,7 +124,7 @@ public sealed partial class ActivityDockTests
         using WorkTreeCapture retained = await FinalizedConversion.RetainAsync(ready);
         string lockedPath = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000", "mp3");
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             workflow,
             new TtsProviderRegistry(provider),
             MarshalInline,
@@ -255,7 +255,7 @@ public sealed partial class ActivityDockTests
             ReadyWorkflow.Catalog(),
             ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, encoder: encoder);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             ready.Workflow,
             new TtsProviderRegistry(provider),
             MarshalInline,

@@ -28,7 +28,7 @@ public sealed class ReplaceImportTests
         ScriptedProvider provider = Provider();
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, conversionIdSource: conversionIdSource);
-        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
+        var model = TestViewModels.MainWindow(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
         return (ready, model);
     }
 
@@ -123,7 +123,7 @@ public sealed class ReplaceImportTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("replace-stage-blank");
         var workflow = BookWorkflowFixture.Open(Path.Combine(caseDirectory, "data"));
-        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         string replacement = ReplacementEpub(caseDirectory);
 
         await model.DropAsync([replacement]);
@@ -160,7 +160,7 @@ public sealed class ReplaceImportTests
             ReadyWorkflow.Catalog(),
             (_, _, _) => throw new InvalidOperationException("synthesis failed"));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
-        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
+        var model = TestViewModels.MainWindow(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
         string replacement = ReplacementEpub(WorkPaths.NewCaseDirectory("replace-gate-closed-source"));
         await model.DropAsync([replacement]);
         // The checkpoint lands before synthesis, so a failed run freezes the book after staging.

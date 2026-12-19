@@ -12,6 +12,7 @@ namespace StoneText.App.Tests.Audio;
 /// naming the exit code and drain timeout, and leaves no surviving process holding the pipe.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class ToolProcessDrainTests
 {
     [Fact]

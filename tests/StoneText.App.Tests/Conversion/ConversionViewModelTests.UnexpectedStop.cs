@@ -24,7 +24,7 @@ public sealed partial class ConversionViewModelTests
             caseDirectory,
             provider,
             identitySource: _ => throw new InvalidOperationException(message));
-        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
+        var model = TestViewModels.MainWindow(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
         var failures = new List<string>();
         model.ConversionFailed += failures.Add;
 
@@ -49,7 +49,7 @@ public sealed partial class ConversionViewModelTests
             ready.DataRoot,
             provider,
             identitySource: _ => throw new InvalidOperationException(message));
-        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        var model = TestViewModels.MainWindow(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         var failures = new List<string>();
         model.ConversionFailed += failures.Add;
 

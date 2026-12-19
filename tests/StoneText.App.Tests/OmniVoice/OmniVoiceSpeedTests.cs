@@ -10,6 +10,7 @@ namespace StoneText.App.Tests.OmniVoice;
 /// description declares both control words, and an out-of-range factor is a typed invalid
 /// request.
 /// </summary>
+[Trait("Tier", "Integration")]
 public sealed class OmniVoiceSpeedTests
 {
     [Fact]

@@ -141,7 +141,7 @@ public sealed class SettingsScreenTests
         SettingsViewModel settings = SavedSettings(directory);
         string dataRoot = Path.Combine(directory, "data");
         Directory.CreateDirectory(dataRoot);
-        var model = new MainWindowViewModel(
+        var model = TestViewModels.MainWindow(
             BookWorkflowFixture.Open(dataRoot),
             TtsProviderRegistry.Empty,
             MarshalInline,

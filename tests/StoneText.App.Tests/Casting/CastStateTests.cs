@@ -20,6 +20,7 @@ namespace StoneText.App.Tests.Casting;
 /// that edits never rewrite, and the fresh-import reset.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class CastStateTests
 {
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");

@@ -4,27 +4,33 @@
 
 .DESCRIPTION
     Builds StoneText.slnx once and runs the tests against that build, so the single build above is
-    the build for the whole lane. The default tier excludes Tier=Slow; -Slow runs every test.
+    the build for the whole lane. The default Fast tier runs in-process .NET tests only
+    (Tier!=Integration&Tier!=Slow); -Integration adds fixture Python/Calibre/subprocess tests
+    (Tier!=Slow); -Slow runs every test.
     This lane never fetches and never assembles: it needs a tree the build already prepared.
     The lane owns test-run disposal at lane start per ADR-0063 (see docs/agents/build.md).
 
     STONETEXT_FFMPEG_DIR points at the cached FFmpeg bin folder before dotnet starts, and every
     child runs through build/core/ProcessRunner.ps1 with a finite wall-clock deadline.
 
-    A green fast-tier run is cached under .work/cache/test-cache.json keyed by the exact tree
-    (a throwaway-index write-tree of the worktree), the effective filter, the FFmpeg binary
-    hash, the cache generation stamp, the .env hash, and the SDK version. An unchanged tree
-    reuses the cached pass instead of rebuilding; -Slow is never cached because its bundle
+    A green fast or integration run is cached under .work/cache/test-cache.json keyed by the
+    exact tree (a throwaway-index write-tree of the worktree), the effective filter, the FFmpeg
+    binary stamp, the cache generation stamp, the .env hash, and the SDK version. An unchanged
+    tree reuses the cached pass instead of rebuilding; -Slow is never cached because its bundle
     state is not in the tree. -NoCache always runs for real.
 
+.PARAMETER Integration
+    Runs Fast + Integration tests (Tier!=Slow), including fixture Python workers, Calibre, and
+    subprocess tests.
+
 .PARAMETER Slow
-    Runs every test, including the Tier=Slow set.
+    Runs every test, including the Tier=Integration and Tier=Slow sets.
 
 .PARAMETER Filter
-    A vstest filter expression passed to dotnet test as --filter. Without -Slow it
-    narrows the default tier, composing as "(<Filter>)&(Tier!=Slow)"; with -Slow it
-    narrows the full suite, passing <Filter> through unchanged so -Slow still means
-    every test unless -Filter narrows it.
+    A vstest filter expression passed to dotnet test as --filter. Composes with the selected
+    tier: default narrows Fast ("(<Filter>)&(Tier!=Integration&Tier!=Slow)"), -Integration
+    narrows Fast + Integration ("(<Filter>)&(Tier!=Slow)"), and -Slow passes <Filter> through
+    unchanged.
 
 .PARAMETER NoCache
     Ignore the green-result cache and run for real. The cache is keyed on the exact tree
@@ -35,6 +41,7 @@
 #>
 [CmdletBinding()]
 param(
+    [switch]$Integration,
     [switch]$Slow,
     [string]$Filter = '',
     [switch]$NoCache
@@ -110,16 +117,23 @@ $env:STONETEXT_FFMPEG_DIR = Join-Path $paths.CacheVendor 'ffmpeg/bin'
 
 $testArguments = @('test', $solution, '-c', 'Debug', '--no-build')
 $narrowing = $Filter.Trim()
-$filterKey = 'Tier!=Slow'
-if ($narrowing -eq '') {
-    if (-not $Slow) {
-        $testArguments += @('--filter', 'Tier!=Slow')
-    }
-} elseif ($Slow) {
-    $testArguments += @('--filter', $narrowing)
-    $filterKey = $narrowing
+$tierFilter = if ($Slow) {
+    ''
+} elseif ($Integration) {
+    'Tier!=Slow'
 } else {
-    $filterKey = "($narrowing)&(Tier!=Slow)"
+    'Tier!=Integration&Tier!=Slow'
+}
+if ($narrowing -eq '') {
+    $filterKey = if ($tierFilter -ne '') { $tierFilter } else { 'all' }
+    if ($tierFilter -ne '') {
+        $testArguments += @('--filter', $tierFilter)
+    }
+} elseif ($tierFilter -eq '') {
+    $filterKey = $narrowing
+    $testArguments += @('--filter', $narrowing)
+} else {
+    $filterKey = "($narrowing)&($tierFilter)"
     $testArguments += @('--filter', $filterKey)
 }
 

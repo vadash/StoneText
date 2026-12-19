@@ -16,6 +16,7 @@ namespace StoneText.App.Tests.OmniVoice;
 /// combined revision that stays byte-identical when the area holds no packages.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class OmniVoiceCatalogMergeTests
 {
     private static OmniVoiceProviderOptions Options(OmniVoiceFixture fixture, string? areaRoot) =>
@@ -182,7 +183,7 @@ public sealed class OmniVoiceCatalogMergeTests
             .Build(caseDirectory, "omnivoice-merge-note.epub"));
         var document = TestSettings.Document(workflow.DataRoot);
         document.SetNote(new VoiceReference("omnivoice", "my-voice"), "Warm and steady.");
-        var casting = new CastingViewModel(
+        var casting = TestViewModels.Casting(
             workflow, providers, action => action(), new ScriptedPreviewPlayer(), document);
 
         await casting.RefreshAsync();

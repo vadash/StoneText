@@ -26,7 +26,7 @@ public sealed class VoiceSaveNoteSeedTests
         ConfigDocument document,
         Func<VoiceSaveArguments, CancellationToken, Task<VoicePackageSaveResult>> save)
     {
-        return new MainWindowViewModel(
+        return TestViewModels.MainWindow(
             workflow,
             TtsProviderRegistry.Empty,
             action => action(),

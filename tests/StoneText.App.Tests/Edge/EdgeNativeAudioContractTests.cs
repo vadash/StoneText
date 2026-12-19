@@ -16,6 +16,7 @@ namespace StoneText.App.Tests.Edge;
 /// conversion seam turns exactly those into typed synthesis failures.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Integration")]
 public sealed class EdgeNativeAudioContractTests
 {
     private static TtsSynthesisRequest Request(EdgeProviderOptions options) => new(
