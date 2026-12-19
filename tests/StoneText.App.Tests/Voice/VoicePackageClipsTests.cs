@@ -167,6 +167,41 @@ public sealed class VoicePackageClipsTests
         Assert.Equal(VoiceAccent.Unknown, reread.Accent);
     }
 
+    [Fact]
+    public void Golden_clip_round_trips_through_the_codec()
+    {
+        byte[] bytes = VoicePackageMetadataJson.Serialize(
+            new VoicePackageMetadata(
+                2, "omnivoice", "Narrator", VoiceGender.Female, VoiceAccent.Us, "Note.", GoldenClip: "clip-000001.wav"));
+
+        using JsonDocument json = JsonDocument.Parse(bytes);
+        Assert.Equal("clip-000001.wav", json.RootElement.GetProperty("golden_clip").GetString());
+        VoicePackageMetadata reread = VoicePackageMetadataJson.Parse(bytes);
+        Assert.Equal("clip-000001.wav", reread.GoldenClip);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("nested/clip-000001.wav")]
+    [InlineData("nested\\clip-000001.wav")]
+    [InlineData("clip-000001.wav:stream")]
+    public void Blank_or_unsafe_golden_clip_values_parse_as_null(string goldenClip)
+    {
+        string json = $$"""
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator",
+              "golden_clip": {{JsonSerializer.Serialize(goldenClip)}}
+            }
+            """;
+
+        VoicePackageMetadata metadata = VoicePackageMetadataJson.Parse(Encoding.UTF8.GetBytes(json));
+
+        Assert.Null(metadata.GoldenClip);
+    }
+
     private static VoicePackageMetadata Parse(string accent)
     {
         string json = $$"""

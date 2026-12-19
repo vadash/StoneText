@@ -46,6 +46,134 @@ public sealed class CustomVoicePoolTests
     }
 
     [Fact]
+    public void Synthesis_selection_pins_the_golden_clip_and_rotates_on_retries()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-select-golden");
+        string directory = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "voice.json"), """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator",
+              "golden_clip": "clip-000001.wav"
+            }
+            """);
+        string first = WriteClip(directory, "clip-000000", "First.");
+        string second = WriteClip(directory, "clip-000001", "Second.");
+        string third = WriteClip(directory, "clip-000002", "Third.");
+        var voice = new VoiceReference("omnivoice", "narrator");
+        var pool = new CustomVoicePool(area);
+
+        Assert.True(pool.TrySelectForSynthesis(voice, 0, out CustomVoiceReferenceClip? clip));
+        Assert.Equal(second, clip!.AudioPath);
+        Assert.True(pool.TrySelectForSynthesis(voice, 1, out clip));
+        Assert.Equal(first, clip!.AudioPath);
+        Assert.True(pool.TrySelectForSynthesis(voice, 2, out clip));
+        Assert.Equal(third, clip!.AudioPath);
+        Assert.True(pool.TrySelectForSynthesis(voice, -1, out clip));
+        Assert.Equal(second, clip!.AudioPath);
+    }
+
+    [Fact]
+    public void Synthesis_selection_falls_back_when_golden_clip_is_absent_or_missing()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-select-fallback");
+        string directory = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "voice.json"), """
+            {
+              "schema_version": 1,
+              "provider": "omnivoice",
+              "name": "Narrator"
+            }
+            """);
+        string first = WriteClip(directory, "clip-000000", "First.");
+        string second = WriteClip(directory, "clip-000001", "Second.");
+        var voice = new VoiceReference("omnivoice", "narrator");
+        var pool = new CustomVoicePool(area);
+
+        Assert.True(pool.TrySelectForSynthesis(voice, 0, out CustomVoiceReferenceClip? clip));
+        Assert.Equal(first, clip!.AudioPath);
+        Assert.True(pool.TrySelectForSynthesis(voice, 1, out clip));
+        Assert.Equal(second, clip!.AudioPath);
+
+        File.WriteAllText(Path.Combine(directory, "voice.json"), """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator",
+              "golden_clip": "clip-999999.wav"
+            }
+            """);
+        File.SetLastWriteTimeUtc(Path.Combine(directory, "voice.json"), new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+
+        Assert.True(pool.TrySelectForSynthesis(voice, 0, out clip));
+        Assert.Equal(first, clip!.AudioPath);
+        Assert.True(pool.TrySelectForSynthesis(voice, 1, out clip));
+        Assert.Equal(second, clip!.AudioPath);
+    }
+
+    [Fact]
+    public void Synthesis_selection_ignores_an_unusable_golden_clip()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-select-unusable-golden");
+        string directory = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "voice.json"), """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator",
+              "golden_clip": "clip-000001.wav"
+            }
+            """);
+        string first = WriteClip(directory, "clip-000000", "First.");
+        File.WriteAllBytes(Path.Combine(directory, "clip-000001.wav"), [1, 2, 3]);
+        File.WriteAllText(Path.Combine(directory, "clip-000001.txt"), "Broken.");
+        string third = WriteClip(directory, "clip-000002", "Third.");
+        var voice = new VoiceReference("omnivoice", "narrator");
+        var pool = new CustomVoicePool(area);
+
+        Assert.True(pool.TrySelectForSynthesis(voice, 0, out CustomVoiceReferenceClip? clip));
+        Assert.Equal(first, clip!.AudioPath);
+        Assert.True(pool.TrySelectForSynthesis(voice, 1, out clip));
+        Assert.Equal(third, clip!.AudioPath);
+    }
+
+    [Fact]
+    public void Synthesis_selection_keeps_a_single_clip_pool_for_every_attempt()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-select-single");
+        string directory = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "voice.json"), """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator",
+              "golden_clip": "clip-000000.wav"
+            }
+            """);
+        string only = WriteClip(directory, "clip-000000", "Only.");
+        var voice = new VoiceReference("omnivoice", "narrator");
+        var pool = new CustomVoicePool(area);
+
+        Assert.True(pool.TrySelectForSynthesis(voice, 0, out CustomVoiceReferenceClip? clip));
+        Assert.Equal(only, clip!.AudioPath);
+        Assert.True(pool.TrySelectForSynthesis(voice, 1, out clip));
+        Assert.Equal(only, clip!.AudioPath);
+    }
+
+    private static string WriteClip(string directory, string stem, string transcript)
+    {
+        string path = Path.Combine(directory, stem + ".wav");
+        File.WriteAllBytes(path, Pcm16Wav.Encode(new short[240]));
+        File.WriteAllText(Path.Combine(directory, stem + ".txt"), transcript);
+        return path;
+    }
+
+    [Fact]
     public void Pool_draw_reuses_the_cached_package_until_a_file_changes()
     {
         string area = WorkPaths.NewCaseDirectory("custom-voice-pool-cache");

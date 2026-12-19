@@ -251,7 +251,8 @@ internal static class VoicePackageMetadataJson
             MapGender(OptionalString(root, "gender")),
             normalized,
             OptionalString(root, "note") ?? "",
-            accentCode);
+            accentCode,
+            GoldenClipValue(root));
     }
 
     public static byte[] Serialize(VoicePackageMetadata metadata)
@@ -266,6 +267,8 @@ internal static class VoicePackageMetadataJson
             writer.WriteString("gender", GenderWord(metadata.Gender));
             writer.WriteString("accent", metadata.AccentCode ?? AccentWord(metadata.Accent));
             writer.WriteString("note", metadata.Note);
+            if (!string.IsNullOrWhiteSpace(metadata.GoldenClip))
+                writer.WriteString("golden_clip", metadata.GoldenClip);
             writer.WriteEndObject();
         }
         return stream.ToArray();
@@ -297,6 +300,19 @@ internal static class VoicePackageMetadataJson
         root.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+
+    private static string? GoldenClipValue(JsonElement root)
+    {
+        string? value = OptionalString(root, "golden_clip");
+        if (string.IsNullOrWhiteSpace(value)
+            || !string.Equals(Path.GetFileName(value), value, StringComparison.Ordinal)
+            || value.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || value.Contains('/')
+            || value.Contains('\\')
+            || value.Contains(':'))
+            return null;
+        return value;
+    }
 
     private static VoiceGender MapGender(string? gender) => gender?.ToLowerInvariant() switch
     {

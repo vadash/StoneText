@@ -72,6 +72,47 @@ public sealed class VoicePackageEditorTests
     }
 
     [Fact]
+    public void Editing_metadata_and_transcripts_preserves_golden_clip_and_removing_it_clears_the_pointer()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-edit-golden");
+        string folder = Path.Combine(area, "narrator");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "voice.json"), """
+            {
+              "schema_version": 2,
+              "provider": "omnivoice",
+              "name": "Narrator",
+              "gender": "female",
+              "accent": "us",
+              "note": "A warm voice.",
+              "golden_clip": "clip-000002.wav"
+            }
+            """);
+        File.WriteAllBytes(Path.Combine(folder, "clip-000002.wav"), Pcm16Wav.Encode(new short[4800]));
+        File.WriteAllText(Path.Combine(folder, "clip-000002.txt"), "Hello.");
+        File.WriteAllBytes(Path.Combine(folder, "clip-000007.wav"), Pcm16Wav.Encode(new short[9600]));
+        File.WriteAllText(Path.Combine(folder, "clip-000007.txt"), "Seven.");
+        var editor = new VoicePackageEditor(area);
+        VoicePackageEdit edit = editor.Load("narrator");
+        edit.Name = "Renamed";
+        edit.Clips[0].Transcript = "Hello there.";
+
+        editor.Save(edit);
+
+        using (JsonDocument preserved = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "voice.json"))))
+        {
+            Assert.Equal("Renamed", preserved.RootElement.GetProperty("name").GetString());
+            Assert.Equal("clip-000002.wav", preserved.RootElement.GetProperty("golden_clip").GetString());
+        }
+
+        edit.Clips[0].IsRemoved = true;
+        editor.Save(edit);
+
+        using JsonDocument cleared = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, "voice.json")));
+        Assert.False(cleared.RootElement.TryGetProperty("golden_clip", out _));
+    }
+
+    [Fact]
     public void Save_refuses_removing_the_last_usable_clip()
     {
         string area = WorkPaths.NewCaseDirectory("voice-edit-last-clip");

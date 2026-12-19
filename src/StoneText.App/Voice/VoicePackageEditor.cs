@@ -99,6 +99,9 @@ internal sealed class VoicePackageEdit
     /// <summary>The raw two-letter accent code a Phonon voice carries (FR); empty clears it. Null for OmniVoice.</summary>
     public string? AccentCode { get; set; }
 
+    /// <summary>The saved golden reference clip filename; null when the package has none or the clip is removed.</summary>
+    public string? GoldenClip { get; set; }
+
     public IList<VoicePackageClipEdit> Clips { get; }
 
     internal string Provider { get; }
@@ -291,6 +294,7 @@ internal sealed class VoicePackageEditor
         {
             CatalogVoiceId = Path.GetFileName(folder),
             AccentCode = package.Metadata?.AccentCode,
+            GoldenClip = package.Metadata?.GoldenClip,
         };
     }
 
@@ -318,7 +322,8 @@ internal sealed class VoicePackageEditor
             edit.Gender,
             edit.Accent,
             edit.Note ?? "",
-            phonon ? edit.AccentCode : null);
+            phonon ? edit.AccentCode : null,
+            phonon ? null : RetainedGoldenClip(edit));
         // The folder schema has one codec: the accent is the raw code when set (FR), the enum word
         // otherwise — never the stock conversion shape, which would split the accent in two keys.
         byte[] metadataBytes = VoicePackageMetadataJson.Serialize(metadata);
@@ -379,6 +384,18 @@ internal sealed class VoicePackageEditor
     }
 
     private static string MetadataPath(string folder) => Path.Combine(folder, "voice.json");
+
+    private static string? RetainedGoldenClip(VoicePackageEdit edit)
+    {
+        if (string.IsNullOrWhiteSpace(edit.GoldenClip))
+            return null;
+        bool retained = edit.Clips.Any(clip => !clip.IsRemoved
+            && string.Equals(
+                Path.GetFileName(clip.WavPath ?? clip.ExpectedWavPath),
+                edit.GoldenClip,
+                StringComparison.OrdinalIgnoreCase));
+        return retained ? edit.GoldenClip : null;
+    }
 
     private string FolderFor(string voiceId)
     {

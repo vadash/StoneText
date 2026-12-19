@@ -90,8 +90,9 @@ public sealed class VoicePackageWriterTests
         Assert.Equal("female", metadata.RootElement.GetProperty("gender").GetString());
         Assert.Equal("us", metadata.RootElement.GetProperty("accent").GetString());
         Assert.Equal("A note on the voice.", metadata.RootElement.GetProperty("note").GetString());
+        Assert.Equal("clip-000000.wav", metadata.RootElement.GetProperty("golden_clip").GetString());
         Assert.Equal(
-            ["accent", "gender", "name", "note", "provider", "schema_version"],
+            ["accent", "gender", "golden_clip", "name", "note", "provider", "schema_version"],
             metadata.RootElement.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal));
         Assert.Empty(Directory.GetFiles(result.PackageDirectory, "assembly-*.wav"));
     }
@@ -110,9 +111,27 @@ public sealed class VoicePackageWriterTests
         using JsonDocument metadata = JsonDocument.Parse(File.ReadAllBytes(result.MetadataPath));
         Assert.Equal("FR", metadata.RootElement.GetProperty("accent").GetString());
         Assert.Equal(
-            ["accent", "gender", "name", "note", "provider", "schema_version"],
+            ["accent", "gender", "golden_clip", "name", "note", "provider", "schema_version"],
             metadata.RootElement.EnumerateObject().Select(property => property.Name)
                 .OrderBy(name => name, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Save_persists_the_starred_golden_clip_filename_in_schema_2_metadata()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-package-golden-clip");
+        Fixture fixture = Fixture.Create(area);
+        VoicePackageRequest request = fixture.Request("Golden Second", "") with
+        {
+            KeptClips = Fixture.Clips().Select(clip => clip with { IsGolden = clip.Index == 1 }).ToList(),
+        };
+
+        VoicePackageSaveResult result = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+            .Save(request, CancellationToken.None);
+
+        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllBytes(result.MetadataPath));
+        Assert.Equal(2, metadata.RootElement.GetProperty("schema_version").GetInt32());
+        Assert.Equal("clip-000001.wav", metadata.RootElement.GetProperty("golden_clip").GetString());
     }
 
     [Fact]

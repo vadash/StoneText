@@ -93,7 +93,8 @@ internal sealed class BundledVoicePackageWriter(
                 Gender: request.Gender,
                 Accent: request.Accent,
                 Note: request.Note ?? "",
-                AccentCode: request.AccentCode);
+                AccentCode: request.AccentCode,
+                GoldenClip: $"clip-{golden.Index:D6}.wav");
             File.WriteAllBytes(Path.Combine(staging, "voice.json"), VoicePackageMetadataJson.Serialize(metadata));
             cancellation.ThrowIfCancellationRequested();
             CommitStaging(staging, packageDirectory, request.DestinationRoot, folderName);

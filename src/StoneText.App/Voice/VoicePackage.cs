@@ -71,7 +71,9 @@ internal sealed record VoicePackageReadResult(
 /// Schema 2 descriptive metadata. The folder name supplies voice identity. AccentCode is the raw
 /// two-letter code a custom voice carries (FR); it is null when the accent is one of the
 /// OmniVoice enum words (us, uk), which the Accent field alone describes. It is ignored by the
-/// stock enum serialization so only the accent codec writes it.
+/// stock enum serialization so only the accent codec writes it. GoldenClip is the saved reference
+/// clip filename that synthesis pins on the normal attempt; older packages leave it null and fall
+/// back to the first usable clip.
 /// </summary>
 internal sealed record VoicePackageMetadata(
     int SchemaVersion,
@@ -80,4 +82,5 @@ internal sealed record VoicePackageMetadata(
     VoiceGender Gender,
     VoiceAccent Accent,
     string Note,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccentCode = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AccentCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GoldenClip = null);

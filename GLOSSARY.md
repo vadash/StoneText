@@ -183,7 +183,7 @@ _Avoid_: character
 One WAV file and its exact transcript sidecar that a custom voice offers for synthesis; a generated reference clip is a 5–9 second per-speaker assembly joined with exactly 300 ms of silence.
 
 **Golden clip**:
-The temporary reference clip selected during voice creation to set loudness matching; it is not saved with the custom voice.
+The starred reference clip selected during voice creation to set loudness matching; schema-2 `voice.json` saves its filename as `golden_clip`, synthesis pins it on the normal attempt and rotates to other clips on retries, and older packages without a usable pointer fall back to the first usable clip in natural filename order.
 
 **Voice package**:
 A custom voice's synthesis asset and metadata saved together.
