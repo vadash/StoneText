@@ -38,24 +38,29 @@ public sealed partial class ConfigStoreTests
     }
 
     [Fact]
-    public void Missing_chapter_gap_loads_the_5000_ms_default()
+    public void Missing_gaps_load_the_new_conversion_defaults()
     {
         string directory = WriteConfig(DefaultPhonon);
 
         AppConfig config = ConfigStore.Load(directory);
 
-        Assert.Equal(5000, config.ChapterGapMs);
+        Assert.Equal(1500, config.ChapterGapMs);
+        Assert.Equal(1200, config.HeadingGapMs);
+        Assert.Equal(2000, config.SceneBreakGapMs);
+        Assert.Equal(180, config.RoleSwitchGapMs);
     }
 
     [Fact]
-    public void Missing_heading_and_scene_break_gaps_load_the_new_defaults()
+    public void Out_of_range_role_switch_gap_is_rejected_by_field()
     {
-        string directory = WriteConfig(DefaultPhonon);
+        string directory = WriteConfig(
+            DefaultPhonon,
+            export: """{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "role_switch_gap_ms": 1001 }""");
 
-        AppConfig config = ConfigStore.Load(directory);
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
 
-        Assert.Equal(1200, config.HeadingGapMs);
-        Assert.Equal(2000, config.SceneBreakGapMs);
+        Assert.Contains("export.role_switch_gap_ms", error.Message, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -70,9 +75,9 @@ public sealed partial class ConfigStoreTests
 
         Assert.Equal(
             new AppConfig(
-                Path.Combine(directory, "data"), 8, -1, 1, PhononDevice.Cpu, 1, 4, 48000, 7, 200, 600,
+                Path.Combine(directory, "data"), 8, -1, 1, PhononDevice.Cpu, 1, 4, 48000, 7, 280, 650,
                 LogLevelSetting.Error, Array.Empty<VoicePreference>(), Array.Empty<RememberedVoice>(),
-                ChapterGapMs: 5000),
+                ChapterGapMs: 1500, HeadingGapMs: 1200, SceneBreakGapMs: 2000, RoleSwitchGapMs: 180),
             config);
     }
 
@@ -284,6 +289,7 @@ public sealed partial class ConfigStoreTests
             LlmConcurrency: 7,
             OnlineStreamingEnabled: true,
             ChapterGapMs: 3000,
+            RoleSwitchGapMs: 240,
             SttBatchSize: 6,
             SpeakerPauseSplitMs: 900,
             TopSpeakers: 3,
@@ -338,6 +344,8 @@ public sealed partial class ConfigStoreTests
         { "export.heading_gap_ms", config => config with { HeadingGapMs = 10_001 } },
         { "export.scene_break_gap_ms", config => config with { SceneBreakGapMs = -1 } },
         { "export.scene_break_gap_ms", config => config with { SceneBreakGapMs = 10_001 } },
+        { "export.role_switch_gap_ms", config => config with { RoleSwitchGapMs = -1 } },
+        { "export.role_switch_gap_ms", config => config with { RoleSwitchGapMs = 1001 } },
         { "stt.batch_size", config => config with { SttBatchSize = 0 } },
         { "stt.batch_size", config => config with { SttBatchSize = 9 } },
         { "stt.pause_split_ms", config => config with { SpeakerPauseSplitMs = 299 } },
@@ -433,7 +441,7 @@ public sealed partial class ConfigStoreTests
               "export": {
                 "concurrency": 6, "bitrate_bps": 0, "compression_level": 2,
                 "sentence_gap_ms": 100, "paragraph_gap_ms": 0, "chapter_gap_ms": 2500,
-                "heading_gap_ms": 900, "scene_break_gap_ms": 1800,
+                "heading_gap_ms": 900, "scene_break_gap_ms": 1800, "role_switch_gap_ms": 210,
                 "equalizer_enabled": false, "deesser_enabled": true, "compressor_enabled": false,
                 "silence_removal_enabled": false, "normalize_enabled": true, "fade_in_enabled": false
               },
@@ -463,6 +471,7 @@ public sealed partial class ConfigStoreTests
             ChapterGapMs = 2500,
             HeadingGapMs = 900,
             SceneBreakGapMs = 1800,
+            RoleSwitchGapMs = 210,
             LogLevel = LogLevelSetting.Info,
             Voices = [new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: "narration")],
             RememberedVoices =
@@ -485,7 +494,7 @@ public sealed partial class ConfigStoreTests
             MaxClipsPerSpeaker = 40,
         };
 
-        Assert.Equal(27, imported.Applied);
+        Assert.Equal(28, imported.Applied);
         Assert.Equal(2, imported.Kept);
         Assert.Equal(3, imported.Ignored);
         Assert.Equal(
@@ -515,7 +524,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(0, imported.Applied);
-        Assert.Equal(29, imported.Kept);
+        Assert.Equal(30, imported.Kept);
         Assert.Equal(0, imported.Ignored);
         Assert.Equal(current.Voices, imported.Config.Voices);
         Assert.Equal(current.RememberedVoices, imported.Config.RememberedVoices);

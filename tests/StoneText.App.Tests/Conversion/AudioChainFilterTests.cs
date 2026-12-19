@@ -1,4 +1,3 @@
-using System.Globalization;
 using StoneText.App.Conversion;
 using Xunit;
 
@@ -9,33 +8,23 @@ public sealed class AudioChainFilterTests
     [Fact]
     public void Empty_when_all_effects_off()
     {
-        Assert.Equal(string.Empty, AudioChainFilter.Build(AllOff(), 0.2));
+        Assert.Equal(string.Empty, AudioChainFilter.Build(AllOff()));
     }
 
     [Fact]
-    public void Silence_only_clamps_stop_silence_to_the_part_gap_floor()
+    public void Silence_removal_is_not_a_part_level_chain_stage()
     {
-        Assert.Contains("stop_silence=0.3", AudioChainFilter.Build(SilenceOnly(), 0.1), StringComparison.Ordinal);
-        Assert.Contains("stop_silence=0.5", AudioChainFilter.Build(SilenceOnly(), 0.5), StringComparison.Ordinal);
+        Assert.Equal(string.Empty, AudioChainFilter.Build(SilenceOnly()));
+        string chain = AudioChainFilter.Build(AllOn());
+        Assert.DoesNotContain("silenceremove", chain, StringComparison.Ordinal);
+        Assert.DoesNotContain("stop_periods", chain, StringComparison.Ordinal);
+        Assert.DoesNotContain("stop_silence", chain, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Silence_removal_trims_only_the_leading_period()
+    public void Effect_order_is_eq_deess_compress_normalize_fade()
     {
-        // A nonzero stop side deletes every silence period longer than the trailing keep
-        // anywhere in the stream, not just the trailing one, so it would eat deliberate seam
-        // gaps; the stop side stays off while the start side keeps the leading trim.
-        string chain = AudioChainFilter.Build(SilenceOnly(), 0.5);
-
-        Assert.Contains("start_periods=1", chain, StringComparison.Ordinal);
-        Assert.Contains("stop_periods=0", chain, StringComparison.Ordinal);
-        Assert.DoesNotContain("stop_periods=-1", chain, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Effect_order_is_eq_deess_compress_silence_normalize_fade()
-    {
-        string chain = AudioChainFilter.Build(AllOn(), 0.2);
+        string chain = AudioChainFilter.Build(AllOn());
 
         Assert.True(OrderInChain(chain));
     }
@@ -75,14 +64,12 @@ public sealed class AudioChainFilterTests
         int equalizer = chain.IndexOf("highpass", StringComparison.Ordinal);
         int deesser = chain.IndexOf("deesser", StringComparison.Ordinal);
         int compressor = chain.IndexOf("acompressor", StringComparison.Ordinal);
-        int silence = chain.IndexOf("silenceremove", StringComparison.Ordinal);
         int normalize = chain.IndexOf("loudnorm", StringComparison.Ordinal);
         int fade = chain.IndexOf("afade", StringComparison.Ordinal);
         return equalizer >= 0
             && deesser > equalizer
             && compressor > deesser
-            && silence > compressor
-            && normalize > silence
+            && normalize > compressor
             && fade > normalize;
     }
 }

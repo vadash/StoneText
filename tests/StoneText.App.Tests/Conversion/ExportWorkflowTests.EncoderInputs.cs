@@ -16,7 +16,7 @@ namespace StoneText.App.Tests.Conversion;
 /// </summary>
 public sealed partial class ExportWorkflowTests
 {
-    private static readonly int[] ChapterOneChunkGaps = [1200, 200, 200, 200, 200, 5000];
+    private static readonly int[] ChapterOneChunkGaps = [1200, 200, 200, 200, 200, 1500];
 
     [Fact]
     public async Task A_part_that_measures_another_duration_than_its_members_fails_and_leaves_no_file()
@@ -129,10 +129,12 @@ public sealed partial class ExportWorkflowTests
         PartEncodingRequest request = Assert.Single(encoder.Requests);
         Assert.Equal("000100", request.Title);
         // The fixture freezes a heading seam at 1200 ms and four sentence seams at 200 ms each
-        // before closing the chapter, so the chapter's last chunk carries the 5000 ms chapter
+        // before closing the chapter, so the chapter's last chunk carries the 1500 ms chapter
         // gap instead of no silence.
         Assert.Equal(request.SourceAudioPaths.Count, request.GapAfterSourceMs.Count);
         Assert.Equal(ChapterOneChunkGaps, request.GapAfterSourceMs);
+        Assert.True(request.TrimChunkEdges);
+        Assert.DoesNotContain("silenceremove", request.ChainFilter, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -153,6 +155,27 @@ public sealed partial class ExportWorkflowTests
         PartEncodingRequest request = Assert.Single(encoder.Requests);
         Assert.Equal(request.SourceAudioPaths.Count, request.InputGainDb.Count);
         Assert.All(request.InputGainDb, gain => Assert.InRange(gain, -5.1, -4.8));
+    }
+
+    [Fact]
+    public async Task A_part_requests_edge_trimming_only_when_silence_removal_is_enabled()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-edge-trim-off");
+        var encoder = new ScriptedOpusEncoder();
+        OutputPolicy policy = ChapterPartPlannerTests.DefaultPolicy() with { SilenceRemovalEnabled = false };
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            Scripted(),
+            outputPolicy: policy,
+            encoder: encoder);
+        foreach (ChapterInclusion chapter in ready.Workflow.ReadSnapshot().Chapters)
+            ready.Workflow.SetChapterIncluded(chapter, chapter.SpinePosition == 1);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        PartEncodingRequest request = Assert.Single(encoder.Requests);
+        Assert.False(request.TrimChunkEdges);
+        Assert.DoesNotContain("silenceremove", request.ChainFilter, StringComparison.Ordinal);
     }
 
     [Fact]

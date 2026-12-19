@@ -37,8 +37,8 @@ public sealed partial class PreviewProcessedTests
         Assert.True(File.Exists(played));
         Assert.DoesNotContain(".opus", played, StringComparison.OrdinalIgnoreCase);
         Assert.NotNull(seenChain);
-        Assert.DoesNotContain("silenceremove=stop_silence=0.6", seenChain, StringComparison.Ordinal);
-        Assert.Contains("silenceremove", seenChain, StringComparison.Ordinal);
+        Assert.DoesNotContain("silenceremove", seenChain, StringComparison.Ordinal);
+        Assert.Contains("highpass", seenChain, StringComparison.Ordinal);
         var store = new PreviewStore(
             new PreviewCache(dataRoot), new TtsProviderRegistry(provider), CastingViewModel.PreviewSentence);
         Assert.False(store.TryHit(store.Describe(Aria, PackageRevision), out _));

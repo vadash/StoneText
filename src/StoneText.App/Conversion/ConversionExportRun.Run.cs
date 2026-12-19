@@ -162,8 +162,7 @@ internal sealed partial class ConversionExportRun
         string folder = EnsureBookDirectory();
         string destination = Path.Combine(folder, part.FileName);
         string temporary = AtomicFile.TemporarySibling(destination);
-        double gapSeconds = gaps.Length == 0 ? 0 : gaps.Max() / 1000.0;
-        string chain = AudioChainFilter.Build(_snapshot.OutputPolicy, gapSeconds);
+        string chain = AudioChainFilter.Build(_snapshot.OutputPolicy);
         IReadOnlyList<double> gains = [];
         if (policy.PerChunkLevelingEnabled)
         {
@@ -190,6 +189,7 @@ internal sealed partial class ConversionExportRun
             GapAfterSourceMs = gaps,
             InputGainDb = gains,
             ChainFilter = chain,
+            TrimChunkEdges = policy.SilenceRemovalEnabled,
         };
         try
         {
@@ -198,11 +198,22 @@ internal sealed partial class ConversionExportRun
             // result must not be moved or recorded.
             _cancellation.ThrowIfCancellationRequested();
             string hash = AtomicFile.Sha256HexOfFile(temporary);
-            double memberDuration = inputs.Sum(input => input.DurationSeconds) + gaps.Sum() / 1000.0;
-            double leadingSilenceAllowance =
-                policy.SilenceRemovalEnabled && inputs.Count > 0 ? inputs[0].DurationSeconds : 0;
+            double totalGapSeconds = gaps.Sum() / 1000.0;
+            double sourceDuration = inputs.Sum(input => input.DurationSeconds);
+            double memberDuration = sourceDuration + totalGapSeconds;
+            double trimAllowance = 0.0;
+            if (policy.SilenceRemovalEnabled)
+            {
+                trimAllowance = inputs.Sum(input =>
+                    input.ActiveDurationSeconds is { } active
+                        ? Math.Max(
+                            0.0,
+                            input.DurationSeconds - Math.Min(input.DurationSeconds, active)) + 0.04
+                        : input.DurationSeconds);
+                trimAllowance = Math.Min(trimAllowance, sourceDuration);
+            }
             CommittedPartExpectation expectation = new(
-                part.FileName, memberDuration, inputs.Count, leadingSilenceAllowance);
+                part.FileName, memberDuration, inputs.Count, trimAllowance);
             if (CommittedAudio.VerifyPart(
                     encoded,
                     hash,

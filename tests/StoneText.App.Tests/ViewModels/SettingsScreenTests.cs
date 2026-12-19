@@ -10,7 +10,7 @@ using Xunit;
 namespace StoneText.App.Tests.ViewModels;
 
 /// <summary>
-/// The Settings screen at the ViewModel seam: fourteen numeric drafts, including the five STT
+/// The Settings screen at the ViewModel seam: fifteen numeric drafts, including the five STT
 /// fields, commit through the validated document; unchanged drafts do not write, and refusals keep
 /// edits and bytes without claiming a restart. Automatic CPU and chain toggles commit immediately,
 /// preview and LLM commands gate on their injected runners, and import reseeds every field so a
@@ -37,7 +37,8 @@ public sealed class SettingsScreenTests
         Voices: Array.Empty<VoicePreference>(),
         RememberedVoices: Array.Empty<RememberedVoice>(),
         LlmConcurrency: 4,
-        ChapterGapMs: 5000);
+        ChapterGapMs: 5000,
+        RoleSwitchGapMs: 240);
     private static SettingsViewModel Settings(string directory) =>
         new(new ConfigDocument(Config(directory), directory), TestSettings.Topology);
 
@@ -65,6 +66,7 @@ public sealed class SettingsScreenTests
         settings.SentenceGapMs = "0";
         settings.ParagraphGapMs = "1000";
         settings.ChapterGapMs = "3000";
+        settings.RoleSwitchGapMs = "180";
         settings.SttBatchSize = "8";
         settings.SpeakerPauseSplitMs = "1250";
         settings.TopSpeakers = "9";
@@ -84,6 +86,7 @@ public sealed class SettingsScreenTests
         Assert.Equal(0, saved.SentenceGapMs);
         Assert.Equal(1000, saved.ParagraphGapMs);
         Assert.Equal(3000, saved.ChapterGapMs);
+        Assert.Equal(180, saved.RoleSwitchGapMs);
         Assert.Equal(8, saved.SttBatchSize);
         Assert.Equal(1250, saved.SpeakerPauseSplitMs);
         Assert.Equal(9, saved.TopSpeakers);
@@ -242,6 +245,7 @@ public sealed class SettingsScreenTests
         Assert.NotNull(seenPolicy);
         Assert.Equal(200, seenPolicy.SentenceGapMs);
         Assert.Equal(600, seenPolicy.ParagraphGapMs);
+        Assert.Equal(240, seenPolicy.RoleSwitchGapMs);
         Assert.True(seenPolicy.SilenceRemovalEnabled);
         Assert.Equal("source", seenSource);
         string previewsRoot = Path.Combine(Path.GetFullPath(Path.Combine(directory, "data")), "previews");
@@ -312,6 +316,7 @@ public sealed class SettingsScreenTests
         Assert.Equal(PhononDevice.Cuda, imported.PhononDevice);
         Assert.Equal(2, imported.LlmConcurrency);
         Assert.Equal(6, imported.SttBatchSize);
+        Assert.Equal(220, imported.RoleSwitchGapMs);
         Assert.Equal(Config(directory).DataRoot, imported.DataRoot);
         VoicePreference voice = Assert.Single(imported.Voices);
         Assert.Equal(new VoicePreference("edge", "en-US-AvaNeural", true, "narration"), voice);
@@ -320,6 +325,7 @@ public sealed class SettingsScreenTests
         Assert.Equal("3", settings.CpuThreads);
         Assert.Equal("2", settings.LlmConcurrency);
         Assert.Equal("6", settings.SttBatchSize);
+        Assert.Equal("220", settings.RoleSwitchGapMs);
 
         settings.PhononGpuRequests = "4";
         settings.Commit();
@@ -332,6 +338,7 @@ public sealed class SettingsScreenTests
         Assert.Equal(PhononDevice.Cuda, saved.PhononDevice);
         Assert.Equal(LogLevelSetting.Debug, saved.LogLevel);
         Assert.Equal(6, saved.SttBatchSize);
+        Assert.Equal(220, saved.RoleSwitchGapMs);
         Assert.Single(saved.Voices);
 
         string exportPath = Path.Combine(directory, "stonetext-config.json");
@@ -379,7 +386,8 @@ public sealed class SettingsScreenTests
             "compression_level": 3,
             "sentence_gap_ms": 0,
             "paragraph_gap_ms": 1000,
-            "chapter_gap_ms": 3000
+            "chapter_gap_ms": 3000,
+            "role_switch_gap_ms": 220
           },
           "llm": { "concurrency": 2 },
           "log": { "level": "debug" },

@@ -141,7 +141,7 @@ internal sealed class PreviewStore(
                     temporary),
                 TtsSynthesisSettings.Default,
                 CancellationToken.None);
-            string chain = StoneText.App.Conversion.AudioChainFilter.Build(policy, 0);
+            string chain = StoneText.App.Conversion.AudioChainFilter.Build(policy);
             if (chain.Length == 0)
                 return temporary;
             return process(temporary, chain);

@@ -10,21 +10,23 @@ using StoneText.App.Workflow;
 namespace StoneText.App.Conversion;
 
 /// <summary>
-/// What the source says about the boundary after a chunk: a paragraph break, a sentence end, the
-/// end of a chapter, a heading line, a scene break, or nothing a listener would notice. The last
-/// chunk of a chapter is always <see cref="Chapter"/>, because the chapter boundary ends the
-/// stream with the chapter gap. A heading line and a scene break have their own gaps; a scene
-/// break overrides lower sentence and paragraph seams but never a heading seam, and the chapter
-/// seam always wins on the last chunk.
+/// What the source says about the boundary after a chunk: a mid-sentence speaker change, a
+/// paragraph break, a sentence end, the end of a chapter, a heading line, a scene break, or
+/// nothing a listener would notice. The last chunk of a chapter is always <see cref="Chapter"/>,
+/// because the chapter boundary ends the stream with the chapter gap. Sentence, paragraph,
+/// heading, scene break, and chapter outrank a role switch; a scene break overrides lower sentence
+/// and paragraph seams but never a heading seam, and the chapter seam always wins on the last
+/// chunk.
 /// </summary>
 public enum SeamClass
 {
     None,
+    RoleSwitch,
     Sentence,
     Paragraph,
-    Chapter,
     Heading,
     SceneBreak,
+    Chapter,
 }
 
 /// <summary>One planned speech unit: the exact source text, its role, the chapter it came from,
@@ -136,7 +138,12 @@ internal static partial class SynthesisChunkPlanner
                     ? SeamClass.Chapter
                     : piece.ForcedSeam
                         ?? ClassifySeam(
-                            paragraphStarts, piece.End, planned[position + 1].Start, text);
+                            paragraphStarts,
+                            piece.End,
+                            planned[position + 1].Start,
+                            text,
+                            piece.Role,
+                            planned[position + 1].Role);
                 chunks.Add(new SynthesisChunk(
                     index,
                     ChunkId(index),
@@ -284,10 +291,16 @@ internal static partial class SynthesisChunkPlanner
 
     /// <summary>
     /// The seam after a chunk: a source paragraph break in the gap up to the next chunk's start
-    /// wins over a sentence end; a comma, a space, or a split inside a clause reads as none.
+    /// wins over a sentence end, which wins over a mid-sentence speaker change; a comma, a space,
+    /// or a split inside a clause with the same speaker reads as none.
     /// </summary>
     private static SeamClass ClassifySeam(
-        IReadOnlyList<int> paragraphStarts, int previousEnd, int nextStart, string previousText)
+        IReadOnlyList<int> paragraphStarts,
+        int previousEnd,
+        int nextStart,
+        string previousText,
+        string previousRole,
+        string nextRole)
     {
         foreach (int paragraphStart in paragraphStarts)
         {
@@ -296,7 +309,11 @@ internal static partial class SynthesisChunkPlanner
             if (paragraphStart >= previousEnd)
                 return SeamClass.Paragraph;
         }
-        return EndsSentence(previousText) ? SeamClass.Sentence : SeamClass.None;
+        if (EndsSentence(previousText))
+            return SeamClass.Sentence;
+        return string.Equals(previousRole, nextRole, StringComparison.Ordinal)
+            ? SeamClass.None
+            : SeamClass.RoleSwitch;
     }
 
     private static bool EndsSentence(string text)

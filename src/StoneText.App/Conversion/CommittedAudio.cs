@@ -205,12 +205,12 @@ internal static class CommittedAudio
     /// what the encoder probes, so it is never compared. A freshly encoded part claims nothing
     /// recorded, so it is judged only against its members' total duration: a positive duration no
     /// greater than that total plus the one tolerance, and no smaller than that total minus the
-    /// tolerance and the allowed leading-silence shortening, proves the encode kept the ordered
-    /// chunk audio. The tolerance absorbs Ogg Opus framing, which adds only a few milliseconds, and
-    /// the chain's filter rounding. Silence removal trims only the start of the concatenated
-    /// stream, so a chain that ran it may shorten the part by no more than its first member's
-    /// duration; every other chain filter keeps the duration inside the one tolerance. Anything
-    /// else is repairable.
+    /// tolerance and the allowed silence-trim shortening, proves the encode kept the ordered chunk
+    /// audio. The tolerance absorbs Ogg Opus framing, which adds only a few milliseconds, and the
+    /// chain's filter rounding. Per-chunk edge trimming may shorten each member by its measured
+    /// non-speech edge duration plus one per-chunk tolerance, so the expectation carries the
+    /// summed allowance; every other chain filter keeps the duration inside the one tolerance.
+    /// Anything else is repairable.
     /// </summary>
     internal static CommittedPartVerdict VerifyPart(
         EncodedPart measured,
@@ -246,7 +246,7 @@ internal static class CommittedAudio
         double memberDuration = expectation.MemberDurationSeconds
             ?? throw new ArgumentException(
                 "A freshly encoded part must supply its members' total duration.", nameof(expectation));
-        double shorteningAllowance = Math.Max(0, expectation.LeadingSilenceAllowanceSeconds);
+        double shorteningAllowance = Math.Max(0, expectation.SilenceTrimAllowanceSeconds);
         double minimum = memberDuration - DurationToleranceSeconds - shorteningAllowance;
         double maximum = memberDuration + DurationToleranceSeconds;
         if (measured.DurationSeconds <= 0
@@ -369,15 +369,15 @@ internal sealed record CommittedPartClaim(
 /// <summary>
 /// What an exported part is expected to be. A freshly encoded part supplies its members' total
 /// duration and count, which together prove the encode kept the ordered chunk audio, plus the
-/// leading-silence allowance that the chain may legitimately shorten from the stream's start; the
-/// total stays null when no such comparison applies. A recorded part supplies only its file name,
-/// because its evidence is the record itself.
+/// silence-trim allowance that per-chunk edge trimming may legitimately shorten across the
+/// members; the total stays null when no such comparison applies. A recorded part supplies only
+/// its file name, because its evidence is the record itself.
 /// </summary>
 internal sealed record CommittedPartExpectation(
     string FileName,
     double? MemberDurationSeconds = null,
     int MemberCount = 0,
-    double LeadingSilenceAllowanceSeconds = 0);
+    double SilenceTrimAllowanceSeconds = 0);
 
 /// <summary>
 /// The outcome of one exported-part decision: accepted for reuse or record, or repairable with the

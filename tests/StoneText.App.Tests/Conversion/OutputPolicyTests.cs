@@ -67,6 +67,45 @@ public sealed class OutputPolicyTests
         Assert.Equal(field, failure.ParamName);
     }
 
+    [Theory]
+    [InlineData(-1, "roleSwitchGapMs")]
+    [InlineData(1001, "roleSwitchGapMs")]
+    public void Out_of_range_role_switch_gap_is_rejected_by_field_name(int roleSwitchGapMs, string field)
+    {
+        ArgumentOutOfRangeException failure = Assert.Throws<ArgumentOutOfRangeException>(
+            () => OutputPolicy.Create(48000, 7, 200, 600, roleSwitchGapMs: roleSwitchGapMs));
+
+        Assert.Equal(field, failure.ParamName);
+    }
+
+    [Fact]
+    public void Create_defaults_the_new_conversion_gaps()
+    {
+        OutputPolicy policy = OutputPolicy.Create(48000, 7);
+
+        Assert.Equal(280, policy.SentenceGapMs);
+        Assert.Equal(650, policy.ParagraphGapMs);
+        Assert.Equal(1500, policy.ChapterGapMs);
+        Assert.Equal(1200, policy.HeadingGapMs);
+        Assert.Equal(2000, policy.SceneBreakGapMs);
+        Assert.Equal(180, policy.RoleSwitchGapMs);
+    }
+
+    [Fact]
+    public void The_identity_appends_the_role_switch_gap_only_when_nonzero()
+    {
+        OutputPolicy baseline = OutputPolicy.Create(48000, 7, 200, 600);
+        string withRole = OpusExportPolicy.Identity(baseline);
+
+        Assert.Contains("-role-180/", withRole, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "-role-",
+            OpusExportPolicy.Identity(baseline with { RoleSwitchGapMs = 0 }),
+            StringComparison.Ordinal);
+        Assert.NotEqual(withRole, OpusExportPolicy.Identity(baseline with { RoleSwitchGapMs = 0 }));
+        Assert.NotEqual(withRole, OpusExportPolicy.Identity(baseline with { RoleSwitchGapMs = 220 }));
+    }
+
     [Fact]
     public void The_valid_policy_carries_the_one_v1_shape()
     {
@@ -79,9 +118,10 @@ public sealed class OutputPolicyTests
         Assert.Equal(7, policy.CompressionLevel);
         Assert.Equal(200, policy.SentenceGapMs);
         Assert.Equal(600, policy.ParagraphGapMs);
-        Assert.Equal(5000, policy.ChapterGapMs);
+        Assert.Equal(1500, policy.ChapterGapMs);
         Assert.Equal(1200, policy.HeadingGapMs);
         Assert.Equal(2000, policy.SceneBreakGapMs);
+        Assert.Equal(180, policy.RoleSwitchGapMs);
         Assert.Equal("numeric", policy.NamingScheme);
         Assert.Equal(6, policy.NamingWidth);
         Assert.Equal(100, policy.ChapterStep);
@@ -125,11 +165,12 @@ public sealed class OutputPolicyTests
     }
 
     [Theory]
-    [InlineData(SeamClass.Chapter, 5000)]
+    [InlineData(SeamClass.Chapter, 1500)]
     [InlineData(SeamClass.Paragraph, 600)]
     [InlineData(SeamClass.Sentence, 200)]
     [InlineData(SeamClass.Heading, 1200)]
     [InlineData(SeamClass.SceneBreak, 2000)]
+    [InlineData(SeamClass.RoleSwitch, 180)]
     [InlineData(SeamClass.None, 0)]
     [InlineData((SeamClass)99, 0)]
     public void Gap_lookup_owns_the_seam_map(SeamClass seam, int expected)
@@ -184,7 +225,7 @@ public sealed class OutputPolicyTests
             48000, 7, 200, 600, false, false, false, false, false, false,
             headingGapMs: 0, sceneBreakGapMs: 0, perChunkLevelingEnabled: false);
         Assert.Equal(
-            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000/numeric-6-100",
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-1500-role-180/numeric-6-100",
             OpusExportPolicy.Identity(policy));
     }
 
@@ -195,7 +236,7 @@ public sealed class OutputPolicyTests
 
         Assert.True(policy.PerChunkLevelingEnabled);
         Assert.Equal(
-            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000-heading-1200-scene-2000/numeric-6-100/chain-111111/level-chunk",
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-1500-heading-1200-scene-2000-role-180/numeric-6-100/chain-111111/level-chunk",
             OpusExportPolicy.Identity(policy));
         Assert.NotEqual(
             OpusExportPolicy.Identity(policy),
@@ -213,6 +254,7 @@ public sealed class OutputPolicyTests
 
         Assert.Equal(0, frozen.HeadingGapMs);
         Assert.Equal(0, frozen.SceneBreakGapMs);
+        Assert.Equal(0, frozen.RoleSwitchGapMs);
         Assert.Equal(
             "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000/numeric-6-100",
             OpusExportPolicy.Identity(frozen));
@@ -249,8 +291,24 @@ public sealed class OutputPolicyTests
         Assert.NotNull(frozen);
 
         Assert.False(frozen.PerChunkLevelingEnabled);
+        Assert.Equal(0, frozen.RoleSwitchGapMs);
         Assert.Equal(
             "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000-heading-1200-scene-2000/numeric-6-100/chain-111111",
+            OpusExportPolicy.Identity(frozen));
+    }
+
+    [Fact]
+    public void Policy_frozen_with_a_role_switch_gap_keeps_it_in_the_identity()
+    {
+        const string withRole = """{"container":"ogg_opus","rate_control":"vbr","channels":"mono","nominal_bitrate_bps":48000,"compression_level":7,"sentence_gap_ms":200,"paragraph_gap_ms":600,"naming_scheme":"numeric","naming_width":6,"chapter_step":100,"chapter_gap_ms":5000,"heading_gap_ms":1200,"scene_break_gap_ms":2000,"role_switch_gap_ms":180}""";
+
+        OutputPolicy? frozen = System.Text.Json.JsonSerializer.Deserialize<OutputPolicy>(
+            withRole, ConversionJson.Options);
+        Assert.NotNull(frozen);
+
+        Assert.Equal(180, frozen.RoleSwitchGapMs);
+        Assert.Equal(
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000-heading-1200-scene-2000-role-180/numeric-6-100",
             OpusExportPolicy.Identity(frozen));
     }
 }

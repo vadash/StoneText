@@ -26,6 +26,13 @@ internal sealed record PartEncodingRequest(
     public IReadOnlyList<double> InputGainDb { get; init; } = [];
 
     /// <summary>
+    /// Whether each source's leading and trailing silence below -42 dBFS is trimmed and both
+    /// edges receive a 10 ms fade before leveling and its seam gap. False keeps every source's
+    /// native edges untouched.
+    /// </summary>
+    public bool TrimChunkEdges { get; init; }
+
+    /// <summary>
     /// The fixed-order audio chain to run on the concatenated stream inside the one encode, as a
     /// comma-joined FFmpeg filter chain. Empty means the graph ends at the concat.
     /// </summary>
@@ -134,23 +141,38 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     public void Dispose() => _process.Dispose();
 
     /// <summary>
-    /// Writes the one filter graph of a part. Per-source leveling runs before the seam gap so the
-    /// padded silence is never amplified, and a non-empty chain filters the concatenated stream at
-    /// 24 kHz before libopus encodes it, so the encode stays one pass with one file.
+    /// Writes the one filter graph of a part. Per-source edge trimming runs on the native signal
+    /// before leveling, so the -42 dBFS threshold sees the level the loudness measurement saw.
+    /// Per-source leveling runs before the seam gap so the padded silence is never amplified, and
+    /// a non-empty chain filters the concatenated stream at 24 kHz before libopus encodes it, so
+    /// the encode stays one pass with one file.
     /// </summary>
     internal static void WriteFilterGraph(string graphPath, PartEncodingRequest request)
     {
         const string normalize = "aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono";
+        const string trimEdges =
+            "silenceremove=start_periods=1:start_duration=0:start_threshold=-42dB:detection=peak,"
+            + "afade=t=in:d=0.01,areverse,"
+            + "silenceremove=start_periods=1:start_duration=0:start_threshold=-42dB:detection=peak,"
+            + "afade=t=in:d=0.01,areverse";
         int sourceCount = request.SourceAudioPaths.Count;
         var labels = new List<string>(sourceCount);
         var lines = new List<string>(sourceCount + 1);
         for (int index = 0; index < sourceCount; index++)
         {
-            string chain = normalize + VolumeFilter(request, index);
+            string chain = normalize;
+            if (request.TrimChunkEdges)
+                chain += "," + trimEdges;
+            chain += VolumeFilter(request, index);
             if (HasGap(request, index))
             {
                 chain += ",apad=pad_dur="
                     + (request.GapAfterSourceMs[index] / 1000.0).ToString(CultureInfo.InvariantCulture);
+                // Edge trimming can reduce a pure-silence source to zero frames, and apad on an
+                // empty branch fails the graph with invalid data; rebuilding timestamps keeps the
+                // padded silence usable by concat.
+                if (request.TrimChunkEdges)
+                    chain += ",asetpts=N/SR/TB";
             }
             lines.Add($"[{index}:a]{chain}[in{index}];");
             labels.Add($"[in{index}]");

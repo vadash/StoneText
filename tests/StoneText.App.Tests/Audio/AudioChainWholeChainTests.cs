@@ -31,7 +31,10 @@ public sealed class AudioChainWholeChainTests
             48000,
             7,
             "000100",
-            1);
+            1)
+        {
+            TrimChunkEdges = ChainOnPolicy().SilenceRemovalEnabled,
+        };
         encoder.Encode(request, CancellationToken.None);
 
         string preChain = EncodeThroughPreChainGraph(caseDirectory, request);
@@ -39,7 +42,7 @@ public sealed class AudioChainWholeChainTests
 
         var chainedRequest = request with
         {
-            ChainFilter = StoneText.App.Conversion.AudioChainFilter.Build(ChainOnPolicy(), 0.6),
+            ChainFilter = StoneText.App.Conversion.AudioChainFilter.Build(ChainOnPolicy()),
         };
         EncodedPart chained = encoder.Encode(chainedRequest, CancellationToken.None);
 
@@ -59,9 +62,8 @@ public sealed class AudioChainWholeChainTests
     [Fact]
     public void Whole_chain_keeps_a_mid_part_silence_longer_than_the_trailing_keep()
     {
-        // The stop side of silenceremove used to delete every silence period longer than the
-        // trailing keep anywhere in the stream, which ate deliberate seam gaps; it now trims
-        // only the trailing block, so a 3 s interior silence survives a 0.6 s keep.
+        // Per-chunk edge trimming removes only the leading and trailing silence of each chunk,
+        // never an interior silence, so a 3 s interior silence survives inside one chunk.
         string caseDirectory = WorkPaths.NewCaseDirectory("audio-chain-interior");
         string input = BuildToneSilenceTone(caseDirectory);
         using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
@@ -74,7 +76,8 @@ public sealed class AudioChainWholeChainTests
             "000100",
             1)
         {
-            ChainFilter = StoneText.App.Conversion.AudioChainFilter.Build(ChainOnPolicy(), 0.6),
+            ChainFilter = StoneText.App.Conversion.AudioChainFilter.Build(ChainOnPolicy()),
+            TrimChunkEdges = ChainOnPolicy().SilenceRemovalEnabled,
         };
         EncodedPart chained = encoder.Encode(request, CancellationToken.None);
 
@@ -125,7 +128,8 @@ public sealed class AudioChainWholeChainTests
             [
                 "-hide_banner", "-nostdin", "-v", "error", "-y",
                 "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
-                "-filter_complex", "aevalsrc=0:d=3[s];aevalsrc=0:d=2[s2];[0:a][s]concat=n=2:v=0:a=1[m];[m][s2]concat=n=2:v=0:a=1,aresample=24000,aformat=sample_fmts=s16:sample_rates=24000:channel_layouts=mono",
+                "-f", "lavfi", "-i", "sine=frequency=660:duration=2",
+                "-filter_complex", "aevalsrc=0:d=0.5[l];aevalsrc=0:d=3[s];aevalsrc=0:d=0.5[t];[l][0:a][s][1:a][t]concat=n=5:v=0:a=1,aresample=24000,aformat=sample_fmts=s16:sample_rates=24000:channel_layouts=mono",
                 "-c:a", "pcm_s16le",
                 speech,
             ]);

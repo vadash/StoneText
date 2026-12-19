@@ -69,7 +69,6 @@ public sealed class ChapterPartSpawnBudgetTests
         string destination = Path.Combine(DataRoot, "books", BookFolder, part.FileName);
         string temporary = destination + "." + FixedGuid + ".tmp";
         int[] gaps = [.. part.Chunks.Select(chunk => policy.GapAfterMs(chunk.Seam))];
-        double gapSeconds = gaps.Length == 0 ? 0 : gaps.Max() / 1000.0;
         var request = new PartEncodingRequest(
             temporary,
             [.. part.Chunks.Select(chunk => Path.GetFullPath(Path.Combine(nativeDirectory, chunk.ChunkId + ".mp3")))],
@@ -80,7 +79,8 @@ public sealed class ChapterPartSpawnBudgetTests
             part.TrackNumber)
         {
             GapAfterSourceMs = gaps,
-            ChainFilter = AudioChainFilter.Build(policy, gapSeconds),
+            ChainFilter = AudioChainFilter.Build(policy),
+            TrimChunkEdges = policy.SilenceRemovalEnabled,
         };
         string graphPath = BundledOpusPartEncoder.FilterGraphPath(tempDirectory, temporary, FixedGuid);
         List<string> arguments = BundledOpusPartEncoder.EncodeArguments(request, graphPath);

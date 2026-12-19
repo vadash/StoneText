@@ -320,6 +320,126 @@ public sealed class OpusPartEncoderTests
         Assert.InRange(Math.Abs(first.ActiveRmsDbfs.Value - second.ActiveRmsDbfs.Value), 0.0, 1.5);
     }
 
+    [Fact]
+    public void Edge_trimming_shortens_each_chunk_and_keeps_each_seam_soft()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("opus-encoder-edge-trim");
+        string first = CreatePaddedToneWav(caseDirectory, "chunk-000000.wav", 1.0, 0.4, 0.4);
+        string second = CreatePaddedToneWav(caseDirectory, "chunk-000001.wav", 1.0, 0.4, 0.4);
+        string destination = Path.Combine(caseDirectory, "000100.opus.working.tmp");
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+
+        EncodedPart part = encoder.Encode(
+            new PartEncodingRequest(
+                destination,
+                [first, second],
+                Path.Combine(caseDirectory, "work"),
+                NominalBitrateBps: 48000,
+                CompressionLevel: 7,
+                Title: "000100",
+                TrackNumber: 1)
+            {
+                GapAfterSourceMs = [280, 0],
+                TrimChunkEdges = true,
+            },
+            CancellationToken.None);
+
+        Assert.InRange(part.DurationSeconds, 2.22, 2.34);
+        short[] decoded = DecodePcm16(destination, 48000);
+        int maxJump = 0;
+        for (int index = 1; index < decoded.Length; index++)
+            maxJump = Math.Max(maxJump, Math.Abs(decoded[index] - decoded[index - 1]));
+        Assert.True(maxJump < 3000, $"The trimmed part jumps by {maxJump} between adjacent samples at a seam.");
+
+        int quietRun = 0;
+        int longestQuietRun = 0;
+        foreach (short sample in decoded)
+        {
+            if (Math.Abs((int)sample) <= 400)
+            {
+                quietRun++;
+                longestQuietRun = Math.Max(longestQuietRun, quietRun);
+            }
+            else
+            {
+                quietRun = 0;
+            }
+        }
+        Assert.True(
+            longestQuietRun >= 9600,
+            $"The seam gap holds only {longestQuietRun} quiet samples at 48 kHz.");
+    }
+
+    [Fact]
+    public void Edge_trimming_handles_pure_silence_and_very_short_chunks_without_erroring()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("opus-encoder-edge-silent");
+        string silence = WriteToneWav(caseDirectory, "silence.wav", new short[12000], 24000);
+        string shortTone = WriteToneWav(
+            caseDirectory, "short.wav", ToneSamples(24000, 0.25, 0.005), 24000);
+        string tone = CreatePaddedToneWav(caseDirectory, "tone.wav", 0.5, 0.2, 0.2);
+        string workDirectory = Path.Combine(caseDirectory, "work");
+        string destination = Path.Combine(caseDirectory, "000100.opus.working.tmp");
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+
+        EncodedPart part = encoder.Encode(
+            new PartEncodingRequest(
+                destination,
+                [silence, shortTone, tone],
+                workDirectory,
+                NominalBitrateBps: 48000,
+                CompressionLevel: 7,
+                Title: "000100",
+                TrackNumber: 1)
+            {
+                GapAfterSourceMs = [180, 180, 0],
+                TrimChunkEdges = true,
+            },
+            CancellationToken.None);
+
+        Assert.InRange(part.DurationSeconds, 0.75, 0.95);
+        ProbePaths(destination, part, "000100", "1");
+
+        string silentOnly = Path.Combine(caseDirectory, "000101.opus.working.tmp");
+        EncodedPart silentPart = encoder.Encode(
+            new PartEncodingRequest(
+                silentOnly,
+                [silence],
+                workDirectory,
+                NominalBitrateBps: 48000,
+                CompressionLevel: 7,
+                Title: "000101",
+                TrackNumber: 2)
+            {
+                GapAfterSourceMs = [180],
+                TrimChunkEdges = true,
+            },
+            CancellationToken.None);
+
+        Assert.InRange(silentPart.DurationSeconds, 0.15, 0.22);
+        ProbePaths(silentOnly, silentPart, "000101", "2");
+    }
+
+    private static string CreatePaddedToneWav(
+        string directory,
+        string name,
+        double toneSeconds,
+        double leadSilenceSeconds,
+        double trailSilenceSeconds)
+    {
+        const int rate = 24000;
+        int lead = (int)Math.Round(rate * leadSilenceSeconds);
+        int toneCount = (int)Math.Round(rate * toneSeconds);
+        int trail = (int)Math.Round(rate * trailSilenceSeconds);
+        var samples = new short[lead + toneCount + trail];
+        for (int index = 0; index < toneCount; index++)
+        {
+            samples[lead + index] = (short)Math.Round(
+                0.25 * 32767.0 * Math.Sin(2.0 * Math.PI * 440.0 * index / rate));
+        }
+        return WriteToneWav(directory, name, samples, rate);
+    }
+
     private static short[] ToneSamples(int sampleRateHz, double amplitude, double seconds = 1.0)
     {
         int count = (int)Math.Round(sampleRateHz * seconds);
@@ -593,5 +713,74 @@ public sealed class BundledOpusPartEncoderGraphTests
         Assert.StartsWith("[2:a]", lines[2], StringComparison.Ordinal);
         Assert.DoesNotContain("volume", lines[2], StringComparison.Ordinal);
         Assert.Equal("[in0][in1][in2]concat=n=3:v=0:a=1[out]", lines[3]);
+    }
+
+    private const string EdgeTrimFilter =
+        "silenceremove=start_periods=1:start_duration=0:start_threshold=-42dB:detection=peak,"
+        + "afade=t=in:d=0.01,areverse,"
+        + "silenceremove=start_periods=1:start_duration=0:start_threshold=-42dB:detection=peak,"
+        + "afade=t=in:d=0.01,areverse";
+
+    [Fact]
+    public void Per_chunk_trim_and_micro_fades_run_before_volume_and_apad_when_enabled()
+    {
+        string directory = WorkPaths.NewCaseDirectory("opus-graph-trim");
+        string graphPath = Path.Combine(directory, "part.filtergraph");
+        var request = new PartEncodingRequest(
+            Path.Combine(directory, "000100.opus"),
+            [Sources[0], Sources[1], @"C:\work\native\chunk-000002.wav"],
+            directory,
+            48000,
+            7,
+            "000100",
+            1)
+        {
+            GapAfterSourceMs = [200, 0, 0],
+            InputGainDb = [3.5, -4.95, 0.04],
+            TrimChunkEdges = true,
+        };
+
+        BundledOpusPartEncoder.WriteFilterGraph(graphPath, request);
+        string[] lines = File.ReadAllLines(graphPath);
+
+        Assert.Equal(4, lines.Length);
+        Assert.StartsWith("[0:a]", lines[0], StringComparison.Ordinal);
+        Assert.Contains(
+            "," + EdgeTrimFilter + ",volume=3.5dB,apad=pad_dur=0.2,asetpts=N/SR/TB[in0];",
+            lines[0],
+            StringComparison.Ordinal);
+        Assert.True(
+            lines[0].IndexOf(",silenceremove=", StringComparison.Ordinal)
+                < lines[0].IndexOf(",volume=", StringComparison.Ordinal));
+        Assert.True(
+            lines[0].IndexOf(",volume=", StringComparison.Ordinal)
+                < lines[0].IndexOf(",apad=", StringComparison.Ordinal));
+        Assert.Contains("," + EdgeTrimFilter + ",volume=-4.95dB[in1];", lines[1], StringComparison.Ordinal);
+        Assert.Contains("," + EdgeTrimFilter + "[in2];", lines[2], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Per_chunk_trim_and_micro_fades_are_omitted_when_disabled()
+    {
+        string directory = WorkPaths.NewCaseDirectory("opus-graph-no-trim");
+        string graphPath = Path.Combine(directory, "part.filtergraph");
+        var request = new PartEncodingRequest(
+            Path.Combine(directory, "000100.opus"),
+            Sources,
+            directory,
+            48000,
+            7,
+            "000100",
+            1)
+        {
+            GapAfterSourceMs = [200, 0],
+        };
+
+        BundledOpusPartEncoder.WriteFilterGraph(graphPath, request);
+        string graph = File.ReadAllText(graphPath);
+
+        Assert.DoesNotContain("silenceremove", graph, StringComparison.Ordinal);
+        Assert.DoesNotContain("areverse", graph, StringComparison.Ordinal);
+        Assert.DoesNotContain("afade", graph, StringComparison.Ordinal);
     }
 }

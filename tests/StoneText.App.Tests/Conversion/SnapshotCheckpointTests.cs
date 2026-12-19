@@ -313,8 +313,10 @@ public sealed class SnapshotCheckpointTests
         JsonElement policy = document.RootElement.GetProperty("output_policy");
         Assert.Equal(64000, policy.GetProperty("nominal_bitrate_bps").GetInt32());
         Assert.Equal(9, policy.GetProperty("compression_level").GetInt32());
+        Assert.Equal(1500, policy.GetProperty("chapter_gap_ms").GetInt32());
         Assert.Equal(1200, policy.GetProperty("heading_gap_ms").GetInt32());
         Assert.Equal(2000, policy.GetProperty("scene_break_gap_ms").GetInt32());
+        Assert.Equal(180, policy.GetProperty("role_switch_gap_ms").GetInt32());
 
         string secondCase = WorkPaths.NewCaseDirectory("conversion-policy-b");
         ReadyWorkflow second = ReadyWorkflow.Create(

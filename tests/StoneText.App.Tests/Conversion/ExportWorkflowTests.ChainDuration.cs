@@ -8,17 +8,19 @@ using Xunit;
 namespace StoneText.App.Tests.Conversion;
 
 /// <summary>
-/// The export part duration rule when the audio chain runs: a chain with silence removal may trim
-/// leading silence from the first member, so a small shortening passes and a truncated encode
-/// fails, while a chain without silence removal keeps the member-duration tolerance window.
+/// The export part duration rule when the audio chain runs: per-chunk edge trimming may shorten
+/// each member by its measured edge silence plus one tolerance, so genuine trimming passes while a
+/// vanished member fails, a legacy member without a measurement keeps its full-chunk allowance,
+/// and a chain without silence removal keeps the member-duration tolerance window.
 /// </summary>
 public sealed partial class ExportWorkflowTests
 {
     [Fact]
-    public async Task A_chain_on_part_shortened_by_leading_silence_trim_is_accepted()
+    public async Task A_chain_on_part_trimmed_to_measured_active_speech_is_accepted()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-chain-trim");
-        ExportRunResult result = await RunSinglePartExportAsync(caseDirectory, measuredDuration: 3.5);
+        ExportRunResult result = await RunSinglePartExportAsync(
+            caseDirectory, measuredDuration: 3.88, activeDurationSeconds: 1.8);
 
         Assert.Null(result.Export.Failure);
         Assert.Equal(1, result.Export.CompletedParts);
@@ -32,10 +34,11 @@ public sealed partial class ExportWorkflowTests
     }
 
     [Fact]
-    public async Task A_chain_on_part_truncated_below_the_leading_silence_allowance_is_rejected()
+    public async Task A_chain_on_part_that_loses_a_chunk_is_rejected_by_active_speech_bounds()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-chain-truncated");
-        ExportRunResult result = await RunSinglePartExportAsync(caseDirectory, measuredDuration: 1.0);
+        ExportRunResult result = await RunSinglePartExportAsync(
+            caseDirectory, measuredDuration: 2.08, activeDurationSeconds: 1.8);
 
         ConversionFailedException? failure = result.Export.Failure;
         Assert.NotNull(failure);
@@ -48,11 +51,23 @@ public sealed partial class ExportWorkflowTests
     }
 
     [Fact]
-    public async Task A_chain_without_silence_removal_rejects_the_same_leading_silence_shortening()
+    public async Task A_chain_on_part_without_active_measurements_keeps_the_full_chunk_allowance()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-chain-legacy");
+        ExportRunResult result = await RunSinglePartExportAsync(
+            caseDirectory, measuredDuration: 2.5, activeDurationSeconds: null);
+
+        Assert.Null(result.Export.Failure);
+        Assert.Equal(1, result.Export.CompletedParts);
+        Assert.Single(result.Recovery.Parts);
+    }
+
+    [Fact]
+    public async Task A_chain_without_silence_removal_rejects_the_same_trim()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-chain-no-silence");
         ExportRunResult result = await RunSinglePartExportAsync(
-            caseDirectory, measuredDuration: 3.5, silenceRemoval: false);
+            caseDirectory, measuredDuration: 3.88, activeDurationSeconds: 1.8, silenceRemoval: false);
 
         Assert.NotNull(result.Export.Failure);
         Assert.Equal(ConversionStage.Export, result.Export.Failure!.Stage);
@@ -60,7 +75,10 @@ public sealed partial class ExportWorkflowTests
     }
 
     private static async Task<ExportRunResult> RunSinglePartExportAsync(
-        string caseDirectory, double measuredDuration, bool silenceRemoval = true)
+        string caseDirectory,
+        double measuredDuration,
+        double? activeDurationSeconds,
+        bool silenceRemoval = true)
     {
         string workRoot = Path.Combine(caseDirectory, "work");
         Directory.CreateDirectory(workRoot);
@@ -68,10 +86,14 @@ public sealed partial class ExportWorkflowTests
         OutputPolicy policy = ChapterPartPlannerTests.DefaultPolicy() with
         {
             SilenceRemovalEnabled = silenceRemoval,
+            SentenceGapMs = 280,
         };
         ConversionSnapshot snapshot = ChapterPartPlannerTests.Snapshot(
             [ChapterPartPlannerTests.Chapter(0)],
-            [ChapterPartPlannerTests.Chunk(0, 0, 100), ChapterPartPlannerTests.Chunk(1, 0, 100)],
+            [
+                ChapterPartPlannerTests.Chunk(0, 0, 100) with { Seam = SeamClass.Sentence },
+                ChapterPartPlannerTests.Chunk(1, 0, 100),
+            ],
             policy);
         PartPlan plan = ChapterPartPlanner.Plan(snapshot);
         var encoder = new ScriptedOpusEncoder
@@ -87,7 +109,11 @@ public sealed partial class ExportWorkflowTests
         CommittedChunk[] committed =
         [
             .. snapshot.Chunks.Select(chunk => new CommittedChunk(
-                chunk, $"native/{chunk.ChunkId}.mp3", $"sha-{chunk.Index}", 2.0)),
+                chunk,
+                $"native/{chunk.ChunkId}.mp3",
+                $"sha-{chunk.Index}",
+                2.0,
+                ActiveDurationSeconds: activeDurationSeconds)),
         ];
 
         await export.RunAsync(new CommittedChunkFeed(committed, AsyncEnumerable.Empty<CommittedChunk>()));

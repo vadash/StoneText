@@ -9,7 +9,7 @@ using StoneText.App.ProcessControl;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The Settings screen: the fourteen tunable config values edited as text, the six audio chain
+/// The Settings screen: the fifteen tunable config values edited as text, the six audio chain
 /// toggles, the automatic CPU budget resolved through the same launch plan the app uses, a
 /// processed-audio preview through the injected slice-2 entry, a one-request LLM probe through the
 /// injected probe runner, and a commit that writes the validated document through
@@ -44,6 +44,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     private string _sentenceGapMs;
     private string _paragraphGapMs;
     private string _chapterGapMs;
+    private string _roleSwitchGapMs;
     private string _sttBatchSize;
     private string _speakerPauseSplitMs;
     private string _topSpeakers;
@@ -91,6 +92,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _sentenceGapMs = Text(config.SentenceGapMs);
         _paragraphGapMs = Text(config.ParagraphGapMs);
         _chapterGapMs = Text(config.ChapterGapMs);
+        _roleSwitchGapMs = Text(config.RoleSwitchGapMs);
         _sttBatchSize = Text(config.SttBatchSize);
         _speakerPauseSplitMs = Text(config.SpeakerPauseSplitMs);
         _topSpeakers = Text(config.TopSpeakers);
@@ -206,6 +208,12 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     {
         get => _chapterGapMs;
         set => Set(ref _chapterGapMs, value);
+    }
+
+    public string RoleSwitchGapMs
+    {
+        get => _roleSwitchGapMs;
+        set => Set(ref _roleSwitchGapMs, value);
     }
 
     public string SttBatchSize
@@ -407,7 +415,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             _silenceRemovalEnabled,
             _normalizeEnabled,
             _fadeInEnabled,
-            config.ChapterGapMs);
+            config.ChapterGapMs,
+            roleSwitchGapMs: config.RoleSwitchGapMs);
     }
 
     /// <summary>
@@ -618,6 +627,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _sentenceGapMs = Text(config.SentenceGapMs);
         _paragraphGapMs = Text(config.ParagraphGapMs);
         _chapterGapMs = Text(config.ChapterGapMs);
+        _roleSwitchGapMs = Text(config.RoleSwitchGapMs);
         _sttBatchSize = Text(config.SttBatchSize);
         _speakerPauseSplitMs = Text(config.SpeakerPauseSplitMs);
         _topSpeakers = Text(config.TopSpeakers);
@@ -643,6 +653,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         Raise(nameof(SentenceGapMs));
         Raise(nameof(ParagraphGapMs));
         Raise(nameof(ChapterGapMs));
+        Raise(nameof(RoleSwitchGapMs));
         Raise(nameof(SttBatchSize));
         Raise(nameof(SpeakerPauseSplitMs));
         Raise(nameof(TopSpeakers));
@@ -682,6 +693,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             || !TryRead(SentenceGapMs, "Sentence gap (ms)", out int sentenceGap)
             || !TryRead(ParagraphGapMs, "Paragraph gap (ms)", out int paragraphGap)
             || !TryRead(ChapterGapMs, "Chapter gap (ms)", out int chapterGap)
+            || !TryRead(RoleSwitchGapMs, "Role-switch gap (ms)", out int roleSwitchGap)
             || !TryRead(SttBatchSize, "STT batch size", out int sttBatchSize)
             || !TryRead(SpeakerPauseSplitMs, "Speaker pause split (ms)", out int pauseSplit)
             || !TryRead(TopSpeakers, "Top speakers", out int topSpeakers)
@@ -709,6 +721,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             SentenceGapMs = sentenceGap,
             ParagraphGapMs = paragraphGap,
             ChapterGapMs = chapterGap,
+            RoleSwitchGapMs = roleSwitchGap,
             SttBatchSize = sttBatchSize,
             SpeakerPauseSplitMs = pauseSplit,
             TopSpeakers = topSpeakers,

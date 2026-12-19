@@ -563,6 +563,107 @@ public sealed class ChunkPlannerTests
                     SpeechText.ForProvider(chunk.Text, "omnivoice", lexicon).AsSpan()) <= limit));
     }
 
+    [Fact]
+    public void A_mid_sentence_role_change_is_a_role_switch_seam()
+    {
+        const string text = "\"Hello,\" he said.";
+        AnalysisResult analysis = Analysis(
+            ConversionTestSupport.Characters(
+                ConversionTestSupport.Character("1", $"[{ConversionTestSupport.Span(0, 1, 7)}]")));
+
+        IReadOnlyList<SynthesisChunk> chunks = Plan(text, analysis);
+
+        Assert.Equal(["1", "narrator"], chunks.Select(chunk => chunk.Role).ToArray());
+        Assert.Equal(["Hello,", "\" he said."], chunks.Select(chunk => chunk.Text).ToArray());
+        Assert.Equal(SeamClass.RoleSwitch, chunks[0].Seam);
+        Assert.Equal(SeamClass.Chapter, chunks[1].Seam);
+    }
+
+    [Fact]
+    public void A_sentence_end_outranks_a_role_switch()
+    {
+        const string text = "\"Hello.\" he said.";
+        AnalysisResult analysis = Analysis(
+            ConversionTestSupport.Characters(
+                ConversionTestSupport.Character("1", $"[{ConversionTestSupport.Span(0, 1, 7)}]")));
+
+        IReadOnlyList<SynthesisChunk> chunks = Plan(text, analysis);
+
+        Assert.Equal(["1", "narrator"], chunks.Select(chunk => chunk.Role).ToArray());
+        Assert.Equal(SeamClass.Sentence, chunks[0].Seam);
+    }
+
+    [Fact]
+    public void A_paragraph_break_outranks_a_role_switch()
+    {
+        const string text = "Aa.\n\nBb.";
+        AnalysisResult analysis = Analysis(
+            ConversionTestSupport.Characters(
+                ConversionTestSupport.Character("1", $"[{ConversionTestSupport.Span(0, 0, 3)}]"),
+                ConversionTestSupport.Character("2", $"[{ConversionTestSupport.Span(0, 5, 8)}]")));
+
+        IReadOnlyList<SynthesisChunk> chunks = Plan(text, analysis);
+
+        Assert.Equal(["1", "2"], chunks.Select(chunk => chunk.Role).ToArray());
+        Assert.Equal(SeamClass.Paragraph, chunks[0].Seam);
+        Assert.Equal(SeamClass.Chapter, chunks[1].Seam);
+    }
+
+    [Fact]
+    public void A_heading_seam_outranks_a_role_switch()
+    {
+        const string title = "Chapter 1";
+        string text = title + "\n\n\"Hello.\"";
+        var chapter = new Chapter(0, text, title);
+        int helloStart = text.IndexOf("Hello", StringComparison.Ordinal);
+        AnalysisResult analysis = Analysis(
+            ConversionTestSupport.Characters(
+                ConversionTestSupport.Character(
+                    "1",
+                    $"[{ConversionTestSupport.Span(0, helloStart, helloStart + "Hello".Length)}]")));
+
+        IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan([chapter], analysis, Limit);
+
+        Assert.Equal(["narrator", "1"], chunks.Select(chunk => chunk.Role).ToArray());
+        Assert.Equal(SeamClass.Heading, chunks[0].Seam);
+        Assert.Equal(SeamClass.Chapter, chunks[1].Seam);
+    }
+
+    [Fact]
+    public void A_scene_break_outranks_a_role_switch()
+    {
+        const string text = "First.\n\n***\n\n\"Hi.\"";
+        int hiStart = text.IndexOf("Hi", StringComparison.Ordinal);
+        AnalysisResult analysis = Analysis(
+            ConversionTestSupport.Characters(
+                ConversionTestSupport.Character(
+                    "1",
+                    $"[{ConversionTestSupport.Span(0, hiStart, hiStart + "Hi".Length)}]")));
+
+        IReadOnlyList<SynthesisChunk> chunks = Plan(text, analysis);
+
+        Assert.Equal(["narrator", "1"], chunks.Select(chunk => chunk.Role).ToArray());
+        Assert.Equal(SeamClass.SceneBreak, chunks[0].Seam);
+        Assert.Equal(SeamClass.Chapter, chunks[1].Seam);
+    }
+
+    [Fact]
+    public void A_same_role_mid_sentence_split_stays_no_seam()
+    {
+        const string text = "\"Hello there friend.\"";
+        AnalysisResult analysis = Analysis(
+            ConversionTestSupport.Characters(
+                ConversionTestSupport.Character(
+                    "1",
+                    $"[{ConversionTestSupport.Span(0, 1, text.Length - 1)}]")));
+
+        IReadOnlyList<SynthesisChunk> chunks = Plan(text, analysis, limit: 10);
+
+        Assert.True(chunks.Count > 1);
+        Assert.All(chunks, chunk => Assert.Equal("1", chunk.Role));
+        Assert.All(chunks.Take(chunks.Count - 1), chunk => Assert.Equal(SeamClass.None, chunk.Seam));
+    }
+
     private static PronunciationLexicon Lexicon(string json)
     {
         string dataRoot = Path.Combine(WorkPaths.NewCaseDirectory("chunk-planner-lexicon"), "data");

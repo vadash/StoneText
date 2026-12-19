@@ -55,6 +55,11 @@ internal static class OpusExportPolicy
             && policy.SceneBreakGapMs <= OutputPolicy.MaximumSceneBreakGapMs,
             $"scene break gap {policy.SceneBreakGapMs} ms",
             $"{OutputPolicy.MinimumGapMs}-{OutputPolicy.MaximumSceneBreakGapMs} ms");
+        Require(
+            policy.RoleSwitchGapMs >= OutputPolicy.MinimumGapMs
+            && policy.RoleSwitchGapMs <= OutputPolicy.MaximumGapMs,
+            $"role switch gap {policy.RoleSwitchGapMs} ms",
+            $"{OutputPolicy.MinimumGapMs}-{OutputPolicy.MaximumGapMs} ms");
         Require(policy.NamingScheme == OutputPolicy.NumericNamingScheme,
             $"naming scheme '{policy.NamingScheme}'", OutputPolicy.NumericNamingScheme);
         Require(policy.NamingWidth >= OutputPolicy.NumericNamingWidth,
@@ -68,16 +73,17 @@ internal static class OpusExportPolicy
 /// A resumed conversion never reallocates a recorded part against a different identity.
 /// The six chain flags ride the same string when any effect is on; chain-off keeps today's
 /// identity, so recorded parts from before the chain reuse byte-identically, and any toggle
-/// flip forces a re-encode. A zero chapter, heading, or scene-break gap likewise keeps the
-/// identity from before that gap existed, so recorded parts from an older checkpoint still
-/// match; any nonzero gap is part of the identity and forces a re-encode. Per-chunk leveling
-/// appends its own suffix when on, so leveled parts never mix with un-leveled ones while old
-/// checkpoints without the toggle keep their exact historical identity.
+/// flip forces a re-encode. A zero chapter, heading, scene-break, or role-switch gap likewise
+/// keeps the identity from before that gap existed, so recorded parts from an older checkpoint
+/// still match; any nonzero gap is part of the identity and forces a re-encode. Per-chunk
+/// leveling appends its own suffix when on, so leveled parts never mix with un-leveled ones while
+/// old checkpoints without the toggle keep their exact historical identity.
 /// </summary>
     public static string Identity(OutputPolicy policy) =>
         $"{policy.Container}/{policy.RateControl}/{policy.Channels}/{policy.NominalBitrateBps}bps"
         + $"/level-{policy.CompressionLevel}/gap-{policy.SentenceGapMs}-{policy.ParagraphGapMs}"
         + $"{ChapterGapSuffix(policy)}{HeadingGapSuffix(policy)}{SceneBreakGapSuffix(policy)}"
+        + $"{RoleSwitchGapSuffix(policy)}"
         + $"/{policy.NamingScheme}-{policy.NamingWidth}-{policy.ChapterStep}{ChainSuffix(policy)}"
         + $"{LevelingSuffix(policy)}";
 
@@ -89,6 +95,9 @@ internal static class OpusExportPolicy
 
     private static string SceneBreakGapSuffix(OutputPolicy policy) =>
         policy.SceneBreakGapMs == 0 ? "" : $"-scene-{policy.SceneBreakGapMs}";
+
+    private static string RoleSwitchGapSuffix(OutputPolicy policy) =>
+        policy.RoleSwitchGapMs == 0 ? "" : $"-role-{policy.RoleSwitchGapMs}";
 
     private static string LevelingSuffix(OutputPolicy policy) =>
         policy.PerChunkLevelingEnabled ? "/level-chunk" : "";
