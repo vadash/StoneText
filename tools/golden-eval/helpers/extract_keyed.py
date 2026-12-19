@@ -27,19 +27,20 @@ def load_json(path: Path):
         return json.load(handle)
 
 
-def covers(span: dict, offset: int) -> bool:
-    return span["charStart"] <= offset < span["charEnd"]
+def overlaps(span: dict, char_start: int, char_end: int) -> bool:
+    return span["charStart"] < char_end and span["charEnd"] > char_start
 
 
 def candidate_for(run: dict, keyed: dict) -> str:
     spine = keyed["spineIndex"]
-    offset = keyed["charStart"]
+    char_start = keyed["charStart"]
+    char_end = keyed["charEnd"]
     for character in run["result"]["characters"]:
         for span in character["spans"]:
-            if span["spineIndex"] == spine and covers(span, offset):
+            if span["spineIndex"] == spine and overlaps(span, char_start, char_end):
                 return character["displayName"]
     for span in run["result"]["unknownSpans"]:
-        if span["spineIndex"] == spine and covers(span, offset):
+        if span["spineIndex"] == spine and overlaps(span, char_start, char_end):
             return "U"
     return "N"
 
