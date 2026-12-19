@@ -191,22 +191,10 @@ internal static class SpeakerClusters
                         (occurrence.SpineIndex, key),
                         out List<SpeakerCluster>? bareCandidates))
                 {
-                    foreach (SpeakerCluster cluster in bareCandidates)
-                    {
-                        if (cluster.BlockIndices.Contains(occurrence.BlockIndex)
-                            || !GendersCompatible(cluster.ConsensusGender, occurrence.Gender))
-                        {
-                            continue;
-                        }
-
-                        if (fixedTarget is null
-                            || cluster.LastReadingOrdinal > fixedTarget.LastReadingOrdinal
-                            || (cluster.LastReadingOrdinal == fixedTarget.LastReadingOrdinal
-                                && cluster.Ordinal < fixedTarget.Ordinal))
-                        {
-                            fixedTarget = cluster;
-                        }
-                    }
+                    fixedTarget = FindNearestCompatible(
+                        bareCandidates,
+                        cluster => !cluster.BlockIndices.Contains(occurrence.BlockIndex)
+                            && GendersCompatible(cluster.ConsensusGender, occurrence.Gender));
                 }
 
                 if (fixedTarget is null)
@@ -234,25 +222,9 @@ internal static class SpeakerClusters
             }
 
             foldableByName.TryGetValue(key, out List<SpeakerCluster>? candidates);
-            SpeakerCluster? target = null;
-            if (candidates is not null)
-            {
-                foreach (SpeakerCluster cluster in candidates)
-                {
-                    if (!CanFold(cluster, occurrence))
-                    {
-                        continue;
-                    }
-
-                    if (target is null
-                        || cluster.LastReadingOrdinal > target.LastReadingOrdinal
-                        || (cluster.LastReadingOrdinal == target.LastReadingOrdinal
-                            && cluster.Ordinal < target.Ordinal))
-                    {
-                        target = cluster;
-                    }
-                }
-            }
+            SpeakerCluster? target = FindNearestCompatible(
+                candidates,
+                cluster => CanFold(cluster, occurrence));
 
             if (target is null)
             {
@@ -341,6 +313,35 @@ internal static class SpeakerClusters
         }
 
         return AnalysisResult.FromRows(rows, unknownSpans, failedBlocks: failedBlocks);
+    }
+
+    private static SpeakerCluster? FindNearestCompatible(
+        List<SpeakerCluster>? candidates,
+        Func<SpeakerCluster, bool> compatible)
+    {
+        if (candidates is null)
+        {
+            return null;
+        }
+
+        SpeakerCluster? nearest = null;
+        foreach (SpeakerCluster cluster in candidates)
+        {
+            if (!compatible(cluster))
+            {
+                continue;
+            }
+
+            if (nearest is null
+                || cluster.LastReadingOrdinal > nearest.LastReadingOrdinal
+                || (cluster.LastReadingOrdinal == nearest.LastReadingOrdinal
+                    && cluster.Ordinal < nearest.Ordinal))
+            {
+                nearest = cluster;
+            }
+        }
+
+        return nearest;
     }
 
     private static bool CanFold(
