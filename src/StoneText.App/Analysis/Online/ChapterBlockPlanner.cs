@@ -583,17 +583,7 @@ public static partial class ChapterBlockPlanner
             sentenceEnd++;
         }
 
-        int sentenceLength = sentenceEnd - sentenceStart;
-        if (sentenceStart == start)
-        {
-            sentenceLength--;
-        }
-
-        if (sentenceEnd == end)
-        {
-            sentenceLength--;
-        }
-
+        int sentenceLength = sentenceEnd - sentenceStart - 2;
         return sentenceLength > 0 && inner.Length * 10 >= sentenceLength * 7;
     }
 

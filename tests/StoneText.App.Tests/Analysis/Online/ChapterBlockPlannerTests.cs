@@ -740,6 +740,20 @@ public sealed class ChapterBlockPlannerTests
         Assert.NotNull(sentence.Key);
     }
 
+    [Fact]
+    public void Plan_keys_a_short_standalone_italic_span_followed_by_terminal_punctuation()
+    {
+        Chapter chapter = new(0, "He froze.\n*Wait*.");
+
+        KeyedSentence[] sentences = ChapterBlockPlanner.Plan([chapter])
+            .SelectMany(block => block.Sentences)
+            .ToArray();
+
+        Assert.Equal(2, sentences.Length);
+        Assert.Null(sentences[0].Key);
+        Assert.NotNull(sentences[1].Key);
+    }
+
     private static Chapter FixtureChapter(string name)
     {
         string path = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "online-chapters", name);
