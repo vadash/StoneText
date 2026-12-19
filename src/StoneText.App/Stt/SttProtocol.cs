@@ -28,9 +28,10 @@ public static class SttProtocol
     /// <summary>
     /// One transcribed word on the merged timeline. <paramref name="Speaker"/> is the diarization
     /// label the worker merged onto the word; a worker from before the diarized pipeline carries
-    /// none, so older fixtures still decode.
+    /// none, so older fixtures still decode. <paramref name="Overlap"/> marks speech two or more
+    /// speakers covered at once; a worker that never sets it decodes as false.
     /// </summary>
-    public sealed record SttWord(string Text, double Start, double End, string? Speaker = null);
+    public sealed record SttWord(string Text, double Start, double End, string? Speaker = null, bool Overlap = false);
 
     public sealed record SttWorkerEvent(
         int Protocol,
@@ -73,10 +74,18 @@ public static class SttProtocol
                     throw new SttFailedException(
                         $"STT worker reported a word with a backwards time span: '{text}'.",
                         SttFailureKind.MalformedResponse);
-                decoded.Add(new SttWord(text, start.Value, end.Value, OptionalString(word, "speaker")));
+                decoded.Add(new SttWord(
+                    text, start.Value, end.Value, OptionalString(word, "speaker"), OptionalBool(word, "overlap")));
             }
             return decoded;
         }
+
+        private static bool OptionalBool(JsonElement element, string property) =>
+            element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty(property, out JsonElement value)
+            && value.ValueKind is JsonValueKind.True or JsonValueKind.False
+                ? value.GetBoolean()
+                : false;
 
         private static string? OptionalString(JsonElement element, string property) =>
             element.ValueKind == JsonValueKind.Object

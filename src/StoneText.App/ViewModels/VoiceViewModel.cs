@@ -400,8 +400,11 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
                 kept.Count,
                 saveStarted.Elapsed.TotalSeconds);
             VoiceFailureText = "";
-            VoiceStageText = $"Saved {arguments.Name}: {kept.Count} clips.";
+            VoiceStageText = result.Warning is { Length: > 0 } warning
+                ? $"Saved {arguments.Name}: {kept.Count} clips. {warning}"
+                : $"Saved {arguments.Name}: {kept.Count} clips.";
             SaveCompleted?.Invoke(result, arguments.Note);
+
         }
         catch (OperationCanceledException)
         {

@@ -168,6 +168,22 @@ public sealed class VoiceSaveFooterTests
     }
 
     [Fact]
+    public async Task Save_warning_shows_on_the_stage_line()
+    {
+        const string warning =
+            "The golden clip's loudness could not be measured, so this voice was saved without loudness normalization.";
+        VoiceViewModel model = await ReviewedAsync(
+            save: (_, _) => Task.FromResult(Result() with { Warning = warning }),
+            kept: [0, 1]);
+
+        model.SpeakerGroups[0].SaveCommand.Execute(null);
+        await model.VoiceSave;
+
+        Assert.Contains("Saved", model.VoiceStageText, StringComparison.Ordinal);
+        Assert.Contains(warning, model.VoiceStageText, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task The_source_pool_survives_every_save()
     {
         string directory = WorkPaths.NewCaseDirectory("voice-pool-survives-save");

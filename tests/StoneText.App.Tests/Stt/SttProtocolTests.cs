@@ -48,6 +48,7 @@ public sealed class SttProtocolTests
         Assert.Equal(0.0, words[0].Start);
         Assert.Equal(0.42, words[0].End);
         Assert.Equal("SPEAKER_00", words[0].Speaker);
+        Assert.False(words[0].Overlap);
         Assert.Equal("world.", words[1].Text);
         Assert.Equal(0.42, words[1].Start);
         Assert.Equal(0.9, words[1].End);
@@ -55,7 +56,21 @@ public sealed class SttProtocolTests
     }
 
     [Fact]
+    public void Done_event_decodes_the_overlap_flag_and_defaults_it_false_when_absent()
+    {
+        const string line = """
+            {"protocol":1,"id":"corr-overlap","event":"done","words":[{"text":"both.","start":0.0,"end":0.5,"speaker":"SPEAKER_00","overlap":true},{"text":"clean.","start":0.5,"end":1.0,"speaker":"SPEAKER_00"}]}
+            """;
+
+        IReadOnlyList<SttProtocol.SttWord> words = SttProtocol.ParseDone(line).DecodedWords();
+
+        Assert.True(words[0].Overlap);
+        Assert.False(words[1].Overlap);
+    }
+
+    [Fact]
     public void Transcribe_request_carries_the_batch_size()
+
     {
         string line = SttProtocol.TranscribeRequest("corr-6", @"C:\audio\chapter.wav", batchSize: 6);
 

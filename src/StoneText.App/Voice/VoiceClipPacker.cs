@@ -34,14 +34,24 @@ internal sealed record VoicePiece(string Speaker, double Start, double End, stri
 /// the joined transcript reads as sentences; only the clip's final mark is stripped, except a
 /// question mark. The duration includes one 300 ms join between neighbours plus a 300 ms
 /// lead-in and lead-out, so the built file stays within the 5-9 second gate. Empty piece texts
-/// never add stray spaces.
+/// never add stray spaces. SpeechSeconds sums the piece spans only, and CharsPerSecond is the
+/// transcript length over those seconds, because a clip spoken far from a typical pace makes
+/// an unstable reference for duration estimation.
 /// </summary>
 internal sealed record VoicePackedClip(int Index, IReadOnlyList<VoicePiece> Pieces)
 {
     public double Start => Pieces[0].Start;
 
+    public double SpeechSeconds => Pieces.Sum(piece => piece.Duration);
+
+    public double CharsPerSecond => SpeechSeconds > 0 ? Transcript.Length / SpeechSeconds : 0;
+
+    public bool HasNormalPace =>
+        CharsPerSecond >= VoiceClipPacker.MinNormalCharsPerSecond
+        && CharsPerSecond <= VoiceClipPacker.MaxNormalCharsPerSecond;
+
     public double Duration =>
-        Pieces.Sum(piece => piece.Duration) + VoiceClipPacker.JoinSeconds * (Pieces.Count + 1);
+        SpeechSeconds + VoiceClipPacker.JoinSeconds * (Pieces.Count + 1);
 
     public string Transcript
     {
@@ -78,9 +88,11 @@ internal sealed record VoicePackingResult(
 /// word end pads up to 90 ms into following silence (clamped 20 ms before the next word),
 /// because measured trailing phones decay past the whisper boundary; ranking still uses the
 /// unpadded speech seconds. Pieces cut on sentence punctuation or a pause over the configured
-/// threshold, and their transcripts normalize to lowercase with dash-likes as single spaces,
-/// keeping end marks so the joined clip reads as sentences; only the clip's final mark strips,
-/// except a question mark. A lone single-word piece under 0.8 seconds
+/// threshold, and their transcripts keep the original casing and punctuation, keeping end
+/// marks so the joined clip reads as sentences; only the clip's final mark strips, except a
+/// question mark. Words flagged overlapped or unassigned never enter a piece: each one flushes
+/// the current piece so overlapped speech cannot join a reference clip. A lone single-word
+/// piece under 0.8 seconds
 /// is a bare interjection ("Oh", "Yes") with no voiceprint, so it never becomes clip material.
 /// Pieces pack per speaker in timeline order toward a 6-7 second optimal band: the earliest
 /// unused piece starts a clip, then the earliest piece that still fits joins while the clip is
@@ -88,7 +100,9 @@ internal sealed record VoicePackingResult(
 /// it counts the 300 ms joins and the 300 ms lead-in and lead-out the save adds to every clip.
 /// A clip shorter than five seconds is a short tail and is
 /// discarded, a lone piece that would build past nine seconds is skipped, and each speaker keeps at most the
-/// configured number of clips, oldest first. Speakers rank by speech seconds only; the top-N
+/// configured number of clips with normal-pace clips (9 to 20 chars per speech second) ranked
+/// before outlier-pace clips, timeline order otherwise, so the first kept clip, which takes
+/// the golden star, speaks at a typical pace. Speakers rank by speech seconds only; the top-N
 /// filter then drops speakers below the minimum clip count, and the hidden count feeds the one
 /// review note line. Same input, same groups.
 internal static class VoiceClipPacker
@@ -102,6 +116,8 @@ internal static class VoiceClipPacker
     internal const double MinPadGapSeconds = 0.05;
     internal const double EndPadClampSeconds = 0.02;
     internal const double MinSingleWordPieceSeconds = 0.8;
+    internal const double MinNormalCharsPerSecond = 9.0;
+    internal const double MaxNormalCharsPerSecond = 20.0;
 
     private const double Epsilon = 1e-9;
     private static readonly char[] StopMarks =
@@ -139,6 +155,13 @@ internal static class VoiceClipPacker
             SttProtocol.SttWord word = padded[i];
             if (string.IsNullOrWhiteSpace(word.Text))
                 continue;
+            // Explicit "" means diarized but unattributed, so the word is dropped. A null
+            // speaker is a pre-diarization transcript and keeps packing as before.
+            if (word.Overlap || word.Speaker == "")
+            {
+                FlushRun();
+                continue;
+            }
             string speaker = word.Speaker ?? "";
             if (run.Count > 0 && !string.Equals(speaker, runSpeaker, StringComparison.Ordinal))
                 FlushRun();
@@ -213,18 +236,13 @@ internal static class VoiceClipPacker
     }
 
     /// <summary>
-    /// Normalizes a piece transcript for reference use: lowercase, dash-likes as single spaces
-    /// with runs collapsed, trimmed. End marks stay: the piece boundary is the punctuation, so
+    /// Normalizes a piece transcript for reference use: whitespace runs collapse to single
+    /// spaces and the text is trimmed. Original casing and punctuation stay because they are
+    /// prosody cues the clone reads. End marks stay: the piece boundary is the punctuation, so
     /// stripping here would erase every comma and period from the joined clip transcript.
     /// </summary>
-    private static string NormalizeTranscript(string text)
-    {
-        var builder = new System.Text.StringBuilder(text.Length);
-        foreach (char c in text.ToLowerInvariant())
-            builder.Append(c is '-' or '—' or '–' ? ' ' : c);
-        return string.Join(
-            " ", builder.ToString().Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries));
-    }
+    private static string NormalizeTranscript(string text) =>
+        string.Join(" ", text.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries));
 
     private static List<VoicePiece> CutPieces(
         string speaker, IReadOnlyList<SttProtocol.SttWord> words, double pauseSeconds, ref bool skipping)
@@ -292,7 +310,7 @@ internal static class VoiceClipPacker
         if (pieces.Count == 0 || maxClips == 0)
             return clips;
         var used = new bool[pieces.Count];
-        for (int seed = 0; seed < pieces.Count && clips.Count < maxClips; seed++)
+        for (int seed = 0; seed < pieces.Count; seed++)
         {
             if (used[seed])
                 continue;
@@ -336,7 +354,14 @@ internal static class VoiceClipPacker
             clips.Add(new VoicePackedClip(
                 clips.Count, selected.Select(index => pieces[index]).ToList()));
         }
-        return clips;
+        // Normal-pace clips rank before outlier-pace clips so cap selection and the auto
+        // golden star avoid extreme paces; the stable sort keeps timeline order within
+        // each pace class.
+        return clips
+            .OrderBy(clip => !clip.HasNormalPace)
+            .Take(maxClips)
+            .Select((clip, index) => new VoicePackedClip(index, clip.Pieces))
+            .ToList();
     }
 
     /// <summary>

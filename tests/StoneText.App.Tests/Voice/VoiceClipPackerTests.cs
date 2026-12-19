@@ -11,8 +11,9 @@ namespace StoneText.App.Tests.Voice;
 /// </summary>
 public sealed class VoiceClipPackerTests
 {
-    private static SttProtocol.SttWord W(string text, double start, double end, string speaker = "S") =>
-        new(text, start, end, speaker);
+    private static SttProtocol.SttWord W(
+        string text, double start, double end, string? speaker = "S", bool overlap = false) =>
+        new(text, start, end, speaker, overlap);
 
     private static VoicePackingSettings Settings(
         int pauseSplitMs = 800, int topSpeakers = 5, int minClips = 5, int maxClips = 50) =>
@@ -32,7 +33,7 @@ public sealed class VoiceClipPackerTests
         VoiceSpeakerGroup group = Assert.Single(result.Groups);
         VoicePackedClip clip = Assert.Single(group.Clips);
         Assert.Equal(2, clip.Pieces.Count);
-        Assert.Equal("hello, world", clip.Transcript);
+        Assert.Equal("Hello, world", clip.Transcript);
         Assert.Equal(6.99, clip.Duration, precision: 6);
         Assert.InRange(clip.Duration, 5.0, 9.0);
     }
@@ -138,7 +139,7 @@ public sealed class VoiceClipPackerTests
         VoiceSpeakerGroup first = result.Groups.Single(group => group.Speaker == "001");
         Assert.Equal("001", first.Number);
         Assert.Equal(7.45, first.Clips[0].Duration, precision: 6);
-        Assert.Equal("first. second. third", first.Clips[0].Transcript);
+        Assert.Equal("First. Second. Third", first.Clips[0].Transcript);
         Assert.Equal(3, first.Clips[0].Pieces.Count);
         Assert.Equal(2.2, first.Clips[0].Start, precision: 6);
         Assert.DoesNotContain("Narrator", first.Clips[0].Transcript, StringComparison.Ordinal);
@@ -264,12 +265,12 @@ public sealed class VoiceClipPackerTests
 
         VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
         VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
-        Assert.Equal("first, second", clip.Transcript);
+        Assert.Equal("First, second", clip.Transcript);
         Assert.Equal(5.68, clip.Duration, precision: 6);
     }
 
     [Fact]
-    public void Piece_transcripts_normalize_to_lowercase_with_dashes_as_spaces()
+    public void Piece_transcripts_preserve_casing_and_dashes()
     {
         var words = new List<SttProtocol.SttWord>
         {
@@ -280,7 +281,7 @@ public sealed class VoiceClipPackerTests
         VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
 
         VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
-        Assert.Equal("well known fact", clip.Transcript);
+        Assert.Equal("Well-known fact", clip.Transcript);
     }
 
     [Fact]
@@ -295,7 +296,7 @@ public sealed class VoiceClipPackerTests
         VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
 
         VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
-        Assert.Equal("are you?", clip.Transcript);
+        Assert.Equal("Are you?", clip.Transcript);
     }
 
     [Fact]
@@ -372,6 +373,81 @@ public sealed class VoiceClipPackerTests
         Assert.Equal(50, group.Clips.Count);
         Assert.Equal(0, group.Clips[0].Start, precision: 6);
         Assert.Equal(49 * 7.0, group.Clips[^1].Start, precision: 6);
+    }
+
+    [Fact]
+    public void Unassigned_words_never_join_a_clip_or_become_a_speaker()
+    {
+        var words = new List<SttProtocol.SttWord>
+        {
+            W("Alpha.", 0, 3),
+            W("noise.", 3, 6, ""),
+            W("Gamma.", 6, 9),
+        };
+
+        VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
+
+        Assert.Equal(1, result.TotalSpeakers);
+        VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
+        Assert.Equal("Alpha. Gamma", clip.Transcript);
+        Assert.DoesNotContain("noise", clip.Transcript, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Words_without_a_speaker_label_still_pack_as_before()
+    {
+        var words = new List<SttProtocol.SttWord>
+        {
+            W("Alpha.", 0, 3, null),
+            W("Gamma.", 3, 6.5, null),
+        };
+
+        VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
+
+        VoiceSpeakerGroup group = Assert.Single(result.Groups);
+        Assert.Equal("", group.Speaker);
+        Assert.Equal("Alpha. Gamma", Assert.Single(group.Clips).Transcript);
+    }
+
+    [Fact]
+    public void Normal_pace_clips_rank_before_outlier_pace_clips()
+    {
+        string normal = new string('n', 90) + ".";
+        var words = new List<SttProtocol.SttWord>
+        {
+            W("short.", 0, 6),
+            W(normal, 7, 13),
+            W("brief.", 14, 20),
+        };
+
+        VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
+
+        VoicePackedClip[] clips = Assert.Single(result.Groups).Clips.ToArray();
+        Assert.Equal(3, clips.Length);
+        Assert.Equal(normal.TrimEnd('.'), clips[0].Transcript);
+        Assert.Equal("short", clips[1].Transcript);
+        Assert.Equal("brief", clips[2].Transcript);
+        Assert.Equal(6.09, clips[0].SpeechSeconds, precision: 6);
+        Assert.InRange(clips[0].CharsPerSecond, 14.7, 14.9);
+        Assert.InRange(clips[1].CharsPerSecond, 0.8, 0.85);
+    }
+
+    [Fact]
+    public void Overlapped_words_are_dropped_and_flush_the_current_piece()
+    {
+        var words = new List<SttProtocol.SttWord>
+        {
+            W("Alpha", 0, 3),
+            W("noise", 3, 4, "S", overlap: true),
+            W("Gamma.", 4, 7),
+        };
+
+        VoicePackingResult result = VoiceClipPacker.Pack(words, Settings(minClips: 1));
+
+        VoicePackedClip clip = Assert.Single(Assert.Single(result.Groups).Clips);
+        Assert.Equal(2, clip.Pieces.Count);
+        Assert.Equal("Alpha Gamma", clip.Transcript);
+        Assert.DoesNotContain("noise", clip.Transcript, StringComparison.Ordinal);
     }
 
     [Fact]

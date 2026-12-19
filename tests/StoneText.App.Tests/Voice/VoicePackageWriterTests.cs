@@ -78,6 +78,7 @@ public sealed class VoicePackageWriterTests
         Assert.Equal(
             ["clip-000000.wav", "clip-000001.wav", "clip-000002.wav"],
             result.ClipFiles.Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal));
+        Assert.Null(result.Warning);
         foreach (VoicePackageClip clip in request.KeptClips)
         {
             string sidecar = Path.Combine(result.PackageDirectory, $"clip-{clip.Index:D6}.txt");
@@ -237,8 +238,11 @@ public sealed class VoicePackageWriterTests
         Assert.NotEmpty(degradations);
         Assert.DoesNotContain(logs.Events, logEvent => logEvent.Level == LogEventLevel.Error);
         Assert.Equal(3, result.ClipFiles.Count);
+        Assert.False(string.IsNullOrWhiteSpace(result.Warning));
+        Assert.Contains("loudness", result.Warning, StringComparison.OrdinalIgnoreCase);
         Assert.True(File.Exists(result.MetadataPath));
         Assert.All(fixture.Runner.Encodes, encode =>
+
             Assert.DoesNotContain("loudnorm", FlagValues(encode.Arguments, "-af").Single()));
     }
 

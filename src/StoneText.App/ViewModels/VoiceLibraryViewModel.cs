@@ -643,9 +643,10 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
             await RunPendingAsync().ConfigureAwait(true);
             return;
         }
-        StatusText = _selected!.IsPhonon
+        string saved = _selected!.IsPhonon
             ? $"Saved {_selected.VoiceId}."
             : $"Saved {_selected.VoiceId}: {_selected.UsableClips} of {_selected.TotalClips} clips usable.";
+        StatusText = string.IsNullOrWhiteSpace(result.Warning) ? saved : $"{saved} {result.Warning}";
         await RunPendingAsync().ConfigureAwait(true);
     }
 

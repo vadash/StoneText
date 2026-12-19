@@ -105,7 +105,7 @@ public sealed class SttMergeTests
             }
             """,
             ["Before", "TouchLeft", "NearLeft", "NearRight", "TouchRight", "After"],
-            ["SPEAKER_00", "SPEAKER_00", "SPEAKER_00", "SPEAKER_01", "SPEAKER_01", "SPEAKER_01"],
+            ["", "SPEAKER_00", "SPEAKER_00", "SPEAKER_01", "SPEAKER_01", ""],
             0.1,
             6.5
         },
@@ -128,7 +128,7 @@ public sealed class SttMergeTests
             }
             """,
             ["Tie", "NearLong", "Overlap", "After"],
-            ["SPEAKER_01", "SPEAKER_01", "SPEAKER_01", "SPEAKER_04"],
+            ["SPEAKER_01", "SPEAKER_01", "SPEAKER_01", ""],
             2.0,
             8.5
         },
@@ -269,6 +269,37 @@ public sealed class SttMergeTests
     }
 
     [Fact]
+    public void Merge_marks_words_intersecting_multi_speaker_overlap_and_caps_the_nearest_gap()
+    {
+        const string fixtureJson = """
+            {
+              "words": [
+                { "text": "Before", "start": 0.0, "end": 0.5 },
+                { "text": "Crossing", "start": 0.5, "end": 1.5 },
+                { "text": "Inside", "start": 1.2, "end": 1.8 },
+                { "text": "After", "start": 2.5, "end": 2.9 },
+                { "text": "Touch", "start": 3.2, "end": 3.4 },
+                { "text": "Far", "start": 6.0, "end": 6.5 }
+              ],
+              "turns": [
+                { "start": 0.0, "end": 2.0, "speaker": "SPEAKER_00" },
+                { "start": 1.0, "end": 3.0, "speaker": "SPEAKER_01" },
+                { "start": 4.0, "end": 5.0, "speaker": "SPEAKER_02" }
+              ]
+            }
+            """;
+
+        IReadOnlyList<MergedWord> merged = RunMergeProbe(fixtureJson);
+
+        Assert.Equal(
+            ["SPEAKER_00", "SPEAKER_00", "SPEAKER_00", "SPEAKER_01", "SPEAKER_01", ""],
+            merged.Select(word => word.Speaker));
+        Assert.Equal(
+            [false, true, true, false, false, false],
+            merged.Select(word => word.Overlap));
+    }
+
+    [Fact]
     public void Merge_scales_across_many_words_and_turns_without_scanning_each_turn()
     {
         const string fixtureJson = """
@@ -287,15 +318,16 @@ public sealed class SttMergeTests
             "SPEAKER_00", "SPEAKER_00", "SPEAKER_00", "SPEAKER_00", "SPEAKER_01",
         ];
         string[] lastTexts = ["w9999_8", "w9999_9"];
-        string[] lastSpeakers = ["SPEAKER_00", "SPEAKER_00"];
+        string[] lastSpeakers = ["SPEAKER_00", ""];
         Assert.Equal(100000, summary.Count);
         Assert.Equal(firstTexts, summary.FirstWords.Select(word => word.Text));
         Assert.Equal(firstSpeakers, summary.FirstWords.Select(word => word.Speaker));
         Assert.Equal(lastTexts, summary.LastWords.Select(word => word.Text));
         Assert.Equal(lastSpeakers, summary.LastWords.Select(word => word.Speaker));
-        Assert.Equal(33340, summary.Speakers["SPEAKER_00"]);
+        Assert.Equal(33339, summary.Speakers["SPEAKER_00"]);
         Assert.Equal(33330, summary.Speakers["SPEAKER_01"]);
         Assert.Equal(33330, summary.Speakers["SPEAKER_02"]);
+        Assert.Equal(1, summary.Speakers[""]);
     }
 
     [Fact]
@@ -322,7 +354,7 @@ public sealed class SttMergeTests
         Assert.Equal(50000, summary.Speakers["SPEAKER_LONG"]);
     }
 
-    private sealed record MergedWord(string Text, double Start, double End, string Speaker);
+    private sealed record MergedWord(string Text, double Start, double End, string Speaker, bool Overlap);
 
     private sealed record OrderedWord(string Text, double Start, double End);
 
@@ -366,7 +398,8 @@ public sealed class SttMergeTests
             word.GetProperty("text").GetString()!,
             word.GetProperty("start").GetDouble(),
             word.GetProperty("end").GetDouble(),
-            word.GetProperty("speaker").GetString()!)).ToList();
+            word.GetProperty("speaker").GetString()!,
+            word.TryGetProperty("overlap", out JsonElement overlap) && overlap.GetBoolean())).ToList();
     }
 
     private static string RunProbeProcess(string fixtureJson)

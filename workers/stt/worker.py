@@ -430,6 +430,10 @@ def interval_gap(word, turn):
     return max(0.0, turn["start"] - word["end"], word["start"] - turn["end"])
 
 
+# Words farther than this from every turn stay unassigned instead of taking a distant speaker.
+MAX_NEAREST_TURN_GAP_SECONDS = 0.5
+
+
 class _TurnIndex:
     """Answers overlap and nearest-gap queries over sorted turns without scanning every turn."""
 
@@ -475,6 +479,49 @@ class _TurnIndex:
         self._frontier_indices = frontier_indices
         self._frontier_sums = frontier_sums
         self._build_duration_roots(turns)
+        self._build_overlap_intervals(turns)
+
+    def _build_overlap_intervals(self, turns):
+        # A sweep over turn boundaries: between consecutive event times the active speaker
+        # set is constant, so a span with two or more active speakers is an overlap region.
+        events = {}
+        for turn in turns:
+            if turn["end"] <= turn["start"]:
+                continue
+            events.setdefault(turn["start"], []).append((turn["speaker"], 1))
+            events.setdefault(turn["end"], []).append((turn["speaker"], -1))
+        starts = []
+        ends = []
+        active = {}
+        previous = None
+        for moment in sorted(events):
+            if previous is not None and moment > previous and len(active) >= 2:
+                if ends and ends[-1] == previous:
+                    ends[-1] = moment
+                else:
+                    starts.append(previous)
+                    ends.append(moment)
+            for speaker, delta in events[moment]:
+                count = active.get(speaker, 0) + delta
+                if count > 0:
+                    active[speaker] = count
+                else:
+                    active.pop(speaker, None)
+            previous = moment
+        self.overlap_starts = starts
+        self.overlap_ends = ends
+
+    def is_overlap(self, word_start, word_end):
+        """Returns whether the word intersects a span two or more distinct speakers cover."""
+        if word_end <= word_start or not self.overlap_starts:
+            return False
+        index = bisect.bisect_right(self.overlap_starts, word_start)
+        for candidate in (index - 1, index):
+            if 0 <= candidate < len(self.overlap_starts) and min(
+                word_end, self.overlap_ends[candidate]
+            ) > max(word_start, self.overlap_starts[candidate]):
+                return True
+        return False
 
     def _build_duration_roots(self, turns):
         # Each version holds turns ending before one threshold, so a word can query the
@@ -668,16 +715,21 @@ class _TurnIndex:
         turn = self._overlapping_turn(word["start"], word["end"])
         if turn is None:
             turn = self._nearest_turn(word["start"], word["end"])
+        low = min(word["start"], word["end"])
+        high = max(word["start"], word["end"])
+        gap = max(0.0, turn["start"] - high, low - turn["end"])
+        if gap > MAX_NEAREST_TURN_GAP_SECONDS + 1e-9:
+            return ""
         return turn["speaker"]
 
 
 def speaker_for_word(word, turns):
-    """Returns the speaker of the turn the word overlaps most, else of the nearest turn."""
+    """Returns the speaker of the turn the word overlaps most, else of the nearest turn within the gap cap, else empty."""
     return _TurnIndex(turns).speaker_for(word)
 
 
 def merge_words(words, turns):
-    """Returns the words with the speaker of their overlapping or nearest turn."""
+    """Returns the words with their speaker and whether they intersect multi-speaker overlap."""
     if not turns:
         raise TranscriptionFailure("transcription_failed", "diarization returned no speaker turns")
     index = _TurnIndex(turns)
@@ -685,7 +737,13 @@ def merge_words(words, turns):
     for word in words:
         if not isinstance(word.get("text"), str):
             raise TranscriptionFailure("transcription_failed", "a word carries no text")
-        merged.append(dict(word, speaker=index.speaker_for(word)))
+        merged.append(
+            dict(
+                word,
+                speaker=index.speaker_for(word),
+                overlap=index.is_overlap(word["start"], word["end"]),
+            )
+        )
     return merged
 
 

@@ -102,7 +102,11 @@ internal sealed class BundledVoicePackageWriter(
             var clipFiles = ordered
                 .Select(clip => Path.Combine(packageDirectory, $"clip-{clip.Index:D6}.wav"))
                 .ToList();
-            return new VoicePackageSaveResult(packageDirectory, metadataPath, clipFiles, request.Provider, null);
+            string? warning = target is null
+                ? "The golden clip's loudness could not be measured, so this voice was saved without loudness normalization and clip loudness may vary."
+                : null;
+            return new VoicePackageSaveResult(packageDirectory, metadataPath, clipFiles, request.Provider, null, warning);
+
         }
         catch (VoicePackageSaveException)
         {
