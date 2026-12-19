@@ -47,7 +47,7 @@ internal sealed partial class ConversionRun
         {
             return fallback.Probe
                 ? await ProbePrimaryAsync(chunk, assigned, fallbackVoice, baseAttempt).ConfigureAwait(false)
-                : await SynthesizeFallbackAsync(chunk, fallbackVoice).ConfigureAwait(false);
+                : await SynthesizeFallbackAsync(chunk, fallbackVoice, baseAttempt).ConfigureAwait(false);
         }
         return await SynthesizePrimaryAsync(chunk, assigned, baseAttempt).ConfigureAwait(false);
     }
@@ -97,7 +97,7 @@ internal sealed partial class ConversionRun
                 }
             }
         }
-        return await FallBackAsync(chunk, lastFailure!, assigned).ConfigureAwait(false);
+        return await FallBackAsync(chunk, lastFailure!, assigned, baseAttempt).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -107,7 +107,7 @@ internal sealed partial class ConversionRun
     /// reservation keeps the failure the assigned provider produced.
     /// </summary>
     private async Task<SynthesisAttempt> FallBackAsync(
-        SynthesisChunk chunk, Exception failure, VoiceReference assigned)
+        SynthesisChunk chunk, Exception failure, VoiceReference assigned, int baseAttempt)
     {
         (VoiceReference? fallback, bool switched) = _fallbacks.Switch(chunk.Role);
         if (fallback is null)
@@ -126,7 +126,7 @@ internal sealed partial class ConversionRun
         {
             _fallbacks.RecordFallbackChunk(chunk.Role);
         }
-        return await SynthesizeFallbackAttemptAsync(chunk, fallback, failure).ConfigureAwait(false);
+        return await SynthesizeFallbackAttemptAsync(chunk, fallback, failure, baseAttempt).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -166,7 +166,7 @@ internal sealed partial class ConversionRun
                 probeFailure.Message,
                 fallback.VoiceId,
                 fallback.Provider);
-            return await SynthesizeFallbackAttemptAsync(chunk, fallback, probeFailure).ConfigureAwait(false);
+            return await SynthesizeFallbackAttemptAsync(chunk, fallback, probeFailure, baseAttempt).ConfigureAwait(false);
         }
     }
 
@@ -174,19 +174,20 @@ internal sealed partial class ConversionRun
     /// Voices one chunk with the role's reserved fallback voice, once. When a primary failure
     /// exists, a fallback failure names both failures in the typed synthesis error.
     /// </summary>
-    private async Task<SynthesisAttempt> SynthesizeFallbackAsync(SynthesisChunk chunk, VoiceReference fallback) =>
-        await SynthesizeFallbackAttemptAsync(chunk, fallback, primaryFailure: null).ConfigureAwait(false);
+    private async Task<SynthesisAttempt> SynthesizeFallbackAsync(
+        SynthesisChunk chunk, VoiceReference fallback, int baseAttempt) =>
+        await SynthesizeFallbackAttemptAsync(chunk, fallback, primaryFailure: null, baseAttempt).ConfigureAwait(false);
 
     private async Task<SynthesisAttempt> SynthesizeFallbackAttemptAsync(
-        SynthesisChunk chunk, VoiceReference fallback, Exception? primaryFailure)
+        SynthesisChunk chunk, VoiceReference fallback, Exception? primaryFailure, int baseAttempt)
     {
         SynthesisProviderIdentity section = SectionFor(fallback, chunk);
         string destination = DestinationFor(chunk, section);
         try
         {
-            TtsSynthesisResult result = await SynthesizeAsync(fallback, chunk, destination).ConfigureAwait(false);
+            TtsSynthesisResult result = await SynthesizeAsync(fallback, chunk, destination, baseAttempt).ConfigureAwait(false);
             LogFallbackUse(chunk, fallback);
-            return new SynthesisAttempt(fallback, section, destination, result, 0);
+            return new SynthesisAttempt(fallback, section, destination, result, baseAttempt);
         }
         catch (Exception fallbackFailure) when (fallbackFailure is not OperationCanceledException)
         {

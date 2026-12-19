@@ -274,6 +274,71 @@ public sealed class NativePopRunTests
     }
 
     [Fact]
+    public async Task A_fallback_voiced_chunk_that_pops_twice_advances_the_fallback_attempt_index()
+    {
+        string? firstFallbackText = null;
+        bool popSequenceFinished = false;
+        var edge = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (request, settings, cancellation) =>
+            {
+                if (request.Voice.VoiceId == ReadyBook.NarratorVoice)
+                {
+                    throw new TtsFailedException(
+                        "The Edge service is unreachable.",
+                        TtsFailureKind.WorkerReported,
+                        TtsFailureCategory.ProviderUnavailable);
+                }
+                int speakable = request.Text.Count(char.IsLetterOrDigit);
+                int mp3Frames = Math.Max(2, (int)Math.Round(speakable * 24000.0 / 15.0 / 576.0));
+                Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+                File.WriteAllBytes(request.DestinationPath, ConversionTestSupport.NativeFrames(mp3Frames));
+                return ScriptedProvider.Result(request, mp3Frames);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        var phonon = new ScriptedProvider(
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+            (request, _, _) =>
+            {
+                firstFallbackText ??= request.Text;
+                bool regeneratingFirstFallback =
+                    request.Text == firstFallbackText && !popSequenceFinished;
+                byte[] audio = SpeechWav();
+                if (regeneratingFirstFallback && request.AttemptIndex < 2)
+                    audio = PopWav();
+                else if (regeneratingFirstFallback)
+                    popSequenceFinished = true;
+                Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+                File.WriteAllBytes(request.DestinationPath, audio);
+                return ScriptedProvider.WavResult(request, PopFrames);
+            },
+            ScriptedProviderDescriptions.Wav);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("fallback-pop-attempts"),
+            edge,
+            requestedConcurrency: 1,
+            extraProviders: [phonon],
+            sampleDecoder: new ContentSampleDecoder());
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        string regenerated = edge.Requests[0].Text;
+        TtsSynthesisRequest[] narratorAttempts = [.. edge.Requests.Where(
+            request => request.Text == regenerated && request.Voice.VoiceId == ReadyBook.NarratorVoice)];
+        Assert.Equal([0, 1, 2, 3], narratorAttempts.Select(request => request.AttemptIndex).ToArray());
+        TtsSynthesisRequest[] fallbackAttempts = [.. phonon.Requests.Where(
+            request => request.Text == regenerated)];
+        Assert.Equal(
+            [0, 1, 2],
+            fallbackAttempts.Take(3).Select(request => request.AttemptIndex).ToArray());
+        Assert.Empty(status.PopKeptChunks);
+    }
+
+    [Fact]
     public async Task A_regeneration_that_throws_keeps_the_first_attempt_and_reports_the_kept_pop()
     {
         byte[] first = PopWav(marker: 1000);
@@ -468,6 +533,31 @@ public sealed class NativePopRunTests
         public string[] TemporaryFiles { get; private set; } = [];
 
         public IProgress<ConversionProgress> Progress { get; }
+    }
+
+    /// <summary>A decoder that reads WAV samples from a WAV file and returns a clean tone sized
+    /// to the MP3 frame count from an MP3 file, so the Edge chunks commit at a usable speaking
+    /// rate while the fallback provider's WAV pops stay detectable.</summary>
+    private sealed class ContentSampleDecoder : ISampleDecoder
+    {
+        public DecodedSamples Decode(string path, CancellationToken cancellation)
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            if (bytes.Length >= WavHeaderBytes && bytes.AsSpan(0, 4).SequenceEqual("RIFF"u8))
+            {
+                int dataBytes = bytes.Length - WavHeaderBytes;
+                short[] wavSamples = new short[dataBytes / sizeof(short)];
+                if (dataBytes > 0)
+                    Buffer.BlockCopy(bytes, WavHeaderBytes, wavSamples, 0, wavSamples.Length * sizeof(short));
+                return new DecodedSamples(wavSamples, 24000);
+            }
+            int frames = Math.Max(1, bytes.Length / ConversionTestSupport.NativeFrameBytes);
+            int count = frames * 576;
+            var samples = new short[count];
+            for (int index = 0; index < count; index++)
+                samples[index] = (short)Math.Round(4096 * Math.Sin(2.0 * Math.PI * 1000.0 * index / 24000.0));
+            return new DecodedSamples(samples, 24000);
+        }
     }
 
     private sealed class ThrowingSampleDecoder : ISampleDecoder

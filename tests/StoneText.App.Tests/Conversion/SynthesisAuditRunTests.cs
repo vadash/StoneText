@@ -232,6 +232,76 @@ public sealed class SynthesisAuditRunTests
     }
 
     [Fact]
+    public async Task Audit_regeneration_where_assigned_and_fallback_both_fail_keeps_the_original_take()
+    {
+        var written = new Dictionary<string, byte[]>();
+        var edge = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (request, settings, cancellation) =>
+            {
+                if (IsNarration(request.Text) && request.AttemptIndex >= 1)
+                {
+                    throw new TtsFailedException(
+                        "The Edge service is unreachable.",
+                        TtsFailureKind.WorkerReported,
+                        TtsFailureCategory.ProviderUnavailable);
+                }
+                double charsPerSecond = IsNarration(request.Text) ? 25.0 : 15.0;
+                int mp3Frames = Math.Max(
+                    2,
+                    (int)Math.Round(FramesFor(request.Text, charsPerSecond) / 576.0));
+                byte[] audio = ConversionTestSupport.NativeFrames(mp3Frames);
+                audio[10] = (byte)(request.AttemptIndex + 1);
+                lock (written)
+                    written[$"{request.TextHash}:{request.AttemptIndex}"] = audio;
+                Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+                File.WriteAllBytes(request.DestinationPath, audio);
+                return ScriptedProvider.Result(request, mp3Frames);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        var phonon = new ScriptedProvider(
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+            (request, settings, cancellation) => throw new TtsFailedException(
+                "The offline voice module exited.",
+                TtsFailureKind.WorkerReported,
+                TtsFailureCategory.Synthesis),
+            ScriptedProviderDescriptions.Wav);
+        var transcriber = new RecordingTranscriber(
+            [],
+            (chunkId, call, expected) => IsNarration(expected) ? Truncated(expected, 0.40) : expected);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("audit-regen-both-fail"),
+            edge,
+            outputPolicy: Policy("flagged"),
+            requestedConcurrency: 1,
+            extraProviders: [phonon],
+            sampleDecoder: new Mp3FrameToneDecoder(),
+            bookBuilder: LongBook,
+            analysisFactory: _ => ConversionTestSupport.AnalysisFor("[]", "[]"),
+            createSynthesisTranscriber: () => transcriber);
+        var capture = new RunCapture(ready);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None, capture.Progress);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        string narrationId = capture.ChunkIdsByText[SpeechText.ForProvider(LongChapter)];
+        string narrationHash = capture.HashesByChunkId[narrationId];
+        byte[] original = written[$"{capture.TextHashByChunkId[narrationId]}:0"];
+        Assert.Equal(ConversionTestSupport.Sha256Of(original), narrationHash);
+        TtsSynthesisRequest[] narrationAttempts =
+            [.. edge.Requests.Where(request => request.Text == SpeechText.ForProvider(LongChapter))];
+        Assert.Equal([0, 1, 2, 3, 4], narrationAttempts.Select(request => request.AttemptIndex).ToArray());
+        Assert.NotEmpty(phonon.Requests);
+        Assert.Single(status.AuditKeptChunks);
+        Assert.Contains(narrationId, status.AuditKeptChunks[0], StringComparison.Ordinal);
+        Assert.Contains("Chapter 1", status.AuditKeptChunks[0], StringComparison.Ordinal);
+        Assert.Contains(narrationId, status.StageText, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Audit_retry_after_best_staged_pop_commit_advances_past_all_consumed_attempts()
     {
         ScriptedProvider provider = WavProvider(
@@ -384,8 +454,24 @@ public sealed class SynthesisAuditRunTests
         return audio;
     }
 
+    /// <summary>A decoder that returns a clean tone whose length follows the MP3 frame count,
+    /// so the speaking rate the commit gate measures matches the rate the scripted Edge voice
+    /// spoke at.</summary>
+    private sealed class Mp3FrameToneDecoder : ISampleDecoder
+    {
+        public DecodedSamples Decode(string path, CancellationToken cancellation)
+        {
+            int frames = Math.Max(1, File.ReadAllBytes(path).Length / ConversionTestSupport.NativeFrameBytes);
+            int count = frames * 576;
+            var samples = new short[count];
+            for (int index = 0; index < count; index++)
+                samples[index] = (short)Math.Round(4096 * Math.Sin(2.0 * Math.PI * 1000.0 * index / 24000.0));
+            return new DecodedSamples(samples, 24000);
+        }
+    }
+
     /// <summary>
-/// A transcriber that answers from the frozen snapshot's expected text: the pass-through
+    /// A transcriber that answers from the frozen snapshot's expected text: the pass-through
     /// transcript is the chunk's own speech form, and a script may truncate it per chunk and call.
 /// </summary>
     private sealed class RecordingTranscriber(

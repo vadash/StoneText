@@ -139,6 +139,70 @@ public sealed partial class ConversionViewModelTests
         Assert.True(edge.Requests.Count > 0);
     }
 
+    [Fact]
+    public async Task The_dock_warns_when_a_chunk_keeps_its_best_playable_defective_take()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-pop-kept");
+        int calls = 0;
+        (BookWorkflow workflow, MainWindowViewModel model, ScriptedProvider provider) = ReadyModel(
+            caseDirectory,
+            (request, settings, cancellation) =>
+            {
+                byte[] audio = PopKeptWav(Interlocked.Increment(ref calls) <= 3);
+                Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+                File.WriteAllBytes(request.DestinationPath, audio);
+                return ScriptedProvider.WavResult(request, 24000);
+            },
+            requestedConcurrency: 1,
+            catalog: ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Female),
+                (ReadyBook.TomVoice, VoiceGender.Male),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+            description: ScriptedProviderDescriptions.Wav,
+            voiceProvider: ScriptedProviderDescriptions.WavProviderId,
+            sampleDecoder: new WavPcmSampleDecoder());
+        model.Activity.ProblemsOnly = false;
+
+        await model.StartConversionAsync();
+
+        ConversionStatus status = workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        string kept = Assert.Single(status.PopKeptChunks);
+        Assert.Equal(12, provider.Requests.Count);
+        Assert.Equal(
+            [0, 1, 2],
+            provider.Requests.Take(3).Select(request => request.AttemptIndex).ToArray());
+
+        var rows = model.Activity.Groups.SelectMany(group => group.Rows).ToArray();
+        Assert.Contains(
+            rows,
+            row => row.Kind == ActivityKind.Warning
+                && row.Message.Contains(kept, StringComparison.Ordinal)
+                && row.Message.Contains("best playable", StringComparison.Ordinal));
+        Assert.Contains(
+            rows,
+            row => row.Kind == ActivityKind.Note
+                && row.Message.StartsWith("Book complete:", StringComparison.Ordinal)
+                && row.Message.Contains("kept its best playable attempt", StringComparison.Ordinal));
+    }
+
+    private static byte[] PopKeptWav(bool withPop)
+    {
+        const int frames = 24000;
+        const int headerBytes = 44;
+        byte[] audio = ConversionTestSupport.WavFrames(frames);
+        for (int index = 0; index < frames; index++)
+        {
+            short value = (short)Math.Round(1000 * Math.Sin(2.0 * Math.PI * 1000.0 * index / frames));
+            BitConverter.GetBytes(value).CopyTo(audio, headerBytes + (index * sizeof(short)));
+        }
+        if (withPop)
+            BitConverter.GetBytes((short)30000).CopyTo(audio, headerBytes + ((frames / 2) * sizeof(short)));
+        return audio;
+    }
+
     private static ScriptedProvider RecoveringFallbackProvider(Action onFirstFallback) => new(
         ScriptedProviderDescriptions.OfflineVoices(
             (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),

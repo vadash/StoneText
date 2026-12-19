@@ -314,6 +314,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     private int _activityAuditKept;
 
+    private int _activityPopKept;
+
     // Chunk commits arrive continuously; each visible sync is bounded to this interval, while
     // stage changes, part facts, and the settlement always publish.
     private static readonly TimeSpan ConversionProgressInterval = TimeSpan.FromMilliseconds(150);
@@ -377,11 +379,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             _activityFallbackSwitches = 0;
             _activityFallbackRecoveries = 0;
             _activityAuditKept = 0;
+            _activityPopKept = 0;
         }
         if (Activity.CurrentRun?.Scope == StoneText.App.Activity.ActivityScope.Conversion)
         {
             NoteFallbackChanges(status);
             NoteAuditKept(status);
+            NotePopKept(status);
             NoteCompletedParts(status);
         }
         if (status.Phase != _activityPhase)
@@ -520,6 +524,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                         ? " 1 chunk kept its lowest-WER take after synthesis verification failed."
                         : $" {status.AuditKeptChunks.Count} chunks kept their lowest-WER take after synthesis verification failed.";
                 }
+                if (status.PopKeptChunks.Count > 0)
+                {
+                    completion += status.PopKeptChunks.Count == 1
+                        ? " 1 chunk kept its best playable attempt, which still carried a defect."
+                        : $" {status.PopKeptChunks.Count} chunks kept their best playable attempt, which still carried a defect.";
+                }
                 Activity.EndRun(
                     StoneText.App.Activity.ActivityKind.Note,
                     completion);
@@ -577,6 +587,22 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 StoneText.App.Activity.ActivityKind.Warning,
                 StoneText.App.Activity.ActivityScope.Conversion,
                 $"Synthesis verification kept the lowest-WER take for {label} after every audited take failed.");
+        }
+    }
+
+    /// <summary>
+    /// Notes each chunk that kept its best playable defective take as a Warning naming the chunk,
+    /// so a pop or quality defect the listener will hear is never silent.
+    /// </summary>
+    private void NotePopKept(ConversionStatus status)
+    {
+        while (_activityPopKept < status.PopKeptChunks.Count)
+        {
+            string label = status.PopKeptChunks[_activityPopKept++];
+            Activity.Note(
+                StoneText.App.Activity.ActivityKind.Warning,
+                StoneText.App.Activity.ActivityScope.Conversion,
+                $"Chunk {label} kept its best playable attempt, which still carried a quality defect.");
         }
     }
 

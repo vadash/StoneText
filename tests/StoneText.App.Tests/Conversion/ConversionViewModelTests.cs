@@ -1,5 +1,6 @@
 using System.Reflection;
 using StoneText.App.Analysis;
+using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
@@ -33,7 +34,9 @@ public sealed partial class ConversionViewModelTests
         TtsProviderDescription? description = null,
         IReadOnlyList<ITtsProvider>? extraProviders = null,
         Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        ISampleDecoder? sampleDecoder = null,
+        string voiceProvider = EdgeProvider.ProviderId)
     {
         var provider = new ScriptedProvider(
             catalog ?? ReadyWorkflow.Catalog(),
@@ -46,7 +49,9 @@ public sealed partial class ConversionViewModelTests
             assignVoices: assignVoices,
             extraProviders: extraProviders,
             retryDelay: retryDelay,
-            clock: clock);
+            clock: clock,
+            voiceProvider: voiceProvider,
+            sampleDecoder: sampleDecoder);
         var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(ready.Workflow.DataRoot));
         return (ready.Workflow, model, provider);
     }

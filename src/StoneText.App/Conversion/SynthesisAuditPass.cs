@@ -266,7 +266,7 @@ internal sealed partial class ConversionRun
         {
             throw;
         }
-        catch (Exception failure) when (failure is not ConversionFailedException)
+        catch (Exception failure) when (!StopRequested && !_cancellation.IsCancellationRequested)
         {
             AuditLog.Warning(
                 failure,
