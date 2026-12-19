@@ -243,6 +243,78 @@ public sealed class ChapterBlockPlannerTests
     }
 
     [Fact]
+    public void Plan_exposes_outer_utterance_spans_clamped_to_each_sentence()
+    {
+        const string greeting = "\"Hello,\" said Alice.";
+        const string split = "\"Almost,\" Grant replied, \"let's go.\"";
+        const string systemLine = "A chime rang: [Level Up!]";
+        Chapter chapter = new(0, greeting + "\n" + split + "\n" + systemLine);
+        IReadOnlyList<KeyedSentence> sentences = ChapterBlockPlanner.Plan([chapter])
+            .Single()
+            .Sentences;
+
+        Assert.Equal(
+            ["\"Hello,\"", "\"Almost,\"", "\"let's go.\"", "[Level Up!]"],
+            sentences.SelectMany(sentence => sentence.UtteranceSpans)
+                .Select(span => chapter.Text[span.CharStart..span.CharEnd]));
+        Assert.All(
+            sentences,
+            sentence => Assert.All(
+                sentence.UtteranceSpans,
+                span =>
+                {
+                    Assert.Equal(chapter.SpineIndex, span.SpineIndex);
+                    Assert.InRange(span.CharStart, sentence.Span.CharStart, sentence.Span.CharEnd);
+                    Assert.InRange(span.CharEnd, sentence.Span.CharStart, sentence.Span.CharEnd);
+                }));
+    }
+
+    [Fact]
+    public void Plan_emits_only_the_outer_span_for_nested_quotes()
+    {
+        const string line = "“She said, «Bonjour» calmly.”";
+        Chapter chapter = new(0, line + "\nThe rain keeps falling.");
+        KeyedSentence quoted = ChapterBlockPlanner.Plan([chapter])
+            .Single()
+            .Sentences[0];
+
+        SourceSpan span = Assert.Single(quoted.UtteranceSpans);
+        Assert.Equal(line, chapter.Text[span.CharStart..span.CharEnd]);
+    }
+
+    [Fact]
+    public void Plan_clips_split_long_quote_pieces_to_their_own_sentence()
+    {
+        string dialogue = "\"" + new string('a', 290) + "," + new string('b', 290) + ".\"";
+        Chapter chapter = new(0, dialogue);
+        IReadOnlyList<KeyedSentence> sentences = ChapterBlockPlanner.Plan([chapter])
+            .Single()
+            .Sentences;
+
+        Assert.True(sentences.Count > 1);
+        Assert.All(
+            sentences,
+            sentence =>
+            {
+                SourceSpan span = Assert.Single(sentence.UtteranceSpans);
+                Assert.Equal(sentence.Span, span);
+                Assert.Equal(sentence.Text, dialogue[span.CharStart..span.CharEnd]);
+            });
+    }
+
+    [Fact]
+    public void Plan_defaults_unquoted_utterance_spans_to_the_sentence_span()
+    {
+        Chapter chapter = new(0, "He nodded.\n\"Hello,\" said Alice.");
+        KeyedSentence narration = ChapterBlockPlanner.Plan([chapter])
+            .Single()
+            .Sentences[0];
+
+        Assert.Null(narration.Key);
+        Assert.Equal([narration.Span], narration.UtteranceSpans);
+    }
+
+    [Fact]
     public void Plan_leaves_number_brackets_and_dividers_bare()
     {
         Chapter chapter = new(0, "[1]\nThe divider <---> glows.");

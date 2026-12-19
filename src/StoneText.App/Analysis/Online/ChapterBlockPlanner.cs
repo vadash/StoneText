@@ -5,7 +5,17 @@ using StoneText.App.BookProcessing;
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>One final sentence with its chapter-local source span; a null key marks narration.</summary>
-public sealed record KeyedSentence(string Text, SourceSpan Span, string? Key);
+public sealed record KeyedSentence(string Text, SourceSpan Span, string? Key)
+{
+    private readonly IReadOnlyList<SourceSpan>? _utteranceSpans;
+
+    /// <summary>The outer utterance spans clipped to this sentence, or the whole sentence span when none overlap it.</summary>
+    public IReadOnlyList<SourceSpan> UtteranceSpans
+    {
+        get => _utteranceSpans is { Count: > 0 } ? _utteranceSpans : [Span];
+        init => _utteranceSpans = value;
+    }
+}
 
 /// <summary>
 /// One chapter-aligned block: the keyed and narration sentences, the book-wide index of the
@@ -69,7 +79,14 @@ public static partial class ChapterBlockPlanner
             IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(chapter.Text);
             int headingEnd = HeadingEnd(chapter);
             List<TextSpan> spans = UtteranceSpans(MaskHeading(chapter.Text, headingEnd));
-            bool[] keyed = sentences.Select(sentence => sentence.Span.CharEnd > headingEnd && Intersects(sentence.Span, spans)).ToArray();
+            SourceSpan[][] utteranceSpans = new SourceSpan[sentences.Count][];
+            bool[] keyed = new bool[sentences.Count];
+            for (int index = 0; index < sentences.Count; index++)
+            {
+                SplitSentence sentence = sentences[index];
+                utteranceSpans[index] = ClippedUtteranceSpans(sentence.Span, spans, chapter.SpineIndex);
+                keyed[index] = sentence.Span.CharEnd > headingEnd && utteranceSpans[index].Length > 0;
+            }
 
             int start = 0;
             while (start < sentences.Count)
@@ -101,7 +118,10 @@ public static partial class ChapterBlockPlanner
                     blockSentences[index] = new KeyedSentence(
                         sentence.Text,
                         sentence.Span with { SpineIndex = chapter.SpineIndex },
-                        key);
+                        key)
+                    {
+                        UtteranceSpans = utteranceSpans[start + index],
+                    };
                 }
 
                 blocks.Add(new ChapterBlock(
@@ -167,17 +187,48 @@ public static partial class ChapterBlockPlanner
         return end - start;
     }
 
-    private static bool Intersects(SourceSpan sentence, List<TextSpan> spans)
+    private static SourceSpan[] ClippedUtteranceSpans(
+        SourceSpan sentence,
+        IReadOnlyList<TextSpan> spans,
+        int spineIndex)
     {
+        List<TextSpan> clipped = [];
         foreach (TextSpan span in spans)
         {
-            if (span.Start < sentence.CharEnd && span.End > sentence.CharStart)
+            int start = Math.Max(sentence.CharStart, span.Start);
+            int end = Math.Min(sentence.CharEnd, span.End);
+            if (start < end)
             {
-                return true;
+                clipped.Add(new TextSpan(start, end));
             }
         }
 
-        return false;
+        if (clipped.Count == 0)
+        {
+            return [];
+        }
+
+        clipped.Sort((left, right) =>
+            left.Start != right.Start ? left.Start.CompareTo(right.Start) : left.End.CompareTo(right.End));
+        List<SourceSpan> merged = [];
+        int currentStart = clipped[0].Start;
+        int currentEnd = clipped[0].End;
+        for (int index = 1; index < clipped.Count; index++)
+        {
+            if (clipped[index].Start <= currentEnd)
+            {
+                currentEnd = Math.Max(currentEnd, clipped[index].End);
+            }
+            else
+            {
+                merged.Add(new SourceSpan(spineIndex, currentStart, currentEnd));
+                currentStart = clipped[index].Start;
+                currentEnd = clipped[index].End;
+            }
+        }
+
+        merged.Add(new SourceSpan(spineIndex, currentStart, currentEnd));
+        return [.. merged];
     }
 
     /// <summary>

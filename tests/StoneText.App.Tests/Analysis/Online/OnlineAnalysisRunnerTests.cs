@@ -8,6 +8,7 @@ using Serilog.Events;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
 using StoneText.App.BookProcessing;
+using StoneText.App.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -45,8 +46,8 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal(2, result.Characters.Count);
         CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
         CharacterReview corin = result.Characters.Single(character => character.DisplayName == "Corin");
-        Assert.Equal([aliceLine], SpanTexts(text, alice.Spans));
-        Assert.Equal([corinLine], SpanTexts(text, corin.Spans));
+        Assert.Equal(["\"Hello,\""], SpanTexts(text, alice.Spans));
+        Assert.Equal(["\"Welcome,\""], SpanTexts(text, corin.Spans));
         Assert.DoesNotContain(result.Characters, character => character.DisplayName is "Bob" or "Dana");
         Assert.Empty(result.UnknownSpans);
     }
@@ -69,7 +70,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal(2, mara.PassageCount);
         Assert.Equal([mara.CharacterId], mara.OriginalIds);
         Assert.Equal(
-            [firstLine, secondLine],
+            ["\"One,\"", "\"Two,\""],
             SpanTexts(new Dictionary<int, string> { [0] = firstLine, [1] = secondLine }, mara.Spans));
         Assert.Equal("female", mara.GenderTagByOriginalId[mara.CharacterId]);
     }
@@ -100,8 +101,8 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.NotEqual(first.CharacterId, second.CharacterId);
         Assert.Equal([first.CharacterId], first.OriginalIds);
         Assert.Equal([second.CharacterId], second.OriginalIds);
-        Assert.Equal([firstLine], SpanTexts(text, first.Spans));
-        Assert.Equal([secondLine], SpanTexts(text, second.Spans));
+        Assert.Equal(["\"One,\""], SpanTexts(text, first.Spans));
+        Assert.Equal(["\"Two,\""], SpanTexts(text, second.Spans));
     }
 
     [Fact]
@@ -118,9 +119,118 @@ public sealed partial class OnlineAnalysisRunnerTests
             .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
 
         CharacterReview mara = Assert.Single(result.Characters);
-        Assert.Equal([spoken], SpanTexts(text, mara.Spans));
+        Assert.Equal(["\"Not now,\""], SpanTexts(text, mara.Spans));
         Assert.Empty(result.UnknownSpans);
         Assert.DoesNotContain(beat, SpanTexts(text, mara.Spans));
+    }
+
+    [Fact]
+    public async Task Narrator_speech_tag_after_quoted_speech_stays_out_of_the_speaker_span()
+    {
+        const string spoken = "\"Hello,\"";
+        const string tag = "said Alice.";
+        string text = spoken + " " + tag;
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Alice", "female")],
+            new Dictionary<string, string> { [KeyFor(lines, text)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal([spoken], SpanTexts(text, alice.Spans));
+        Assert.Equal(1, alice.PassageCount);
+        IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan([new Chapter(0, text)], result, 2000);
+        Assert.Equal(["Alice", SynthesisChunkPlanner.NarratorRole], chunks.Select(chunk => chunk.Role));
+        Assert.Equal([spoken, " " + tag], chunks.Select(chunk => chunk.Text));
+    }
+
+    [Fact]
+    public async Task Split_dialogue_sentence_projects_both_utterances_and_leaves_the_tag_to_the_narrator()
+    {
+        const string first = "\"Almost,\"";
+        const string tag = "Grant replied,";
+        const string second = "\"let's go.\"";
+        string text = first + " " + tag + " " + second;
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Grant", "male")],
+            new Dictionary<string, string> { [KeyFor(lines, text)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview grant = Assert.Single(result.Characters);
+        Assert.Equal([first, second], SpanTexts(text, grant.Spans));
+        Assert.Equal(1, grant.PassageCount);
+        IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan([new Chapter(0, text)], result, 2000);
+        Assert.Equal(
+            ["Grant", SynthesisChunkPlanner.NarratorRole, "Grant"],
+            chunks.Select(chunk => chunk.Role));
+        Assert.Equal([first, " " + tag + " ", second], chunks.Select(chunk => chunk.Text));
+    }
+
+    [Fact]
+    public async Task Leading_narrator_tag_stays_with_the_narrator_before_the_quoted_speech()
+    {
+        const string tag = "She sighed and whispered,";
+        const string spoken = "\"Run.\"";
+        string text = tag + " " + spoken;
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Alice", "female")],
+            new Dictionary<string, string> { [KeyFor(lines, text)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal([spoken], SpanTexts(text, alice.Spans));
+        IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan([new Chapter(0, text)], result, 2000);
+        Assert.Equal([SynthesisChunkPlanner.NarratorRole, "Alice"], chunks.Select(chunk => chunk.Role));
+        Assert.Equal([tag + " ", spoken], chunks.Select(chunk => chunk.Text));
+    }
+
+    [Fact]
+    public async Task System_bracket_inside_narration_projects_only_the_bracket_and_leaves_narration_to_the_narrator()
+    {
+        const string narration = "A chime rang:";
+        const string bracket = "[Level Up!]";
+        string text = narration + " " + bracket;
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "System", "female")],
+            new Dictionary<string, string> { [KeyFor(lines, text)] = "S1" }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        CharacterReview system = Assert.Single(result.Characters);
+        Assert.Equal("System", system.DisplayName);
+        Assert.Equal([bracket], SpanTexts(text, system.Spans));
+        Assert.Equal(1, system.PassageCount);
+        IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan([new Chapter(0, text)], result, 2000);
+        Assert.Equal([SynthesisChunkPlanner.NarratorRole, "System"], chunks.Select(chunk => chunk.Role));
+        Assert.Equal([narration + " ", bracket], chunks.Select(chunk => chunk.Text));
+    }
+
+    [Fact]
+    public async Task Unknown_assignment_projects_only_the_utterance_span()
+    {
+        const string unknownTag = "She sighed and whispered,";
+        const string unknownSpeech = "\"Run.\"";
+        const string dialogue = "\"Hello,\" said Alice.";
+        string text = unknownTag + " " + unknownSpeech + "\n" + dialogue;
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Alice", "female")],
+            new Dictionary<string, string>
+            {
+                [KeyFor(lines, unknownTag + " " + unknownSpeech)] = "U",
+                [KeyFor(lines, dialogue)] = "S1",
+            }));
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
+
+        Assert.Single(result.Characters);
+        Assert.Equal([unknownSpeech], SpanTexts(text, result.UnknownSpans));
     }
 
     [Fact]
@@ -214,8 +324,8 @@ public sealed partial class OnlineAnalysisRunnerTests
             .AnalyzeAsync([new Chapter(0, text)], Options(wire.AppDirectory));
 
         CharacterReview alice = Assert.Single(result.Characters);
-        Assert.Equal([first], SpanTexts(text, alice.Spans));
-        Assert.Equal([second, third], SpanTexts(text, result.UnknownSpans));
+        Assert.Equal(["\"One,\""], SpanTexts(text, alice.Spans));
+        Assert.Equal(["\"Two,\"", "\"Three,\""], SpanTexts(text, result.UnknownSpans));
         Assert.DoesNotContain(narration, SpanTexts(text, result.UnknownSpans));
     }
 
@@ -234,7 +344,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         string prompt = Assert.Single(wire.UserPrompts);
         Assert.DoesNotContain("The wind moved", prompt, StringComparison.Ordinal);
         CharacterReview alice = Assert.Single(result.Characters);
-        Assert.Equal([dialogue], SpanTexts(dialogue, alice.Spans));
+        Assert.Equal(["\"Hello,\""], SpanTexts(dialogue, alice.Spans));
         Assert.Empty(result.UnknownSpans);
     }
 
@@ -281,7 +391,7 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         CharacterReview ivan = Assert.Single(result.Characters);
         Assert.Contains("Иван", ivan.DisplayName, StringComparison.Ordinal);
-        Assert.Equal([text], SpanTexts(text, ivan.Spans));
+        Assert.Equal(["«Привет,»"], SpanTexts(text, ivan.Spans));
     }
 
     [Fact]
@@ -384,8 +494,8 @@ public sealed partial class OnlineAnalysisRunnerTests
         Chapter chapter = Assert.Single(workflow.ReadSnapshot().Import!.IncludedChapters);
         CharacterReview alice = Assert.Single(result.Characters);
         Assert.Equal("Alice", alice.DisplayName);
-        Assert.Equal([spoken], SpanTexts(chapter.Text, alice.Spans));
-        Assert.Equal([unknown], SpanTexts(chapter.Text, result.UnknownSpans));
+        Assert.Equal(["\"Hello,\""], SpanTexts(chapter.Text, alice.Spans));
+        Assert.Equal(["\"Who goes there?\""], SpanTexts(chapter.Text, result.UnknownSpans));
         Assert.DoesNotContain(narration, SpanTexts(chapter.Text, result.UnknownSpans));
     }
 
@@ -450,7 +560,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         CharacterReview mara = result.Characters.Single(character => character.DisplayName == "Mara");
         CharacterReview systemRow = result.Characters.Single(character => character.DisplayName == "System");
         Assert.Equal([spoken], SpanTexts(text, mara.Spans));
-        Assert.Equal([system], SpanTexts(text, systemRow.Spans));
+        Assert.Equal(["[System]"], SpanTexts(text, systemRow.Spans));
         Assert.Empty(result.UnknownSpans);
         Assert.DoesNotContain(scareQuote, SpanTexts(text, result.Characters.SelectMany(row => row.Spans)));
         Assert.DoesNotContain(sign, SpanTexts(text, result.Characters.SelectMany(row => row.Spans)));
@@ -481,7 +591,7 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         CharacterReview alice = Assert.Single(result.Characters);
         Assert.Equal("Alice", alice.DisplayName);
-        Assert.Equal([dialogue], SpanTexts(dialogue, alice.Spans));
+        Assert.Equal(["\"Hello,\""], SpanTexts(dialogue, alice.Spans));
         Assert.Empty(result.UnknownSpans);
         Assert.Equal(2, wire.UserPrompts.Count);
     }
@@ -707,8 +817,8 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         CharacterReview commander = Assert.Single(result.Characters);
         Assert.Equal("Commander Rix", commander.DisplayName);
-        Assert.Equal([properLine], SpanTexts(text, commander.Spans));
-        Assert.Equal([bareLine], SpanTexts(text, result.UnknownSpans));
+        Assert.Equal(["\"Advance,\""], SpanTexts(text, commander.Spans));
+        Assert.Equal(["\"Halt,\""], SpanTexts(text, result.UnknownSpans));
     }
 
     [Fact]
@@ -859,8 +969,10 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         Assert.Single(wire.UserPrompts);
         CharacterReview alice = Assert.Single(result.Characters);
-        Assert.Equal(sentences[..4], SpanTexts(text, alice.Spans));
-        Assert.Equal([sentences[4]], SpanTexts(text, result.UnknownSpans));
+        Assert.Equal(
+            ["\"One,\"", "\"Two,\"", "\"Three,\"", "\"Four,\""],
+            SpanTexts(text, alice.Spans));
+        Assert.Equal(["\"Five,\""], SpanTexts(text, result.UnknownSpans));
         Assert.Empty(result.FailedBlocks);
     }
 
@@ -870,6 +982,10 @@ public sealed partial class OnlineAnalysisRunnerTests
         string[] sentences = Enumerable
             .Range(0, 10)
             .Select(index => "\"Line " + index + ",\" said Alice.")
+            .ToArray();
+        string[] utterances = Enumerable
+            .Range(0, 10)
+            .Select(index => "\"Line " + index + ",\"")
             .ToArray();
         string text = string.Join(" ", sentences);
         int calls = 0;
@@ -893,7 +1009,7 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         Assert.Equal(2, calls);
         CharacterReview alice = Assert.Single(result.Characters);
-        Assert.Equal(sentences, SpanTexts(text, alice.Spans));
+        Assert.Equal(utterances, SpanTexts(text, alice.Spans));
         Assert.Empty(result.UnknownSpans);
         Assert.Empty(result.FailedBlocks);
     }
@@ -904,6 +1020,10 @@ public sealed partial class OnlineAnalysisRunnerTests
         string[] sentences = Enumerable
             .Range(0, 20)
             .Select(index => "\"Line " + index + ",\" said Alice.")
+            .ToArray();
+        string[] utterances = Enumerable
+            .Range(0, 20)
+            .Select(index => "\"Line " + index + ",\"")
             .ToArray();
         string text = string.Join(" ", sentences);
         int calls = 0;
@@ -931,7 +1051,7 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         Assert.Equal(2, calls);
         CharacterReview alice = Assert.Single(result.Characters);
-        Assert.Equal(sentences, SpanTexts(text, alice.Spans));
+        Assert.Equal(utterances, SpanTexts(text, alice.Spans));
         Assert.Empty(result.UnknownSpans);
     }
 
@@ -941,6 +1061,10 @@ public sealed partial class OnlineAnalysisRunnerTests
         string[] firstLines = Enumerable
             .Range(0, 40)
             .Select(index => "\"Line " + index + ",\" said Alice.")
+            .ToArray();
+        string[] firstUtterances = Enumerable
+            .Range(0, 40)
+            .Select(index => "\"Line " + index + ",\"")
             .ToArray();
         string firstChapter = string.Join(" ", firstLines);
         const string secondLine = "\"Welcome,\" said Corin.";
@@ -967,8 +1091,8 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal(blockPrompts[0], blockPrompts[1]);
         Assert.Equal(new FailedAnalysisBlock(0, 0), Assert.Single(result.FailedBlocks));
         CharacterReview corin = Assert.Single(result.Characters);
-        Assert.Equal([secondLine], SpanTexts(secondLine, corin.Spans));
-        Assert.Equal(firstLines, SpanTexts(firstChapter, result.UnknownSpans));
+        Assert.Equal(["\"Welcome,\""], SpanTexts(secondLine, corin.Spans));
+        Assert.Equal(firstUtterances, SpanTexts(firstChapter, result.UnknownSpans));
     }
 
     [Fact]
@@ -977,6 +1101,10 @@ public sealed partial class OnlineAnalysisRunnerTests
         string[] sentences = Enumerable
             .Range(0, 10)
             .Select(index => "\"Line " + index + ",\" said Alice.")
+            .ToArray();
+        string[] utterances = Enumerable
+            .Range(0, 10)
+            .Select(index => "\"Line " + index + ",\"")
             .ToArray();
         string text = string.Join(" ", sentences);
         int calls = 0;
@@ -1000,7 +1128,7 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         Assert.Equal(2, calls);
         CharacterReview alice = Assert.Single(result.Characters);
-        Assert.Equal(sentences, SpanTexts(text, alice.Spans));
+        Assert.Equal(utterances, SpanTexts(text, alice.Spans));
         Assert.Empty(result.UnknownSpans);
         Assert.Empty(result.FailedBlocks);
     }
@@ -1025,7 +1153,7 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         Assert.Equal(2, calls);
         CharacterReview alice = Assert.Single(result.Characters);
-        Assert.Equal([line], SpanTexts(line, alice.Spans));
+        Assert.Equal(["\"Hello,\""], SpanTexts(line, alice.Spans));
         Assert.Empty(result.FailedBlocks);
     }
 
@@ -1049,8 +1177,8 @@ public sealed partial class OnlineAnalysisRunnerTests
                 Options(wire.AppDirectory));
 
         CharacterReview corin = Assert.Single(result.Characters);
-        Assert.Equal([spokenLine], SpanTexts(spokenLine, corin.Spans));
-        Assert.Equal([unknownLine], SpanTexts(unknownLine, result.UnknownSpans));
+        Assert.Equal(["\"Welcome,\""], SpanTexts(spokenLine, corin.Spans));
+        Assert.Equal(["\"Who spoke?\""], SpanTexts(unknownLine, result.UnknownSpans));
         Assert.Empty(result.FailedBlocks);
     }
 
@@ -1084,7 +1212,7 @@ public sealed partial class OnlineAnalysisRunnerTests
             [new FailedAnalysisBlock(0, 0), new FailedAnalysisBlock(1, 1)],
             result.FailedBlocks);
         Assert.Equal(
-            [first, second],
+            ["\"One,\"", "\"Two,\""],
             SpanTexts(
                 new Dictionary<int, string> { [0] = first, [1] = second },
                 result.UnknownSpans));
@@ -1175,8 +1303,10 @@ public sealed partial class OnlineAnalysisRunnerTests
         Chapter second = chapters.Single(chapter => chapter.SpineIndex == 1);
         Assert.Equal(new FailedAnalysisBlock(0, 0), Assert.Single(result.FailedBlocks));
         CharacterReview corin = Assert.Single(result.Characters);
-        Assert.Equal([secondLine], SpanTexts(second.Text, corin.Spans));
-        Assert.Equal(firstLines, SpanTexts(first.Text, result.UnknownSpans));
+        Assert.Equal(["\"Welcome,\""], SpanTexts(second.Text, corin.Spans));
+        Assert.Equal(
+            ["\"One,\"", "\"Two,\"", "\"Three,\"", "\"Four,\""],
+            SpanTexts(first.Text, result.UnknownSpans));
     }
 
     [Fact]
@@ -1428,10 +1558,10 @@ public sealed partial class OnlineAnalysisRunnerTests
         CharacterReview row = Assert.Single(result.Characters);
         Assert.Equal("Mara", row.DisplayName);
         Assert.Equal(
-            [firstLine, secondLine],
+            ["\"One,\"", "\"Two,\""],
             SpanTexts(new Dictionary<int, string> { [0] = firstText, [1] = secondText }, row.Spans));
         Assert.Equal(
-            [firstUnknown, secondUnknown],
+            ["\"Who goes?\"", "\"Halt,\""],
             result.UnknownSpans.Select(span => SpanText(texts[span.SpineIndex], span)));
     }
 

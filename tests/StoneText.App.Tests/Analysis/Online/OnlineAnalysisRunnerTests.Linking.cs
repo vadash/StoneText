@@ -48,7 +48,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal(["Princess Sykora", "Kora"], sykora.Aliases);
         Assert.Equal(3, sykora.PassageCount);
         Assert.Equal(
-            [koraLine, sykoraLine, sykoraMore],
+            ["\"Watch your step, Grant,\"", "\"Stay behind me,\"", "\"We move at dawn,\""],
             SpanTexts(
                 new Dictionary<int, string> { [0] = koraLine, [5] = sykoraLine + " " + sykoraMore },
                 sykora.Spans));
@@ -530,7 +530,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         CharacterReview separate = result.Characters.Single(character => character.DisplayName == "Cara");
         Assert.Equal(2, merged.PassageCount);
         Assert.Equal(
-            [aliceLine, bethLine],
+            ["\"One,\"", "\"Three,\""],
             SpanTexts(
                 new Dictionary<int, string>
                 {
@@ -538,7 +538,7 @@ public sealed partial class OnlineAnalysisRunnerTests
                     [5] = bethLine,
                 },
                 merged.Spans));
-        Assert.Equal([caraLine], SpanTexts(aliceLine + " " + caraLine, separate.Spans));
+        Assert.Equal(["\"Two,\""], SpanTexts(aliceLine + " " + caraLine, separate.Spans));
     }
 
     [Theory]

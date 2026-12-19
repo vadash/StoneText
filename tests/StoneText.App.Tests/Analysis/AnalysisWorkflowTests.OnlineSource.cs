@@ -287,9 +287,9 @@ public sealed partial class AnalysisWorkflowTests
         CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
         CharacterReview bob = result.Characters.Single(character => character.DisplayName == "Bob");
         Assert.Equal(1, alice.PassageCount);
-        Assert.Equal([aliceLine], SpanTexts(chapter.Text, alice.Spans));
+        Assert.Equal(["\"Hello Bob,\""], SpanTexts(chapter.Text, alice.Spans));
         Assert.Equal(2, bob.PassageCount);
-        Assert.Equal([bobReply, bobMorning], SpanTexts(chapter.Text, bob.Spans));
+        Assert.Equal(["\"Hi Alice,\"", "\"Morning,\""], SpanTexts(chapter.Text, bob.Spans));
         Assert.Empty(result.UnknownSpans);
         Assert.DoesNotContain(narration, SpanTexts(chapter.Text, result.UnknownSpans));
     }

@@ -36,13 +36,13 @@ def canonical(value: str, canon: dict[str, str]) -> str:
     return value
 
 
-def candidate_for(run: dict, spine: int, offset: int) -> str:
+def candidate_for(run: dict, spine: int, char_start: int, char_end: int) -> str:
     for character in run["result"]["characters"]:
         for span in character["spans"]:
-            if span["spineIndex"] == spine and span["charStart"] <= offset < span["charEnd"]:
+            if span["spineIndex"] == spine and span["charStart"] < char_end and span["charEnd"] > char_start:
                 return character["displayName"]
     for span in run["result"]["unknownSpans"]:
-        if span["spineIndex"] == spine and span["charStart"] <= offset < span["charEnd"]:
+        if span["spineIndex"] == spine and span["charStart"] < char_end and span["charEnd"] > char_start:
             return "U"
     return "N"
 
@@ -166,7 +166,8 @@ def main() -> int:
             if not expected:
                 failures.append(f"{run_name}: empty expected {key}")
                 continue
-            candidate = candidate_for(run, keyed["spineIndex"], keyed["charStart"])
+            candidate = candidate_for(
+                run, keyed["spineIndex"], keyed["charStart"], keyed["charEnd"])
             expected_c = canonical(expected, canon)
             candidate_c = canonical(candidate, canon)
             is_correct = expected_c == candidate_c

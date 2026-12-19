@@ -94,7 +94,7 @@ internal static class StageOneProjection
                 if (response is null
                     || !response.Assignments.TryGetValue(sentence.Key, out string? code))
                 {
-                    unknownSpans.Add(sentence.Span);
+                    unknownSpans.AddRange(sentence.UtteranceSpans);
                     continue;
                 }
 
@@ -107,7 +107,7 @@ internal static class StageOneProjection
                 if (string.Equals(code, "U", StringComparison.Ordinal)
                     || !declared.TryGetValue(code, out StageOneSpeaker? speaker))
                 {
-                    unknownSpans.Add(sentence.Span);
+                    unknownSpans.AddRange(sentence.UtteranceSpans);
                     continue;
                 }
 
@@ -142,7 +142,7 @@ internal static class StageOneProjection
                     speaker.Viewpoint,
                     sentences.Select(entry => block.SentenceStartIndex + entry.Offset).ToArray(),
                     sentences.Select(entry => entry.Sentence.Text).ToArray(),
-                    sentences.Select(entry => entry.Sentence.Span).ToArray(),
+                    sentences.SelectMany(entry => entry.Sentence.UtteranceSpans).ToArray(),
                     speaker.Proper ?? true);
                 // The C# floor: a speaker is bare whenever Stage 1 says proper:false or the
                 // closed-class name check says false. Bare occurrences need two passages.

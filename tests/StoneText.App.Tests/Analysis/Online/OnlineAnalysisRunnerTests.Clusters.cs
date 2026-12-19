@@ -28,7 +28,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal("Mara", mara.DisplayName);
         Assert.Equal(2, mara.PassageCount);
         Assert.Equal(
-            [firstLine, secondLine],
+            ["\"One,\"", "\"Two,\""],
             SpanTexts(new Dictionary<int, string> { [0] = firstLine, [2] = secondLine }, mara.Spans));
     }
 
@@ -48,8 +48,8 @@ public sealed partial class OnlineAnalysisRunnerTests
         CharacterReview first = result.Characters.Single(character => character.DisplayName == "Mara (ch. 1)");
         CharacterReview second = result.Characters.Single(character => character.DisplayName == "Mara (ch. 4)");
         Assert.NotEqual(first.CharacterId, second.CharacterId);
-        Assert.Equal([firstLine], SpanTexts(firstLine, first.Spans));
-        Assert.Equal([secondLine], SpanTexts(secondLine, second.Spans));
+        Assert.Equal(["\"One,\""], SpanTexts(firstLine, first.Spans));
+        Assert.Equal(["\"Two,\""], SpanTexts(secondLine, second.Spans));
     }
 
     [Fact]
@@ -85,11 +85,11 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal("male", absorbed.GenderTagByOriginalId[absorbed.CharacterId]);
         Assert.Equal("female", separate.GenderTagByOriginalId[separate.CharacterId]);
         Assert.Equal(
-            [firstLine, secondLine],
+            ["\"One,\"", "\"Two,\""],
             SpanTexts(
                 new Dictionary<int, string> { [0] = firstLine, [1] = secondLine, [2] = thirdLine },
                 absorbed.Spans));
-        Assert.Equal([thirdLine], SpanTexts(thirdLine, separate.Spans));
+        Assert.Equal(["\"Three,\""], SpanTexts(thirdLine, separate.Spans));
     }
 
     [Fact]
@@ -110,8 +110,8 @@ public sealed partial class OnlineAnalysisRunnerTests
         CharacterReview second = result.Characters.Single(
             character => character.DisplayName == "Protagonist (ch. 2)");
         Assert.NotEqual(first.CharacterId, second.CharacterId);
-        Assert.Equal([firstLine], SpanTexts(firstLine, first.Spans));
-        Assert.Equal([secondLine], SpanTexts(secondLine, second.Spans));
+        Assert.Equal(["\"Onward,\""], SpanTexts(firstLine, first.Spans));
+        Assert.Equal(["\"Again,\""], SpanTexts(secondLine, second.Spans));
     }
 
     [Theory]
@@ -168,8 +168,8 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal([secondGuard.CharacterId], secondGuard.OriginalIds);
         Assert.Equal(2, firstGuard.PassageCount);
         Assert.Equal(2, secondGuard.PassageCount);
-        Assert.Equal([first, second], SpanTexts(text, firstGuard.Spans));
-        Assert.Equal([third, fourth], SpanTexts(text, secondGuard.Spans));
+        Assert.Equal(["\"One,\"", "\"Two,\""], SpanTexts(text, firstGuard.Spans));
+        Assert.Equal(["\"Three,\"", "\"Four,\""], SpanTexts(text, secondGuard.Spans));
     }
 
     [Fact]
@@ -252,7 +252,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal(4, mara.PassageCount);
         Assert.Equal([firstLines[0], firstLines[1], secondLines[0]], mara.Samples);
         Assert.Equal(
-            [firstLines[0], firstLines[1], secondLines[0], secondLines[1]],
+            ["\"One,\"", "\"Two,\"", "\"Three,\"", "\"Four,\""],
             SpanTexts(new Dictionary<int, string> { [0] = firstText, [1] = secondText }, mara.Spans));
         Assert.Equal([mara.CharacterId], mara.OriginalIds);
         Assert.Equal("female", mara.GenderTagByOriginalId[mara.CharacterId]);
