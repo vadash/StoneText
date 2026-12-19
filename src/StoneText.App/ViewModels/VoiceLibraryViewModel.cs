@@ -639,7 +639,8 @@ internal sealed class VoiceLibraryViewModel : INotifyPropertyChanged
         }
         catch (Exception failure)
         {
-            FailureText = $"Voice saved to '{result.PackageDirectory}' but the casting catalog did not refresh: {failure.Message}";
+            FailureText = $"Voice saved to '{result.PackageDirectory}' but the casting catalog did not refresh: {failure.Message}"
+                + (string.IsNullOrWhiteSpace(result.Warning) ? "" : $" {result.Warning}");
             await RunPendingAsync().ConfigureAwait(true);
             return;
         }
