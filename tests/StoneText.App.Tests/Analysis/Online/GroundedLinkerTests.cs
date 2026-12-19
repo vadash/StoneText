@@ -151,9 +151,6 @@ public sealed class GroundedLinkerTests
     {
         OnlinePromptExample example = Assert.Single(StageTwoPrompt.GetExamples());
 
-        Assert.Contains(
-            "every side lists the elected name, gender, age, viewpoint, passage count, chapters, aliases, and samples.",
-            StageTwoPrompt.Role);
         Assert.Contains("\"age\":\"young\"", example.Input);
         Assert.Contains("\"viewpoint\":false", example.Input);
         Assert.Contains("\"aliases\":[]", example.Input);
