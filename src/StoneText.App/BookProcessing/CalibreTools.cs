@@ -174,18 +174,71 @@ internal sealed class CalibreImporter(CalibreTools tools) : ICalibreImporter
         {
             try
             {
-                return CalibreText.Parse(text, navigationTitles);
+                return EnrichChapters(CalibreText.Parse(text, navigationTitles), package);
             }
             catch (CalibreTextException)
             {
                 // Navigation labels need not match visible headings. Keep Calibre's detection as fallback.
             }
             if (TryParsePresent(text, navigationTitles) is { } chapters)
-                return chapters;
+                return EnrichChapters(chapters, package);
         }
         if (TryParsePresent(text, detectedTitles) is { } detected)
-            return detected;
-        return CalibreText.Parse(text, detectedTitles);
+            return EnrichChapters(detected, package);
+        return EnrichChapters(CalibreText.Parse(text, detectedTitles), package);
+    }
+
+    private static IReadOnlyList<CalibreChapter> EnrichChapters(
+        IReadOnlyList<CalibreChapter> chapters,
+        EpubPackage package)
+    {
+        if (package.Spine.Count == 0 && package.Landmarks.Count == 0)
+            return chapters;
+        var spineByHref = new Dictionary<string, EpubSpineItem>(StringComparer.Ordinal);
+        foreach (EpubSpineItem item in package.Spine)
+            spineByHref.TryAdd(item.Href, item);
+        var landmarksByHref = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (EpubLandmark landmark in package.Landmarks)
+        {
+            if (!landmarksByHref.TryGetValue(landmark.Href, out List<string>? types))
+                landmarksByHref[landmark.Href] = types = [];
+            if (!types.Contains(landmark.Type))
+                types.Add(landmark.Type);
+        }
+
+        var tocByTitle = new Dictionary<string, Queue<string>>(StringComparer.Ordinal);
+        foreach (EpubTocEntry entry in package.TocEntries)
+        {
+            if (!tocByTitle.TryGetValue(entry.Title, out Queue<string>? hrefs))
+                tocByTitle[entry.Title] = hrefs = new Queue<string>();
+            hrefs.Enqueue(entry.Href);
+        }
+
+        var enriched = new List<CalibreChapter>(chapters.Count);
+        for (int index = 0; index < chapters.Count; index++)
+        {
+            CalibreChapter chapter = chapters[index];
+            string? href = null;
+            if (chapter.Title is not null
+                && tocByTitle.TryGetValue(chapter.Title, out Queue<string>? tocHrefs)
+                && tocHrefs.Count > 0)
+                href = tocHrefs.Dequeue();
+            else if (index < package.Spine.Count)
+                href = package.Spine[index].Href;
+            if (href is null)
+            {
+                enriched.Add(chapter);
+                continue;
+            }
+
+            bool linear = !spineByHref.TryGetValue(href, out EpubSpineItem? spineItem) || spineItem.Linear;
+            IReadOnlyList<string>? landmarkTypes = landmarksByHref.TryGetValue(href, out List<string>? types)
+                ? types
+                : null;
+            enriched.Add(chapter with { Linear = linear, LandmarkTypes = landmarkTypes });
+        }
+
+        return enriched;
     }
 
     /// <summary>Retries a stale title list without the titles absent from the converted text.

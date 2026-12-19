@@ -166,6 +166,25 @@ public sealed class EpubPackageReaderTests
     }
 
     [Fact]
+    public void Read_preserves_emphasis_and_line_breaks_inside_pre()
+    {
+        string root = WorkPaths.NewCaseDirectory("epub-package-pre");
+        string epubPath = EpubBuilder.Book()
+            .AddRawDocument("Text/ch01.xhtml",
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Ignored</title></head><body><h1>Chapter 1</h1><pre>first <em>quiet</em> line<br/>second <i>soft</i> line</pre></body></html>
+                """)
+            .SetSpineOrder("Text/ch01.xhtml")
+            .Build(root, "book.epub");
+
+        EpubPackage package = EpubPackageReader.Read(epubPath);
+
+        EpubExtractedChapter chapter = Assert.Single(package.Chapters);
+        Assert.Equal("Chapter 1\n\nfirst *quiet* line\nsecond *soft* line", chapter.Text);
+    }
+
+    [Fact]
     public void Read_skips_an_illustration_only_chapter()
     {
         string root = WorkPaths.NewCaseDirectory("epub-package-illustration");

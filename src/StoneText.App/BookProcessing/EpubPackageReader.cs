@@ -107,10 +107,13 @@ internal static class EpubPackageReader
         return manifest;
     }
 
+    private static XElement? FindPackageElement(XElement package, string localName) =>
+        package.Elements().FirstOrDefault(element => element.Name.LocalName == localName)
+        ?? package.Descendants().FirstOrDefault(element => element.Name.LocalName == localName);
+
     private static (string? Title, string? Author, string? Language, string? Publisher) ReadMetadata(XElement package)
     {
-        XElement? metadata = package.Elements().FirstOrDefault(element => element.Name.LocalName == "metadata")
-            ?? package.Descendants().FirstOrDefault(element => element.Name.LocalName == "metadata");
+        XElement? metadata = FindPackageElement(package, "metadata");
         string? Field(string localName) =>
             metadata?.Elements()
                 .Where(element => element.Name.LocalName == localName)
@@ -124,8 +127,7 @@ internal static class EpubPackageReader
         ManifestItem? item = manifest.Values.FirstOrDefault(candidate => candidate.Properties.Contains("cover-image"));
         if (item is null)
         {
-            XElement? metadata = package.Elements().FirstOrDefault(element => element.Name.LocalName == "metadata")
-                ?? package.Descendants().FirstOrDefault(element => element.Name.LocalName == "metadata");
+            XElement? metadata = FindPackageElement(package, "metadata");
             string? coverId = metadata?.Elements()
                 .Where(element => element.Name.LocalName == "meta"
                     && string.Equals(element.Attribute("name")?.Value, "cover", StringComparison.OrdinalIgnoreCase))
@@ -160,8 +162,7 @@ internal static class EpubPackageReader
         Dictionary<string, ManifestItem> manifest,
         out string? tocId)
     {
-        XElement? spine = package.Elements().FirstOrDefault(element => element.Name.LocalName == "spine")
-            ?? package.Descendants().FirstOrDefault(element => element.Name.LocalName == "spine");
+        XElement? spine = FindPackageElement(package, "spine");
         tocId = spine?.Attribute("toc")?.Value;
         var items = new List<EpubSpineItem>();
         if (spine is null)
@@ -428,7 +429,9 @@ internal static class EpubPackageReader
             if (local == "pre")
             {
                 Flush();
-                string pre = NormalizeLines(element.Value);
+                var preText = new StringBuilder();
+                AppendPre(element, preText);
+                string pre = NormalizeLines(preText.ToString());
                 if (pre.Length > 0)
                     blocks.Add(pre);
                 return;
@@ -475,6 +478,36 @@ internal static class EpubPackageReader
                         break;
                     case XElement child:
                         Walk(child);
+                        break;
+                }
+            }
+        }
+
+        void AppendPre(XElement element, StringBuilder builder)
+        {
+            foreach (XNode node in element.Nodes())
+            {
+                switch (node)
+                {
+                    case XText text:
+                        builder.Append(text.Value);
+                        break;
+                    case XElement child when IsSkipped(child):
+                        break;
+                    case XElement child when child.Name.LocalName == "br":
+                        builder.Append('\n');
+                        break;
+                    case XElement child when child.Name.LocalName is "em" or "i":
+                        if (!string.IsNullOrWhiteSpace(child.Value))
+                        {
+                            builder.Append('*');
+                            AppendPre(child, builder);
+                            builder.Append('*');
+                        }
+
+                        break;
+                    case XElement child:
+                        AppendPre(child, builder);
                         break;
                 }
             }

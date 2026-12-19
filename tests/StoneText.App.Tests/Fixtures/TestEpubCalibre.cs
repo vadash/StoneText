@@ -5,11 +5,15 @@ using StoneText.App.BookProcessing;
 
 namespace StoneText.App.Tests.Fixtures;
 
-/// <summary>Deterministic test-only EPUB extraction for scripted Calibre imports.</summary>
+/// <summary>Scripted Calibre imports fed by the production EPUB reader, with local extraction
+/// only for non-standard test EPUBs the production reader cannot extract.</summary>
 internal static class TestEpubCalibre
 {
     public static ScriptedCalibreBook Read(string epubPath)
     {
+        EpubPackage epubPackage = EpubPackageReader.Read(epubPath);
+        if (epubPackage.Chapters.Count > 0)
+            return Book(Extracted(epubPackage), epubPackage);
         using ZipArchive archive = ZipFile.OpenRead(epubPath);
         XDocument package = ReadPackage(archive);
         var manifest = package.Descendants()
@@ -29,11 +33,14 @@ internal static class TestEpubCalibre
             chapters.Add(ReadChapter(archive.GetEntry(entryPath)
                 ?? throw new InvalidOperationException($"Test EPUB spine document '{href}' is missing."), chapters.Count));
         }
-        return Book(chapters, EpubPackageReader.Read(epubPath));
+        return Book(chapters, epubPackage);
     }
 
     public static ScriptedCalibreBook ReadAll(string epubPath)
     {
+        EpubPackage epubPackage = EpubPackageReader.Read(epubPath);
+        if (epubPackage.Chapters.Count > 0)
+            return Book(Extracted(epubPackage));
         using ZipArchive archive = ZipFile.OpenRead(epubPath);
         var chapters = new List<CalibreChapter>();
         foreach (ZipArchiveEntry entry in archive.Entries
@@ -154,6 +161,17 @@ internal static class TestEpubCalibre
     private static bool IsBlock(string localName) =>
         localName is "p" or "div" or "section" or "article" or "blockquote" or "pre"
             or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "li" or "dt" or "dd" or "hr";
+
+    private static List<CalibreChapter> Extracted(EpubPackage package) =>
+        package.Chapters
+            .Select((chapter, index) => new CalibreChapter(
+                index,
+                0,
+                chapter.Text,
+                chapter.Title,
+                chapter.Linear,
+                chapter.LandmarkTypes))
+            .ToList();
 
     private static ScriptedCalibreBook Book(List<CalibreChapter> chapters, EpubPackage? package = null)
     {

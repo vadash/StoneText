@@ -67,7 +67,7 @@ public static class CalibreText
 
         var chapters = new List<CalibreChapter>(starts.Count + 1);
         string leading = text[..starts[0]];
-        bool hasPreamble = leading.Length > 0 && !string.IsNullOrWhiteSpace(leading);
+        bool hasPreamble = HasReadableText(leading.AsSpan());
         if (hasPreamble)
             chapters.Add(new(0, 0, leading, null));
         for (int index = 0; index < starts.Count; index++)

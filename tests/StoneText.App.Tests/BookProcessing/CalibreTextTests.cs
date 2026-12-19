@@ -152,6 +152,28 @@ public sealed class CalibreTextTests
     }
 
     [Fact]
+    public void Parse_skips_an_ornament_only_preamble()
+    {
+        const string text = "***\n\nChapter 1\nBody.\n\nChapter 2\nTwo.";
+
+        IReadOnlyList<CalibreChapter> chapters = CalibreText.Parse(text, ["Chapter 1", "Chapter 2"]);
+
+        Assert.Collection(chapters,
+            first =>
+            {
+                Assert.Equal(0, first.Start);
+                Assert.Equal("Chapter 1", first.Title);
+                Assert.Equal("***\n\nChapter 1\nBody.\n\n", first.Text);
+            },
+            second =>
+            {
+                Assert.Equal(22, second.Start);
+                Assert.Equal("Chapter 2", second.Title);
+                Assert.Equal("Chapter 2\nTwo.", second.Text);
+            });
+    }
+
+    [Fact]
     public void Parse_rejects_when_every_chapter_is_empty()
     {
         Assert.Throws<CalibreTextException>(() => CalibreText.Parse("Chapter 1\n\nChapter 2\n", ["Chapter 1", "Chapter 2"]));

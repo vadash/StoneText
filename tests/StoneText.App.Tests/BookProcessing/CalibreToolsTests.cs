@@ -330,6 +330,53 @@ public sealed class CalibreToolsTests
             "the converter is the fallback for a malformed EPUB");
     }
 
+    [Fact]
+    public void Import_fallback_to_calibre_carries_spine_linearity_and_landmarks()
+    {
+        var book = EpubBuilder.Book()
+            .AddRawDocument("Text/ch01.xhtml",
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Broken</title></head><body><h1>Chapter 1</h1><p>Unclosed paragraph.</body></html>
+                """)
+            .AddChapterParagraphs("Text/ch02.xhtml", "Chapter 2", ["Second body."])
+            .AddChapterParagraphs("Text/ch03.xhtml", "Chapter 3", ["Third body."])
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml", "Text/ch03.xhtml")
+            .SetTocOrder("Text/ch01.xhtml", "Text/ch02.xhtml", "Text/ch03.xhtml")
+            .WithNonLinear("Text/ch02.xhtml")
+            .AddLandmark("bodymatter", "Text/ch01.xhtml", "Start")
+            .AddLandmark("toc", "Text/ch02.xhtml", "Contents");
+        var arranged = ArrangeEpubFixture(book,
+            "Chapter 1\n\nFirst body.\n\nChapter 2\n\nSecond body.\n\nChapter 3\n\nThird body.",
+            "\tDetected chapter: Chapter 1\n\tDetected chapter: Chapter 2\n\tDetected chapter: Chapter 3\n",
+            ["Chapter 1", "Chapter 2", "Chapter 3"]);
+        var importer = new CalibreImporter(arranged.Tools);
+
+        CalibreImportResult result = importer.Import(arranged.InputPath, arranged.WorkDirectory, CancellationToken.None);
+
+        Assert.True(File.Exists(Path.Combine(arranged.WorkDirectory, "calibre", "capture.json")),
+            "the converter is the fallback for a malformed EPUB");
+        Assert.Collection(result.Chapters,
+            first =>
+            {
+                Assert.Equal("Chapter 1", first.Title);
+                Assert.True(first.Linear);
+                Assert.Equal(["bodymatter"], first.LandmarkTypes);
+            },
+            second =>
+            {
+                Assert.Equal("Chapter 2", second.Title);
+                Assert.False(second.Linear);
+                Assert.Equal(["toc"], second.LandmarkTypes);
+            },
+            third =>
+            {
+                Assert.Equal("Chapter 3", third.Title);
+                Assert.True(third.Linear);
+                Assert.Null(third.LandmarkTypes);
+            });
+    }
+
     private static (CalibreTools Tools, string InputPath, string WorkDirectory) ArrangeEpubFixture(
         EpubBuilder book,
         string output,
