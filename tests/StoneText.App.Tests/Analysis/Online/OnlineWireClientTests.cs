@@ -68,6 +68,58 @@ public sealed class OnlineWireClientTests
     }
 
     [Fact]
+    public async Task Reasoning_effort_is_sent_in_the_body_and_enables_thinking()
+    {
+        var handler = new ScriptedHandler(new ScriptedReply(HttpStatusCode.OK, ContentBody("ok")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("primary", kwargsJson: null, reasoningEffort: "high")]);
+
+        await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
+
+        Assert.True(client.ThinkingEnabled);
+        using JsonDocument body = JsonDocument.Parse(Assert.Single(handler.Requests).Body);
+        Assert.Equal("high", body.RootElement.GetProperty("reasoning_effort").GetString());
+    }
+
+    [Fact]
+    public async Task Absent_reasoning_effort_is_omitted_and_thinking_stays_off()
+    {
+        var handler = new ScriptedHandler(new ScriptedReply(HttpStatusCode.OK, ContentBody("ok")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("primary")]);
+
+        await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
+
+        Assert.False(client.ThinkingEnabled);
+        using JsonDocument body = JsonDocument.Parse(Assert.Single(handler.Requests).Body);
+        Assert.False(body.RootElement.TryGetProperty("reasoning_effort", out _));
+    }
+
+    [Fact]
+    public void Thinking_enabled_needs_every_entry_thinking_and_at_least_one_entry()
+    {
+        using var http = new HttpClient(new ScriptedHandler());
+        using OnlineWireClient mixed = Client(
+            http,
+            [
+                Entry("thinking", kwargsJson: null, reasoningEffort: "high"),
+                Entry("plain"),
+            ]);
+        using OnlineWireClient empty = Client(http, []);
+
+        Assert.False(mixed.ThinkingEnabled);
+        Assert.False(empty.ThinkingEnabled);
+    }
+
+    [Fact]
+    public void Online_options_default_to_streaming()
+    {
+        Assert.True(new OnlineAnalysisOptions("app", 1).Streaming);
+    }
+
+    [Fact]
     public async Task Trailing_chat_completions_is_not_doubled()
     {
         var handler = new ScriptedHandler(new ScriptedReply(HttpStatusCode.OK, ContentBody("ok")));
@@ -1045,7 +1097,8 @@ public sealed class OnlineWireClientTests
         double? temperature = 0.5,
         string? kwargsJson = """{"enable_thinking":false}""",
         string? key = null,
-        int maxInputTokens = 16000)
+        int maxInputTokens = 16000,
+        string? reasoningEffort = null)
     {
         JsonElement? kwargs = kwargsJson is null
             ? null
@@ -1058,7 +1111,8 @@ public sealed class OnlineWireClientTests
             maxInputTokens,
             8000,
             temperature,
-            kwargs);
+            kwargs,
+            reasoningEffort);
     }
 
     private static ScriptedReply RateLimited(long retryAfterMs) =>

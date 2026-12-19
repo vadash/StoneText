@@ -15,10 +15,42 @@ public sealed record OnlineEntry(
     int MaxInputTokens,
     int MaxOutputTokens,
     double? Temperature,
-    JsonElement? ChatTemplateKwargs)
+    JsonElement? ChatTemplateKwargs,
+    string? ReasoningEffort = null)
 {
     /// <summary>The credential file name beside the executable; failures name it when no entry is usable.</summary>
     public const string FileName = ".env";
+
+    /// <summary>
+    /// Whether thinking is on for this entry. An explicit <c>enable_thinking: false</c> or a
+    /// <c>none</c>/<c>off</c> reasoning effort turns thinking off. Otherwise an explicit
+    /// <c>enable_thinking: true</c> or any other non-empty reasoning effort turns thinking on.
+    /// </summary>
+    public bool ThinkingEnabled
+    {
+        get
+        {
+            bool? enableThinking = null;
+            if (ChatTemplateKwargs is { } kwargs
+                && kwargs.ValueKind == JsonValueKind.Object
+                && kwargs.TryGetProperty("enable_thinking", out JsonElement flag)
+                && flag.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                enableThinking = flag.GetBoolean();
+            }
+
+            string? effort = string.IsNullOrWhiteSpace(ReasoningEffort) ? null : ReasoningEffort.Trim();
+            bool effortDisabled = effort is not null
+                && (string.Equals(effort, "none", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(effort, "off", StringComparison.OrdinalIgnoreCase));
+            if (enableThinking == false || effortDisabled)
+            {
+                return false;
+            }
+
+            return enableThinking == true || effort is not null;
+        }
+    }
 
     /// <summary>
     /// Loads the entries in line order. A missing or unreadable file is the empty list and a
@@ -118,6 +150,17 @@ public sealed record OnlineEntry(
                 temperature = temperatureElement.GetDouble();
             }
 
+            string? reasoningEffort = null;
+            if (root.TryGetProperty("reasoning_effort", out JsonElement effortElement))
+            {
+                if (effortElement.ValueKind != JsonValueKind.String)
+                {
+                    return false;
+                }
+                string? trimmed = effortElement.GetString()?.Trim();
+                reasoningEffort = string.IsNullOrEmpty(trimmed) ? null : trimmed;
+            }
+
             JsonElement? chatTemplateKwargs = null;
             if (root.TryGetProperty("chat_template_kwargs", out JsonElement kwargsElement))
             {
@@ -136,7 +179,8 @@ public sealed record OnlineEntry(
                 maxInputTokens,
                 maxOutputTokens,
                 temperature,
-                chatTemplateKwargs);
+                chatTemplateKwargs,
+                reasoningEffort);
             return true;
         }
     }

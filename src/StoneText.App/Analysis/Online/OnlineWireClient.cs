@@ -43,6 +43,9 @@ public sealed partial class OnlineWireClient : IDisposable
     /// <summary>The effective input token ceiling: the smallest entry limit in failover order.</summary>
     public int MaxInputTokens => _entries.Count == 0 ? 0 : _entries.Min(entry => entry.MaxInputTokens);
 
+    /// <summary>Whether every entry thinks; an empty entry list reads as not thinking.</summary>
+    public bool ThinkingEnabled => _entries.Count > 0 && _entries.All(entry => entry.ThinkingEnabled);
+
     /// <summary>The effective wire concurrency cap after clamping to at least one.</summary>
     internal int MaxConcurrency => _cap;
 
@@ -686,6 +689,10 @@ public sealed partial class OnlineWireClient : IDisposable
             if (temperature.HasValue)
             {
                 writer.WriteNumber("temperature", temperature.Value);
+            }
+            if (!string.IsNullOrWhiteSpace(entry.ReasoningEffort))
+            {
+                writer.WriteString("reasoning_effort", entry.ReasoningEffort);
             }
             if (entry.ChatTemplateKwargs is { } kwargs)
             {

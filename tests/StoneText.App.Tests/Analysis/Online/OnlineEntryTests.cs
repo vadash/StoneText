@@ -1,3 +1,4 @@
+using System.Text.Json;
 using StoneText.App.Analysis.Online;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
@@ -100,6 +101,73 @@ public sealed class OnlineEntryTests
 
         Assert.Null(entry.Temperature);
         Assert.Null(entry.ChatTemplateKwargs);
+        Assert.Null(entry.ReasoningEffort);
+        Assert.False(entry.ThinkingEnabled);
+    }
+
+    [Fact]
+    public void Reasoning_effort_trims_and_loads()
+    {
+        const string line = """{"name":"thinker","type":"openai","url":"https://llm.example.com/v1","key":"k","model":"m","max_input_tokens":16000,"max_output_tokens":4000,"reasoning_effort":" high "}""";
+        string directory = WriteEnv(line + "\n");
+
+        OnlineEntry entry = Assert.Single(OnlineEntry.Load(directory));
+
+        Assert.Equal("high", entry.ReasoningEffort);
+        Assert.True(entry.ThinkingEnabled);
+    }
+
+    [Theory]
+    [InlineData(null, null, false)]
+    [InlineData("""{"enable_thinking":true}""", null, true)]
+    [InlineData("""{"enable_thinking":true}""", "none", false)]
+    [InlineData("""{"enable_thinking":false}""", "high", false)]
+    [InlineData("""{"enable_thinking":false}""", null, false)]
+    [InlineData(null, "high", true)]
+    [InlineData(null, "HIGH", true)]
+    [InlineData(null, "off", false)]
+    [InlineData(null, "none", false)]
+    [InlineData(null, "  ", false)]
+    public void Thinking_detection_follows_kwargs_then_reasoning_effort(string? kwargsJson, string? effort, bool expected)
+    {
+        JsonElement? kwargs = kwargsJson is null
+            ? null
+            : JsonDocument.Parse(kwargsJson).RootElement.Clone();
+        var entry = new OnlineEntry(
+            "entry",
+            "https://llm.example.com/v1",
+            "key",
+            "model-x",
+            16000,
+            8000,
+            null,
+            kwargs,
+            effort);
+
+        Assert.Equal(expected, entry.ThinkingEnabled);
+    }
+
+    [Fact]
+    public void Non_string_reasoning_effort_skips_the_line()
+    {
+        const string wrong = """{"name":"broken","type":"openai","url":"https://llm.example.com/v1","key":"k","model":"m","max_input_tokens":16000,"max_output_tokens":4000,"reasoning_effort":5}""";
+        string directory = WriteEnv(wrong + "\n" + SecondLine + "\n");
+
+        IReadOnlyList<OnlineEntry> entries = OnlineEntry.Load(directory);
+
+        Assert.Equal(["backup"], entries.Select(entry => entry.Name).ToArray());
+    }
+
+    [Fact]
+    public void Whitespace_reasoning_effort_reads_as_absent()
+    {
+        const string line = """{"name":"blank","type":"openai","url":"https://llm.example.com/v1","key":"k","model":"m","max_input_tokens":16000,"max_output_tokens":4000,"reasoning_effort":"  "}""";
+        string directory = WriteEnv(line + "\n");
+
+        OnlineEntry entry = Assert.Single(OnlineEntry.Load(directory));
+
+        Assert.Null(entry.ReasoningEffort);
+        Assert.False(entry.ThinkingEnabled);
     }
 
     private static string WriteEnv(string content)

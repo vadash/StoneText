@@ -44,7 +44,7 @@ public static partial class ConfigStore
     };
 
     private const string SchemaEightShape =
-        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "container": "ogg_opus", "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 280, "paragraph_gap_ms": 650, "chapter_gap_ms": 1500, "heading_gap_ms": 1200, "scene_break_gap_ms": 2000, "role_switch_gap_ms": 180 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "streaming_enabled": false }, "stt": { "batch_size": 4, "pause_split_ms": 800, "top_speakers": 5, "min_clips_per_speaker": 5, "max_clips_per_speaker": 50 }, "verify_synthesis": "flagged" }""";
+        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "container": "ogg_opus", "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 280, "paragraph_gap_ms": 650, "chapter_gap_ms": 1500, "heading_gap_ms": 1200, "scene_break_gap_ms": 2000, "role_switch_gap_ms": 180 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "streaming_enabled": true }, "stt": { "batch_size": 4, "pause_split_ms": 800, "top_speakers": 5, "min_clips_per_speaker": 5, "max_clips_per_speaker": 50 }, "verify_synthesis": "flagged" }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -425,7 +425,7 @@ public static partial class ConfigStore
             OptionalChainFlag(root, path, "normalize_enabled"),
             OptionalChainFlag(root, path, "fade_in_enabled"),
             OptionalLlmConcurrency(root, path),
-            OptionalLlmFlag(root, path, "streaming_enabled", false),
+            OptionalLlmFlag(root, path, "streaming_enabled", true),
             OptionalExportGapMs(root, path, "chapter_gap_ms", 1500, 10000),
             OptionalSttInteger(root, path, "batch_size", 4, 1, 8),
             OptionalSttInteger(root, path, "pause_split_ms", 800, 300, 1500),

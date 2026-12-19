@@ -8,7 +8,7 @@ namespace StoneText.App.Analysis.Online;
 public sealed record OnlineAnalysisOptions(
     string AppDirectory,
     int MaxConcurrency,
-    bool Streaming = false);
+    bool Streaming = true);
 
 /// <summary>
 /// The live online pipeline over the credential entries: one Stage 1 call per keyed chapter block
