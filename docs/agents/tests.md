@@ -34,7 +34,7 @@ Run `-Slow` to close a big ticket, not ad hoc, when you change process lifetime,
 
 ## The git hooks
 
-`build/tools/Set-GitHooks.ps1` installs two hooks sharing an LF scan (`build/git-hooks/LfScan.ps1`) and a doc scan (`build/git-hooks/DocScan.ps1`: ADR file/paragraph/total caps and broken relative markdown links; generated — do not edit in place). Pre-commit scans staged paths only; pre-push scans the whole tracked worktree as a backstop (catching `--no-verify` commits), then checks `.work/portable/.state/StoneText-win-x64.ready` and exits 0 with `no portable bundle; skipping tests` when absent, or runs `build/Invoke-Test.ps1` when present. The hooks are a convenience; run the test entry directly when you want the proof. The shims resolve `pwsh` from PATH then the standard install location (git clients can inherit a stale PATH): a machine without PowerShell 7 skips loudly (exit 0 with a reason) instead of blocking the commit or push.
+`build/tools/Set-GitHooks.ps1` installs two hooks sharing an LF scan (`build/git-hooks/LfScan.ps1`) and a doc scan (`build/git-hooks/DocScan.ps1`: ADR file/paragraph/total caps and broken relative markdown links; generated — do not edit in place). Pre-commit scans staged paths only; pre-push scans the whole tracked worktree as a fast backstop (catching `--no-verify` commits) and never runs tests. Run `build/Invoke-Test.ps1` directly when you want test proof. The shims resolve `pwsh` from PATH then the standard install location (git clients can inherit a stale PATH): a machine without PowerShell 7 skips loudly (exit 0 with a reason) instead of blocking the commit or push.
 
 ## The seam
 

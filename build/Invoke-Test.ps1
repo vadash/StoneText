@@ -79,8 +79,9 @@ function Get-TestCacheKey {
     }
 
     $ffmpegPath = Join-Path $CacheVendor 'ffmpeg/bin/ffmpeg.exe'
-    $ffmpegHash = if (Test-Path -LiteralPath $ffmpegPath) {
-        (Get-FileHash -LiteralPath $ffmpegPath -Algorithm SHA256).Hash
+    $ffmpegStamp = if (Test-Path -LiteralPath $ffmpegPath) {
+        $ffmpegItem = Get-Item -LiteralPath $ffmpegPath
+        "$($ffmpegItem.Length):$($ffmpegItem.LastWriteTimeUtc.Ticks)"
     } else {
         'missing'
     }
@@ -96,15 +97,12 @@ function Get-TestCacheKey {
         'missing'
     }
     $sdk = (& dotnet --version).Trim()
-    $material = "tree=$tree`nfilter=$FilterKey`nffmpeg=$ffmpegHash`ngeneration=$generationHash`ndotenv=$dotEnvHash`nsdk=$sdk"
+    $material = "tree=$tree`nfilter=$FilterKey`nffmpeg=$ffmpegStamp`ngeneration=$generationHash`ndotenv=$dotEnvHash`nsdk=$sdk"
     return [Convert]::ToHexString(
         [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($material))).ToLowerInvariant()
 }
 
 $paths = Initialize-BuildEnv -EntryPoint 'test'
-Remove-BuildChildren -Root (Join-Path $paths.Scratch 'test-run')
-Remove-BuildChildren -Root $paths.Temp
-Get-ChildItem -Path (Join-Path $paths.Scratch 'bin') -Filter '*_wpftmp' -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 $repo = $paths.Repo
 $solution = Join-Path $repo 'StoneText.slnx'
 
@@ -169,6 +167,10 @@ if ($null -ne $cacheHitAt) {
     Write-Host "tests passed. (cached green run for this exact tree at $($cacheHitAt.ToString('o')); use -NoCache to rerun)"
     return
 }
+
+Remove-BuildChildren -Root (Join-Path $paths.Scratch 'test-run')
+Remove-BuildChildren -Root $paths.Temp
+Get-ChildItem -Path (Join-Path $paths.Scratch 'bin') -Filter '*_wpftmp' -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
 Invoke-Child -Name 'build' -FilePath 'dotnet' -ArgumentList @('build', $solution, '-c', 'Debug') `
     -WorkingDirectory $repo -DeadlineSeconds 900 | Out-Null

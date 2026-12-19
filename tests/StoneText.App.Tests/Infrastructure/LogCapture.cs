@@ -7,34 +7,20 @@ using Serilog.Events;
 namespace StoneText.App.Tests.Infrastructure;
 
 /// <summary>
-/// Captures Serilog events written by product code under test and restores the previous process
-/// logger on disposal. Product types hold their context logger in a static field, so the test
-/// assembly installs one forwarding logger at module load; every captured static field writes
-/// through that logger, and a capture swaps only the sink it forwards to.
+/// Captures Serilog events written by product code under test in the current async execution
+/// context. Product types hold their context logger in a static field, so the test assembly
+/// installs one forwarding gateway at module load; each capture binds an AsyncLocal sink so
+/// parallel test classes never cross-talk.
 /// </summary>
 public sealed class LogCapture : IDisposable
 {
-    private readonly ILogger _previous;
     private readonly ILogEventSink? _previousRelay;
     private readonly InMemoryLogSink _sink = new();
     private bool _disposed;
 
     public LogCapture()
     {
-        _previous = Log.Logger;
         _previousRelay = LogCaptureRelay.Swap(_sink);
-        try
-        {
-            // The relay gateway stays installed for the whole test run. A product type that first
-            // loads while a capture is active must capture that stable logger, not this test's
-            // logger, because the static field outlives the capture.
-            Log.Logger = LogCaptureRelay.Gateway;
-        }
-        catch
-        {
-            LogCaptureRelay.Swap(_previousRelay);
-            throw;
-        }
     }
 
     public IReadOnlyList<LogEvent> Events => _sink.Events;
@@ -55,7 +41,6 @@ public sealed class LogCapture : IDisposable
         if (_disposed)
             return;
         _disposed = true;
-        Log.Logger = _previous;
         LogCaptureRelay.Swap(_previousRelay);
     }
 
@@ -94,10 +79,15 @@ internal static class LogCaptureRelay
 
     private sealed class RelaySink : ILogEventSink
     {
-        private ILogEventSink? _next;
+        private readonly AsyncLocal<ILogEventSink?> _current = new();
 
-        public void Emit(LogEvent logEvent) => Volatile.Read(ref _next)?.Emit(logEvent);
+        public void Emit(LogEvent logEvent) => _current.Value?.Emit(logEvent);
 
-        public ILogEventSink? Swap(ILogEventSink? next) => Interlocked.Exchange(ref _next, next);
+        public ILogEventSink? Swap(ILogEventSink? next)
+        {
+            ILogEventSink? previous = _current.Value;
+            _current.Value = next;
+            return previous;
+        }
     }
 }
