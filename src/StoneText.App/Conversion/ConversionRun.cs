@@ -52,6 +52,7 @@ internal sealed partial class ConversionRun
     private readonly PronunciationLexicon _lexicon;
     private readonly Func<ISynthesisTranscriber?>? _createTranscriber;
     private readonly VerifySynthesisMode _verifySynthesis;
+    private readonly IReadOnlyDictionary<string, double?>? _speeds;
 
     private readonly object _commitLock = new();
     private readonly object _committedCallbackLock = new();
@@ -78,7 +79,8 @@ internal sealed partial class ConversionRun
         Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
         Action<FallbackChange>? fallbackChanged = null,
         Func<ISynthesisTranscriber?>? createTranscriber = null,
-        VerifySynthesisMode verifySynthesis = VerifySynthesisMode.Off)
+        VerifySynthesisMode verifySynthesis = VerifySynthesisMode.Off,
+        IReadOnlyDictionary<string, double?>? speeds = null)
     {
         _providers = providers;
         _chunks = chunks;
@@ -98,6 +100,7 @@ internal sealed partial class ConversionRun
         _lexicon = lexicon ?? PronunciationLexicon.Empty;
         _createTranscriber = createTranscriber;
         _verifySynthesis = verifySynthesis;
+        _speeds = speeds;
         // The validation materialized these chunks, so every one already matches its snapshot
         // chunk. A committed index is never dispatched again, and the returned and reported
         // commit counts include it, so the run covers the whole snapshot even though it only

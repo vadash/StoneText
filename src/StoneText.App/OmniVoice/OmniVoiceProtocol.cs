@@ -57,7 +57,8 @@ internal static class OmniVoiceProtocol
         string destinationPath,
         string? anchorPath = null,
         int? seed = null,
-        string? language = null) =>
+        string? language = null,
+        double? speed = null) =>
         JsonSerializer.Serialize(new
         {
             protocol = Version,
@@ -69,6 +70,7 @@ internal static class OmniVoiceProtocol
             anchor_path = anchorPath,
             seed,
             language,
+            speed,
             dest = destinationPath,
         }, RequestOptions);
 
@@ -86,7 +88,8 @@ internal static class OmniVoiceProtocol
         string refText,
         string destinationPath,
         int? seed = null,
-        string? language = null) =>
+        string? language = null,
+        double? speed = null) =>
         JsonSerializer.Serialize(new
         {
             protocol = Version,
@@ -98,6 +101,7 @@ internal static class OmniVoiceProtocol
             ref_text = refText,
             seed,
             language,
+            speed,
             dest = destinationPath,
         }, RequestOptions);
 

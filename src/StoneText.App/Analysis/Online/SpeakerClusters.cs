@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using StoneText.App.Analysis;
+using StoneText.App.Speech;
 
 namespace StoneText.App.Analysis.Online;
 
@@ -14,6 +15,7 @@ internal sealed class SpeakerCluster
 {
     private readonly List<StageOneOccurrence> _occurrences = [];
     private readonly HashSet<int> _blockIndices = [];
+    private readonly Dictionary<VoiceAge, int> _agePassages = [];
     private int _malePassages;
     private int _femalePassages;
 
@@ -56,6 +58,35 @@ internal sealed class SpeakerCluster
         : _femalePassages > _malePassages ? "female"
         : "unknown";
 
+    /// <summary>
+    /// The coarse age bucket carrying more passages across the cluster, else unknown. Buckets
+    /// are weighted by each occurrence's sentence count like the gender consensus, and a strict
+    /// tie for the lead is unknown.
+    /// </summary>
+    internal string ConsensusAge
+    {
+        get
+        {
+            VoiceAge best = VoiceAge.Unknown;
+            int bestCount = 0;
+            bool tied = false;
+            foreach ((VoiceAge bucket, int count) in _agePassages)
+            {
+                if (count > bestCount)
+                {
+                    best = bucket;
+                    bestCount = count;
+                    tied = false;
+                }
+                else if (count == bestCount && count > 0)
+                {
+                    tied = true;
+                }
+            }
+            return VoiceAgeText.Word(tied || bestCount == 0 ? VoiceAge.Unknown : best);
+        }
+    }
+
     internal void Add(StageOneOccurrence occurrence, int readingOrdinal)
     {
         _occurrences.Add(occurrence);
@@ -73,6 +104,11 @@ internal sealed class SpeakerCluster
             {
                 _femalePassages += occurrence.SentenceIndices.Count;
             }
+        }
+        VoiceAge bucket = VoiceAgeText.Parse(occurrence.Age);
+        if (bucket != VoiceAge.Unknown)
+        {
+            _agePassages[bucket] = _agePassages.GetValueOrDefault(bucket) + occurrence.SentenceIndices.Count;
         }
     }
 
@@ -228,7 +264,8 @@ internal static class SpeakerClusters
         {
             SpeakerCluster cluster = draft.Cluster;
             string characterId = draft.CharacterId;
-            string gender = cluster.IsSystem ? "female" : cluster.ConsensusGender;
+            string gender = cluster.IsSystem ? "unknown" : cluster.ConsensusGender;
+            string age = cluster.IsSystem ? "unknown" : cluster.ConsensusAge;
             rows.Add(new CharacterReview(
                 characterId,
                 draft.DisplayName,
@@ -239,7 +276,8 @@ internal static class SpeakerClusters
                 [characterId],
                 NoPronouns,
                 new Dictionary<string, string>(StringComparer.Ordinal) { [characterId] = gender },
-                NoOverrides));
+                NoOverrides,
+                new Dictionary<string, string>(StringComparer.Ordinal) { [characterId] = age }));
         }
 
         if (rows.Count == 0)

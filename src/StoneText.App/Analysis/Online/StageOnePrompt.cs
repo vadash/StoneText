@@ -47,6 +47,7 @@ method:
 * rank, honorific, or title prefix (e.g., "Captain", "Princess") -> omit prefix from "name" and list the titled form in "aliases".
 * "aliases": other personal names, rarer surnames, or titled forms for the same speaker, excluding "name".
 * "gender": strictly "male", "female", or "unknown".
+* "age": strictly "child", "young", "adult", "elderly", or "unknown" (the apparent age bucket the text evidences; "unknown" when it evidences none).
 * "viewpoint": true only for the first-person "I" narrator of the block, otherwise false.
 * "proper": true for a personal proper name or an established capitalized family moniker used as a character's name (e.g., "Keith", "Grant", "Mom"), even for the "I" narrator; false for an unnamed role, profession, bare rank or title ("Manager", "Captain", "Guard", "Onlookers"), "Protagonist", and system labels.
 """;
@@ -60,6 +61,7 @@ method:
       "name": "Best Name",
       "aliases": ["Other Name", "Titled Name"],
       "gender": "male",
+      "age": "adult",
       "viewpoint": false,
       "proper": true
     }
@@ -94,6 +96,7 @@ Grant folded his hands in his lap.
       "name": "Grant",
       "aliases": [],
       "gender": "male",
+      "age": "adult",
       "viewpoint": false,
       "proper": true
     },

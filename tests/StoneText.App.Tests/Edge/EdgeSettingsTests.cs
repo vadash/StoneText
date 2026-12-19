@@ -5,9 +5,9 @@ using Xunit;
 namespace StoneText.App.Tests.Edge;
 
 /// <summary>
-/// v1 supports provider defaults only: any non-default setting is a typed invalid request
-/// rejected before any worker starts — never ignored, never translated into an invented
-/// equivalent. Valid requests synthesize through the real fixture worker.
+/// Unsupported settings are a typed invalid request rejected before any worker starts — never
+/// ignored, never translated into an invented equivalent. A speed factor in 0.85..1.25 is the
+/// one supported control and synthesizes through the real fixture worker.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class EdgeSettingsTests
@@ -25,7 +25,7 @@ public sealed class EdgeSettingsTests
         // request below therefore proves rejection happens before any worker starts.
         options = options with { PythonExecutable = Path.Combine(options.WorkingDirectory, "absent", "python.exe") };
         using var provider = new EdgeProvider(options);
-        var settings = new TtsSynthesisSettings { Rate = "+10%" };
+        var settings = new TtsSynthesisSettings { Volume = "+10%" };
 
         TtsFailedException failure = Assert.Throws<TtsFailedException>(
             () => provider.Synthesize(Request(options), settings, CancellationToken.None));

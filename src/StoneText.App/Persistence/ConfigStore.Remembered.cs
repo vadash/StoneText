@@ -15,6 +15,7 @@ public static partial class ConfigStore
         "fallback-female",
         "fallback-male",
         "unknown-speaker",
+        "system",
     };
 
     private static object[] RememberedVoiceDocuments(IReadOnlyList<RememberedVoice> voices)
@@ -52,7 +53,7 @@ public static partial class ConfigStore
             string role = RequireRememberedText(entry, path, index, "role");
             if (!RememberedRoleKeys.Contains(role))
                 throw new BootstrapFailedException(
-                    $"{path}: remembered_voices[{index}].role must be one of narrator, fallback-female, fallback-male, or unknown-speaker, not '{role}'.");
+                    $"{path}: remembered_voices[{index}].role must be one of narrator, fallback-female, fallback-male, unknown-speaker, or system, not '{role}'.");
             if (!roles.Add(role))
                 throw new BootstrapFailedException(
                     $"{path}: remembered_voices[{index}].role repeats '{role}'; one voice is remembered per role.");

@@ -66,9 +66,14 @@ public sealed partial class BookWorkflow
     /// choices' exclusions and bans, so it never plans a holder onto a voice this pass excludes.
     /// The user's new choice and every unaffected assignment never move.
     /// </summary>
-    public void AssignVoice(CastRole role, VoiceReference voice, CastingChoices choices)
+    public void AssignVoice(CastRole role, VoiceReference voice, CastingChoices choices, double? speed = null)
     {
         ArgumentNullException.ThrowIfNull(choices);
+        if (speed is { } factor && (!double.IsFinite(factor) || factor < TtsSynthesisSettings.MinSpeed || factor > TtsSynthesisSettings.MaxSpeed))
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(speed), factor, "The per-role speed must be between 0.85 and 1.25.");
+        }
         _state.RequireUnlocked("Assigning a voice");
         _state.Update(facts =>
         {
@@ -89,7 +94,7 @@ public sealed partial class BookWorkflow
                 facts.Assignments.Remove(holder!.RoleKey);
                 facts.CastingNotes.Remove(holder.RoleKey);
             }
-            facts.Assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
+            facts.Assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual, speed);
             facts.CastingNotes.Remove(role.RoleKey);
             RepairAutomaticHoldersOf(facts, voice, choices);
             ReconcileCarriedRow(facts, role.RoleKey, voice);
@@ -308,13 +313,17 @@ public sealed partial class BookWorkflow
         {
             roles.AddRange(analysis.Characters.Select(character => new CastRole(
                 CastRoleKind.Character, character.CharacterId, character.DisplayName,
-                character.PassageCount, character.Preference, character.PreferenceSource)));
+                character.PassageCount, character.Preference, character.PreferenceSource,
+                Age: character.Age,
+                Speed: facts.Assignments.TryGetValue(character.CharacterId, out CastAssignment? held) ? held.Speed : null)));
         }
         else
         {
             roles.AddRange(facts.RestoredCharacters.Select(character => new CastRole(
                 CastRoleKind.Character, character.CharacterId, character.DisplayName,
-                character.PassageCount, character.Preference)));
+                character.PassageCount, character.Preference,
+                Age: VoiceAgeText.Parse(character.Age),
+                Speed: facts.Assignments.TryGetValue(character.CharacterId, out CastAssignment? held) ? held.Speed : null)));
         }
         return roles;
     }

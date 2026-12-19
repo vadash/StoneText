@@ -23,7 +23,10 @@ public enum CastRoleKind
 /// One speaking role of the book's cast. The narrator, the two fallback roles, and the one
 /// unknown speaker are always present and carry no casting preference; characters follow in the
 /// canonical review ranking with their dialogue-passage count and current casting preference.
-/// Role identity across renames and preference edits is the kind plus the character id.
+/// Role identity across renames and preference edits is the kind plus the character id. A
+/// character's coarse age bucket travels with the role so automatic casting can prefer a
+/// matching voice age, and an optional per-role speed factor (0.85..1.25, null or 1.0 for the
+/// provider default) travels with it into the frozen conversion.
 /// </summary>
 public sealed record CastRole(
     CastRoleKind Kind,
@@ -31,7 +34,9 @@ public sealed record CastRole(
     string DisplayName,
     int PassageCount,
     CastingPreference? Preference,
-    PreferenceSource PreferenceSource = PreferenceSource.None)
+    PreferenceSource PreferenceSource = PreferenceSource.None,
+    VoiceAge Age = VoiceAge.Unknown,
+    double? Speed = null)
 {
     internal string RoleKey => Kind switch
     {
@@ -81,8 +86,10 @@ public sealed record AutoCastResult(int FilledCount, int BlockedCount, IReadOnly
 /// </summary>
 public sealed record RandomizeOffer(AutoCastResult Plan, bool Changes);
 
-/// <summary>The voice assignment held for one speaking role: provider-qualified identity plus provenance.</summary>
-public sealed record CastAssignment(VoiceReference Voice, VoiceProvenance Provenance);
+/// <summary>The voice assignment held for one speaking role: provider-qualified identity plus
+/// provenance, and the optional per-role speed factor (0.85..1.25; null or 1.0 is the provider
+/// default and freezes and synthesizes exactly as no speed was set).</summary>
+public sealed record CastAssignment(VoiceReference Voice, VoiceProvenance Provenance, double? Speed = null);
 
 /// <summary>
 /// The cast carry-over rule a successful analysis applies. The cast the previous analysis planned
@@ -108,7 +115,8 @@ internal static class CastReset
     }
 
     /// <summary>
-    /// Applies each static role's remembered voice to the kept manual assignments. A role that
+    /// Applies each static role's remembered voice (and the System character's, under the
+    /// "system" key) to the kept manual assignments. A role that
     /// already kept a manual choice is left alone; a remembered voice the catalog no longer carries
     /// leaves its role unassigned. A fallback row additionally obeys the manual-pick rule, so a
     /// remembered voice it could not be given by hand leaves it unassigned too. When another kept
@@ -129,10 +137,14 @@ internal static class CastReset
         var assignments = new Dictionary<string, CastAssignment>(kept, StringComparer.Ordinal);
         foreach (CastRole role in roles)
         {
-            if (role.Kind == CastRoleKind.Character || assignments.ContainsKey(role.RoleKey))
+            bool isSystemCharacter = role.Kind == CastRoleKind.Character
+                && (string.Equals(role.DisplayName, "System", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(role.CharacterId, "System", StringComparison.OrdinalIgnoreCase));
+            if ((role.Kind == CastRoleKind.Character && !isSystemCharacter) || assignments.ContainsKey(role.RoleKey))
                 continue;
             RememberedVoice? choice = remembered.FirstOrDefault(candidate =>
-                string.Equals(candidate.RoleKey, role.RoleKey, StringComparison.Ordinal));
+                string.Equals(candidate.RoleKey, role.RoleKey, StringComparison.Ordinal)
+                || (isSystemCharacter && string.Equals(candidate.RoleKey, "system", StringComparison.Ordinal)));
             if (choice is null)
                 continue;
             var voice = new VoiceReference(choice.Provider, choice.VoiceId);

@@ -11,8 +11,10 @@ namespace StoneText.App.Workflow;
 /// candidates and their voices are reserved: no automatic pass may place a reserved voice on a
 /// character. Characters are served by descending dialogue-passage count through a maximum
 /// bipartite matching, so a character takes a distinct unused eligible voice whenever a complete
-/// distinct assignment exists; a character left unmatched takes the least-used eligible voice, so
-/// a repeated voice begins only once the unused ones are exhausted. A carried automatic voice is a
+/// distinct assignment exists; a character left unmatched reuses the eligible voice whose
+/// current holders it least co-occurs with — then the least-used — so a repeated voice begins
+/// only once the unused ones are exhausted and never lands on a scene partner while an outside
+/// voice remains. A carried automatic voice is a
 /// hint: its character ranks it first and reuses it, while a hint another character already holds
 /// yields to that holder. Eligible pools are built once per casting preference and shared by every
 /// candidate with that preference. The same round over the same inputs yields the same plan: no
@@ -48,16 +50,18 @@ internal static class AutomaticCasting
     /// instead of re-ranking on every matching step, and neither phase mutates it.
     ///
     /// Phase A is a priority-ordered maximum matching: candidates in descending dialogue-passage
-    /// count, then identity, then role key; each candidate's voices in round rank, then provider,
-    /// then voice id, with its carried hint first. Kuhn's augmenting paths match as many characters
+    /// count, then identity, then role key; each candidate's voices in age tier, then round rank,
+    /// then provider, then voice id, with its carried hint first. Kuhn's augmenting paths match as many characters
     /// as possible to voices no non-candidate role holds. A candidate never displaces the holder of
     /// its own hint: it skips that voice and takes its next ranked voice instead. A carried hint
     /// stays with its holder when the later candidate has another eligible voice to take, because
     /// a carried row yields its voice only to a higher-priority row that already holds it or to a
     /// row the hint alone can serve. Phase B gives every unmatched candidate its carried hint when
-    /// the eligible pool holds it; otherwise the eligible voice with the lowest usage count, where
-    /// the counts start from the non-candidate holders and include the phase-A matches, and ties
-    /// break by round rank, provider, and voice id. A carried hint outside the candidate's pool
+    /// the eligible pool holds it; otherwise the eligible voice minimizing co-occurrence with the
+    /// characters holding it (dialogue turns within five passages in the same chapter), then age
+    /// tier, then the lowest usage count, where the counts start from the non-candidate holders
+    /// and include the phase-A matches, and ties break by round rank, provider, and voice id. A
+    /// carried hint outside the candidate's pool
     /// falls back to those ordinary rules. Only a candidate whose eligible pool is empty blocks,
     /// because every other candidate can reuse a voice. A null catalog blocks every candidate,
     /// because without a catalog there is nothing to offer.
@@ -96,17 +100,39 @@ internal static class AutomaticCasting
             usage[assignment.Voice] = usage.GetValueOrDefault(assignment.Voice) + 1;
         }
 
-        CastingPreference[] preferences =
-            [.. ordered.Select(role => role.Preference ?? CastingPreference.Unrestricted).Distinct()];
-        IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> sharedPools =
-            CastingEligibility.Pools(catalog, preferences, pass);
+        var ages = new Dictionary<VoiceReference, VoiceAge>();
+        foreach (VoiceCatalogRecord record in catalog.Records)
+            ages.TryAdd(record.Reference, record.Age);
+        var sharedPools = new Dictionary<(CastingPreference Preference, bool IsChild), IReadOnlyList<VoiceReference>>();
+        foreach ((CastingPreference preference, bool isChild) in ordered
+            .Select(role => (
+                role.Preference ?? CastingPreference.Unrestricted,
+                role.Age == VoiceAge.Child))
+            .Distinct())
+        {
+            sharedPools[(preference, isChild)] = CastingEligibility.PoolsForAge(
+                catalog,
+                [preference],
+                pass,
+                isChild ? VoiceAge.Child : VoiceAge.Unknown)[preference];
+        }
         IReadOnlyList<VoiceReference>[] pools =
-            [.. ordered.Select(role => sharedPools[role.Preference ?? CastingPreference.Unrestricted])];
+            [.. ordered.Select(role => sharedPools[(
+                role.Preference ?? CastingPreference.Unrestricted,
+                role.Age == VoiceAge.Child)])];
         VoiceReference?[] hints =
             [.. ordered.Select(role =>
                 pass.CarriedHints.TryGetValue(role.RoleKey, out VoiceReference? carried) ? carried : null)];
         List<VoiceReference>[] ranked =
-            [.. ordered.Select((role, index) => Ranked(pools[index], role, pass.Round, hints[index]))];
+            [.. ordered.Select((role, index) => Ranked(pools[index], role, pass.Round, hints[index], ages))];
+        Dictionary<(string, string), int> cooccurrence = Cooccurrence(analysis);
+        var holdersByVoice = new Dictionary<VoiceReference, List<string>>();
+        foreach ((string roleKey, CastAssignment assignment) in assignments)
+        {
+            if (candidateKeys.Contains(roleKey))
+                continue;
+            AddHolder(holdersByVoice, assignment.Voice, roleKey);
+        }
         VoiceReference?[] matched = new VoiceReference?[ordered.Count];
         var owner = new Dictionary<VoiceReference, int>();
         for (int index = 0; index < ordered.Count; index++)
@@ -124,6 +150,7 @@ internal static class AutomaticCasting
             {
                 filled.Add((role, voice));
                 usage[voice] = usage.GetValueOrDefault(voice) + 1;
+                AddHolder(holdersByVoice, voice, role.CharacterId ?? role.RoleKey);
                 continue;
             }
             if (pools[index].Count == 0)
@@ -139,9 +166,10 @@ internal static class AutomaticCasting
             VoiceReference? hint = hints[index];
             VoiceReference chosen = hint is not null && pools[index].Contains(hint)
                 ? hint
-                : LeastUsed(ranked[index], usage);
+                : LeastCooccurring(ranked[index], role, ages, usage, cooccurrence, holdersByVoice);
             filled.Add((role, chosen));
             usage[chosen] = usage.GetValueOrDefault(chosen) + 1;
+            AddHolder(holdersByVoice, chosen, role.CharacterId ?? role.RoleKey);
         }
 
         return new CastingPlan(filled, blocked);
@@ -241,19 +269,28 @@ internal static class AutomaticCasting
             pass);
 
     /// <summary>
-    /// The pool's voices in this round's order: ascending round rank, then provider and voice id as
-    /// the collision tie-break, with the candidate's carried hint first when the pool offers it.
-    /// The rank is stable FNV-1a over the round, the role, the provider, and the voice id, so
-    /// nothing here depends on enumeration order. The result depends only on the pool, the role,
-    /// the round, and the hint, so the plan builds it once per candidate and both phases read it.
+    /// The pool's voices in this round's order: ascending age tier, then round rank, then provider
+    /// and voice id as the collision tie-break, with the candidate's carried hint first when the
+    /// pool offers it. The rank is stable FNV-1a over the round, the role, the provider, and the
+    /// voice id, so nothing here depends on enumeration order. The result depends only on the
+    /// pool, the role, the round, and the hint, so the plan builds it once per candidate and both
+    /// phases read it.
     /// </summary>
     private static List<VoiceReference> Ranked(
-        IReadOnlyCollection<VoiceReference> pool, CastRole role, int round, VoiceReference? hint)
+        IReadOnlyCollection<VoiceReference> pool,
+        CastRole role,
+        int round,
+        VoiceReference? hint,
+        IReadOnlyDictionary<VoiceReference, VoiceAge> ages)
     {
         IEnumerable<VoiceReference> ranked = pool
             .Where(voice => voice != hint)
-            .Select(voice => (Voice: voice, Rank: RoundRank(round, role, voice)))
-            .OrderBy(candidate => candidate.Rank)
+            .Select(voice => (
+                Voice: voice,
+                Tier: CastingEligibility.AgeTier(role.Age, ages.GetValueOrDefault(voice)),
+                Rank: RoundRank(round, role, voice)))
+            .OrderBy(candidate => candidate.Tier)
+            .ThenBy(candidate => candidate.Rank)
             .ThenBy(candidate => candidate.Voice.Provider, StringComparer.Ordinal)
             .ThenBy(candidate => candidate.Voice.VoiceId, StringComparer.Ordinal)
             .Select(candidate => candidate.Voice);
@@ -261,25 +298,102 @@ internal static class AutomaticCasting
     }
 
     /// <summary>
-    /// The eligible voice with the lowest usage count, so a repeated voice spreads across the
-    /// least-used candidates first; ties break by round rank, provider, and voice id, which is the
-    /// order the candidate's precomputed rank list already carries.
+    /// The dialogue co-occurrence weights: for every pair of attributed passages within five
+    /// turns of each other in the same chapter, one count for that unordered character pair.
+    /// Unattributed passages occupy a turn in the window but are never a node, and a character
+    /// never co-occurs with itself. The sequence is the analysis's deterministic passage order,
+    /// so the same analysis always builds the same matrix.
     /// </summary>
-    private static VoiceReference LeastUsed(
-        List<VoiceReference> ranked, IReadOnlyDictionary<VoiceReference, int> usage)
+    private static Dictionary<(string, string), int> Cooccurrence(AnalysisResult analysis)
     {
-        VoiceReference least = ranked[0];
-        int leastCount = usage.GetValueOrDefault(least);
-        for (int index = 1; index < ranked.Count && leastCount > 0; index++)
+        IReadOnlyList<DialoguePassage> passages = analysis.DialoguePassages();
+        var weights = new Dictionary<(string, string), int>();
+        for (int index = 0; index < passages.Count; index++)
         {
-            int count = usage.GetValueOrDefault(ranked[index]);
-            if (count < leastCount)
+            string? left = passages[index].CharacterId;
+            if (left is null)
+                continue;
+            int limit = Math.Min(passages.Count - 1, index + 5);
+            for (int other = index + 1; other <= limit; other++)
             {
-                least = ranked[index];
-                leastCount = count;
+                if (passages[other].Span.SpineIndex != passages[index].Span.SpineIndex)
+                    break;
+                string? right = passages[other].CharacterId;
+                if (right is null || string.Equals(left, right, StringComparison.Ordinal))
+                    continue;
+                (string, string) key = string.CompareOrdinal(left, right) < 0 ? (left, right) : (right, left);
+                weights[key] = weights.GetValueOrDefault(key) + 1;
             }
         }
-        return least;
+        return weights;
+    }
+
+
+    private static void AddHolder(
+        Dictionary<VoiceReference, List<string>> holdersByVoice, VoiceReference voice, string characterKey)
+    {
+        if (!holdersByVoice.TryGetValue(voice, out List<string>? holders))
+            holdersByVoice[voice] = [characterKey];
+        else
+            holders.Add(characterKey);
+    }
+
+    /// <summary>
+    /// The reuse pick Phase B takes when no hint applies: the eligible voice minimizing the
+    /// summed co-occurrence weight against every character currently holding it, then age tier,
+    /// then the lowest usage count, with ties keeping the precomputed rank order. Two characters
+    /// who speak in the same scene window therefore never share a voice while any voice held
+    /// outside that window (or unused) remains in the pool.
+    /// </summary>
+    private static VoiceReference LeastCooccurring(
+        List<VoiceReference> ranked,
+        CastRole role,
+        IReadOnlyDictionary<VoiceReference, VoiceAge> ages,
+        IReadOnlyDictionary<VoiceReference, int> usage,
+        IReadOnlyDictionary<(string, string), int> cooccurrence,
+        IReadOnlyDictionary<VoiceReference, List<string>> holdersByVoice)
+    {
+        string self = role.CharacterId ?? role.RoleKey;
+        VoiceReference best = ranked[0];
+        int bestWeight = CooccurrenceWeight(self, best, cooccurrence, holdersByVoice);
+        int bestTier = CastingEligibility.AgeTier(role.Age, ages.GetValueOrDefault(best));
+        int bestUsage = usage.GetValueOrDefault(best);
+        for (int index = 1; index < ranked.Count; index++)
+        {
+            VoiceReference voice = ranked[index];
+            int weight = CooccurrenceWeight(self, voice, cooccurrence, holdersByVoice);
+            int tier = CastingEligibility.AgeTier(role.Age, ages.GetValueOrDefault(voice));
+            int count = usage.GetValueOrDefault(voice);
+            if (weight < bestWeight
+                || (weight == bestWeight && tier < bestTier)
+                || (weight == bestWeight && tier == bestTier && count < bestUsage))
+            {
+                best = voice;
+                bestWeight = weight;
+                bestTier = tier;
+                bestUsage = count;
+            }
+        }
+        return best;
+    }
+
+    private static int CooccurrenceWeight(
+        string self,
+        VoiceReference voice,
+        IReadOnlyDictionary<(string, string), int> cooccurrence,
+        IReadOnlyDictionary<VoiceReference, List<string>> holdersByVoice)
+    {
+        if (!holdersByVoice.TryGetValue(voice, out List<string>? holders))
+            return 0;
+        int sum = 0;
+        foreach (string holder in holders)
+        {
+            if (string.Equals(holder, self, StringComparison.Ordinal))
+                continue;
+            (string, string) key = string.CompareOrdinal(self, holder) < 0 ? (self, holder) : (holder, self);
+            sum += cooccurrence.GetValueOrDefault(key);
+        }
+        return sum;
     }
 
     private static ulong RoundRank(int round, CastRole role, VoiceReference voice)

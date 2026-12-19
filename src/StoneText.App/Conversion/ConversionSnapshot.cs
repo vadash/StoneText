@@ -98,7 +98,8 @@ internal sealed record ConversionSnapshot(
                 held.Voice.VoiceId,
                 held.Provenance == VoiceProvenance.Manual ? "manual" : "auto",
                 reserved?.Provider,
-                reserved?.VoiceId));
+                reserved?.VoiceId,
+                held.Speed ?? role.Speed));
         }
 
         return new ConversionSnapshot(
@@ -135,7 +136,8 @@ internal sealed record ConversionSnapshot(
                     character.OriginalIds.ToArray(),
                     character.Preference,
                     character.PassageCount,
-                    character.Samples.ToArray()))
+                    character.Samples.ToArray(),
+                    StoneText.App.Speech.VoiceAgeText.Word(character.Age)))
                 .ToArray(),
             assignments,
             castRound,
@@ -194,12 +196,15 @@ internal sealed record SnapshotCharacter(
     IReadOnlyList<string> OriginalIds,
     CastingPreference Preference,
     int PassageCount,
-    IReadOnlyList<string>? Samples = null);
+    IReadOnlyList<string>? Samples = null,
+    string? Age = null);
 
 /// <summary>
 /// One frozen role: the voice it speaks with, and the reserved offline voice it switches to when
 /// that voice's online provider fails twice. The reservation is null for a role whose voice needs
-/// no network and for the two fallback rows themselves.
+/// no network and for the two fallback rows themselves. Speed is the role's frozen speed factor:
+/// additive and nullable, so a checkpoint written before it existed reads null (the provider
+/// default) and resumes with the historical audio settings.
 /// </summary>
 internal sealed record SnapshotAssignment(
     string Role,
@@ -208,7 +213,8 @@ internal sealed record SnapshotAssignment(
     string VoiceId,
     string Provenance,
     string? FallbackProvider = null,
-    string? FallbackVoiceId = null)
+    string? FallbackVoiceId = null,
+    double? Speed = null)
 {
     /// <summary>The reserved offline voice, or null when this role has none.</summary>
     public VoiceReference? Fallback =>

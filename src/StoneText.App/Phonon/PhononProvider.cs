@@ -129,10 +129,13 @@ internal sealed class PhononProvider : ITtsProvider
                 $"Phonon synthesis needs a {ProviderId} voice reference, got provider '{request.Voice.Provider}'.",
                 TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
-        if (settings != TtsSynthesisSettings.Default)
+        if (settings.Volume is not null
+            || settings.Pitch is not null
+            || !settings.TryEffectiveSpeed(out double? speedFactor)
+            || speedFactor is { } spoken && spoken != 1.0)
         {
             throw new TtsFailedException(
-                "Phonon synthesis supports provider defaults only: ptts takes no rate, volume, or pitch control.",
+                "Phonon synthesis supports provider defaults only: ptts takes no rate, volume, or pitch control, so a non-default speed is rejected instead of ignored.",
                 TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
         if (string.IsNullOrWhiteSpace(request.Text))

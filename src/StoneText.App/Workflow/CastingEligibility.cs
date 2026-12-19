@@ -72,7 +72,19 @@ internal static class CastingEligibility
     internal static IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> Pools(
         TtsCatalogResult? catalog,
         IReadOnlyCollection<CastingPreference> preferences,
-        CastingPass pass)
+        CastingPass pass) => PoolsForAge(catalog, preferences, pass, VoiceAge.Unknown);
+
+    /// <summary>
+    /// The eligible pools for one role age bucket. The one hard age rule lives here: a child
+    /// voice never enters a non-child role's pool, so no automatic phase can place one there,
+    /// while a child role's pool keeps every age and casting ranks the matching bucket first.
+    /// Manual assignment never reads a pool, so it stays unaffected.
+    /// </summary>
+    internal static IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> PoolsForAge(
+        TtsCatalogResult? catalog,
+        IReadOnlyCollection<CastingPreference> preferences,
+        CastingPass pass,
+        VoiceAge roleAge)
     {
         if (catalog is null)
             return new Dictionary<CastingPreference, IReadOnlyList<VoiceReference>>();
@@ -81,10 +93,43 @@ internal static class CastingEligibility
         foreach (CastingPreference preference in preferences.Distinct())
         {
             pools[preference] = EligibleVoices(
-                catalog, preference, pass.Accents, pass.Banned, pass.Reserved, excludedProviders);
+                catalog, preference, pass.Accents, pass.Banned, pass.Reserved, excludedProviders, roleAge);
         }
         return pools;
     }
+
+    /// <summary>
+    /// How strongly a voice age suits a role age, lowest first: the matching bucket first, then
+    /// the graceful widenings (young with adult, adult with young), then unknown, then the
+    /// remaining buckets. A child role ranks child voices first and falls back through unknown
+    /// before the adult buckets. The child-voice exclusion for non-child roles is a pool rule,
+    /// not a tier, so the child tier here only ever ranks inside a child role's pool.
+    /// </summary>
+    internal static int AgeTier(VoiceAge roleAge, VoiceAge voiceAge) => (roleAge, voiceAge) switch
+    {
+        (VoiceAge.Child, VoiceAge.Child) => 0,
+        (VoiceAge.Child, VoiceAge.Unknown) => 1,
+        (VoiceAge.Child, VoiceAge.Young) => 2,
+        (VoiceAge.Child, VoiceAge.Adult) => 3,
+        (VoiceAge.Child, VoiceAge.Elderly) => 4,
+        (VoiceAge.Young, VoiceAge.Young) => 0,
+        (VoiceAge.Young, VoiceAge.Adult) => 1,
+        (VoiceAge.Young, VoiceAge.Unknown) => 2,
+        (VoiceAge.Young, VoiceAge.Elderly) => 3,
+        (VoiceAge.Adult, VoiceAge.Adult) => 0,
+        (VoiceAge.Adult, VoiceAge.Young) => 1,
+        (VoiceAge.Adult, VoiceAge.Unknown) => 2,
+        (VoiceAge.Adult, VoiceAge.Elderly) => 3,
+        (VoiceAge.Elderly, VoiceAge.Elderly) => 0,
+        (VoiceAge.Elderly, VoiceAge.Adult) => 1,
+        (VoiceAge.Elderly, VoiceAge.Unknown) => 2,
+        (VoiceAge.Elderly, VoiceAge.Young) => 3,
+        (VoiceAge.Unknown, VoiceAge.Unknown) => 0,
+        (VoiceAge.Unknown, VoiceAge.Young) => 1,
+        (VoiceAge.Unknown, VoiceAge.Adult) => 2,
+        (VoiceAge.Unknown, VoiceAge.Elderly) => 3,
+        _ => 4,
+    };
 
     /// <summary>
     /// Whether a catalog voice serves the casting preference. A metadata-unknown gender serves
@@ -118,7 +163,8 @@ internal static class CastingEligibility
         VoiceCatalogRecord record,
         CastingPreference preference,
         AccentSelection accents,
-        IReadOnlySet<VoiceReference> banned)
+        IReadOnlySet<VoiceReference> banned,
+        VoiceAge roleAge = VoiceAge.Unknown)
     {
         if (record.Multilingual)
             return $"{record.Reference.VoiceId} is multilingual.";
@@ -128,6 +174,8 @@ internal static class CastingEligibility
             return $"{record.Reference.VoiceId} is outside the accent selection.";
         if (!GenderMatches(record.Gender, preference))
             return $"{record.Reference.VoiceId} does not match the {preference} casting preference.";
+        if (roleAge != VoiceAge.Child && record.Age == VoiceAge.Child)
+            return $"{record.Reference.VoiceId} is a child voice.";
         return null;
     }
 
@@ -153,7 +201,8 @@ internal static class CastingEligibility
         AccentSelection accents,
         IReadOnlySet<VoiceReference> banned,
         IReadOnlySet<VoiceReference> reserved,
-        HashSet<string> excludedProviders)
+        HashSet<string> excludedProviders,
+        VoiceAge roleAge)
     {
         return catalog.Records
             .Where(record => AccentAllows(accents, record))
@@ -162,6 +211,7 @@ internal static class CastingEligibility
             .Where(record => !banned.Contains(record.Reference))
             .Where(record => !reserved.Contains(record.Reference))
             .Where(record => !excludedProviders.Contains(record.Reference.Provider))
+            .Where(record => roleAge == VoiceAge.Child || record.Age != VoiceAge.Child)
             .Select(record => record.Reference)
             .Distinct()
             .ToList();

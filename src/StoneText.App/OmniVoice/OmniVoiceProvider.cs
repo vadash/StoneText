@@ -36,7 +36,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     /// <summary>The one device this provider runs on; it has no CPU mode to fall back to.</summary>
     public const string Device = "cuda";
 
-    private static readonly string[] NoControls = [];
+    private static readonly string[] SpeedControls = ["rate", "speed"];
 
     private static readonly TtsProviderPolicy DeclaredPolicy = new(
         FailureMayBeRetried: true, MayServeAsFallback: true, RequiresFallbackVoices: false);
@@ -85,7 +85,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
             Device: Device,
             RuntimeRevision: _options.RuntimeRevision,
             UsableConcurrency: _options.WorkerCount,
-            SupportedControls: NoControls,
+            SupportedControls: SpeedControls,
             Available: reason is null,
             AvailabilityReason: reason,
             Policy: DeclaredPolicy);
@@ -115,8 +115,9 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
 
     /// <summary>
     /// Synthesizes one text chunk through a resident worker, waiting while every configured worker
-    /// is busy. A foreign voice, non-default settings, blank or oversized text, an unavailable
-    /// runtime, and a voice the catalog does not hold are rejected before a worker starts. The
+    /// is busy. A foreign voice, an unsupported or out-of-range speed, blank or oversized text, an
+    /// unavailable runtime, and a voice the catalog does not hold are rejected before a worker
+    /// starts. The
     /// reported duration is measured from the file the worker wrote, so the provider never reports
     /// a number it did not measure.
     /// </summary>
@@ -129,12 +130,13 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
                 $"OmniVoice synthesis needs an {ProviderId} voice reference, got provider '{request.Voice.Provider}'.",
                 TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
-        if (settings != TtsSynthesisSettings.Default)
+        if (settings.Volume is not null || settings.Pitch is not null || !settings.TryEffectiveSpeed(out double? speedFactor))
         {
             throw new TtsFailedException(
-                "OmniVoice synthesis supports provider defaults only; the worker takes no rate, volume, or pitch control.",
+                $"OmniVoice synthesis supports a speed factor in {TtsSynthesisSettings.MinSpeed}..{TtsSynthesisSettings.MaxSpeed} only; volume and pitch have no control.",
                 TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
+        double? speed = speedFactor is { } factor && factor != 1.0 ? factor : null;
         if (string.IsNullOrWhiteSpace(request.Text))
         {
             throw new TtsFailedException(
@@ -165,7 +167,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
         {
             anchorPath = AnchorPath(request.AnchorDirectory, row.VoiceId);
             requestLine = OmniVoiceProtocol.SynthesizeRequest(
-                correlationId, row.VoiceId, request.Text, row.Design, destination, anchorPath, seed, language);
+                correlationId, row.VoiceId, request.Text, row.Design, destination, anchorPath, seed, language, speed);
         }
         else
         {
@@ -186,7 +188,8 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
                 clip.Transcript,
                 destination,
                 seed,
-                language);
+                language,
+                speed);
         }
 
         SemaphoreSlim? anchorLock = null;

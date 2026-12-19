@@ -100,7 +100,8 @@ internal static class CustomVoiceCatalog
             SourceRevision: revision,
             Available: true,
             ProblemReason: damage.Length == 0 ? null : damage,
-            AccentCode: package.Metadata.AccentCode);
+            AccentCode: package.Metadata.AccentCode,
+            Age: VoiceAgeText.Parse(package.Metadata.Age));
     }
 
     private static VoiceCatalogRecord Unavailable(

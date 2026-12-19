@@ -234,6 +234,9 @@ async def run_catalog(correlation_id, protocol_stream):
     )
 
 
+RATE_PATTERN = re.compile(r"^([+-]?\d+(?:\.\d+)?)%$")
+
+
 def validate_synthesize_request(request):
     voice = request.get("voice")
     text = request.get("text")
@@ -245,14 +248,22 @@ def validate_synthesize_request(request):
         raise OperationFailure(
             "invalid_request", "text chunk is %d characters; the limit is %d" % (len(text), MAX_TEXT_CHARS)
         )
-    return voice, text, dest
+    rate = request.get("rate")
+    if rate is not None:
+        match = RATE_PATTERN.match(rate) if isinstance(rate, str) else None
+        if match is None:
+            raise OperationFailure("invalid_request", "rate must be a percent such as '+10%'")
+        factor = 1.0 + float(match.group(1)) / 100.0
+        if not 0.85 <= factor <= 1.25:
+            raise OperationFailure("invalid_request", "rate factor %s is outside 0.85..1.25" % factor)
+    return voice, text, dest, rate
 
 
 async def run_synthesize(request, correlation_id, protocol_stream):
     import edge_tts
 
     apply_forced_outage_hooks()
-    voice, text, dest = validate_synthesize_request(request)
+    voice, text, dest, rate = validate_synthesize_request(request)
     # The destination is committed atomically: the stream writes a sibling temporary file and
     # a completed os.replace publishes it, so the destination never holds partial audio.
     part = dest + ".part"
@@ -263,7 +274,8 @@ async def run_synthesize(request, correlation_id, protocol_stream):
         raise OperationFailure("local_output", "could not open the output file: %s" % error) from None
     try:
         try:
-            communicate = edge_tts.Communicate(text, normalize_voice_name(voice))
+            communicate_kwargs = {"rate": rate} if rate else {}
+            communicate = edge_tts.Communicate(text, normalize_voice_name(voice), **communicate_kwargs)
             # The async stream is the real cancellation path: task.cancel() interrupts the
             # websocket read here. asyncio.CancelledError is not an Exception subclass, so it
             # passes this handler untouched. The sync save()/run() wrappers leave an

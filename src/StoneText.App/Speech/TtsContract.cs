@@ -197,7 +197,8 @@ public sealed record TtsProviderPolicy(
 /// <summary>The TTS provider description: stable id, online requirement, the application chunk
 /// limit, the native audio format the provider writes, the device the provider runs on (null when
 /// it has none), the runtime revision its synthesis identity records, usable concurrency (how many
-/// requests the provider runs at once), the supported synthesis controls (none in v1),
+/// requests the provider runs at once), the supported synthesis controls (rate and speed
+/// where the provider declares them),
 /// availability with a reason, and the retry and fallback facts the provider declares.
 /// <see cref="OnlineRequired"/> is a fact about network access only. <see cref="Policy"/> is the
 /// provider's own declaration of whether its failures may be retried, whether its voices may
@@ -222,21 +223,77 @@ public sealed record TtsProviderDescription(
     TtsProviderPolicy Policy);
 
 /// <summary>
-/// Synthesis settings. v1 supports provider defaults only; any non-default value is rejected as
-/// an invalid request, never ignored or translated into an invented equivalent.
+/// Synthesis settings. Speed is the one supported control: a factor in 0.85..1.25, spelled
+/// either as <see cref="Speed"/> or as a percent <see cref="Rate"/> such as "+10%". A factor of
+/// 1.0 or null is the provider default and behaves exactly as no setting. Volume and pitch stay
+/// unsupported, and an out-of-range or malformed speed is rejected as an invalid request by the
+/// provider, never ignored or translated into an invented equivalent.
 /// </summary>
 public sealed record TtsSynthesisSettings
 {
+    internal const double MinSpeed = 0.85;
+
+    internal const double MaxSpeed = 1.25;
+
     public static readonly TtsSynthesisSettings Default = new();
 
-    /// <summary>Provider-default when null; any value is rejected in v1.</summary>
+    /// <summary>Provider-default when null. A percent such as "+10%" or "-15%", or a plain
+    /// factor such as "1.1"; only the 0.85..1.25 band resolves.</summary>
     public string? Rate { get; init; }
 
-    /// <summary>Provider-default when null; any value is rejected in v1.</summary>
+    /// <summary>Provider-default when null; any value is unsupported.</summary>
     public string? Volume { get; init; }
 
-    /// <summary>Provider-default when null; any value is rejected in v1.</summary>
+    /// <summary>Provider-default when null; any value is unsupported.</summary>
     public string? Pitch { get; init; }
+
+    /// <summary>The per-role speed factor in 0.85..1.25; null or 1.0 is the provider default.</summary>
+    public double? Speed { get; init; }
+
+    /// <summary>
+    /// The one speed factor these settings name, from <see cref="Speed"/> first and then the
+    /// percent or plain-factor <see cref="Rate"/>, or null when neither names one. False when a
+    /// named factor is malformed or outside 0.85..1.25, so the caller rejects it instead of
+    /// guessing at the intent.
+    /// </summary>
+    public bool TryEffectiveSpeed(out double? factor)
+    {
+        factor = null;
+        if (Speed is { } speed)
+        {
+            if (!double.IsFinite(speed) || speed < MinSpeed || speed > MaxSpeed)
+                return false;
+            factor = speed;
+            return true;
+        }
+        if (Rate is null)
+            return true;
+        string text = Rate.Trim();
+        if (text.EndsWith('%'))
+        {
+            if (!double.TryParse(
+                    text[..^1],
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out double percent))
+                return false;
+            double fromPercent = 1.0 + (percent / 100.0);
+            if (fromPercent < MinSpeed || fromPercent > MaxSpeed)
+                return false;
+            factor = fromPercent;
+            return true;
+        }
+        if (!double.TryParse(
+                text,
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out double plain)
+            || plain < MinSpeed
+            || plain > MaxSpeed)
+            return false;
+        factor = plain;
+        return true;
+    }
 }
 
 /// <summary>One synthesis request: a provider-qualified voice, one text chunk within the chunk

@@ -2,14 +2,16 @@ using System.Text.Json;
 
 namespace StoneText.App.Analysis.Online;
 
-/// <summary>One declared block-local Stage 1 speaker, with its id, name, aliases, gender tag, and model proper-name flag.</summary>
+/// <summary>One declared block-local Stage 1 speaker, with its id, name, aliases, gender tag,
+/// coarse age bucket, and model proper-name flag.</summary>
 internal sealed record StageOneSpeaker(
     string Id,
     string Name,
     IReadOnlyList<string> Aliases,
     string Gender,
     bool Viewpoint,
-    bool? Proper = null);
+    bool? Proper = null,
+    string Age = "unknown");
 
 /// <summary>One parsed Stage 1 reply: the declared speakers and the keyed-sentence assignments.</summary>
 internal sealed record StageOneResult(
@@ -17,9 +19,10 @@ internal sealed record StageOneResult(
     IReadOnlyDictionary<string, string> Assignments)
 {
     /// <summary>
-    /// Parses one Stage 1 reply. Missing aliases, gender, viewpoint, and proper default to empty,
-    /// unknown, false, and undecided; an unusable gender value stays unknown and an unusable proper
-    /// value stays undecided. A speaker row with the reserved id "U" or "N" is dropped. A malformed
+    /// Parses one Stage 1 reply. Missing aliases, gender, age, viewpoint, and proper default to
+    /// empty, unknown, unknown, false, and undecided; an unusable gender or age value stays
+    /// unknown and an unusable proper value stays undecided. A speaker row with the reserved
+    /// id "U" or "N" is dropped. A malformed
     /// reply or a reply without the speakers array and assignments object fails the named block.
     /// </summary>
     public static StageOneResult Parse(string json, string blockName)
@@ -90,6 +93,29 @@ internal sealed record StageOneResult(
                     }
                 }
 
+                string age = "unknown";
+                if (speaker.TryGetProperty("age", out JsonElement rawAge)
+                    && rawAge.ValueKind == JsonValueKind.String)
+                {
+                    string? value = rawAge.GetString()?.Trim();
+                    if (string.Equals(value, "child", StringComparison.OrdinalIgnoreCase))
+                    {
+                        age = "child";
+                    }
+                    else if (string.Equals(value, "young", StringComparison.OrdinalIgnoreCase))
+                    {
+                        age = "young";
+                    }
+                    else if (string.Equals(value, "adult", StringComparison.OrdinalIgnoreCase))
+                    {
+                        age = "adult";
+                    }
+                    else if (string.Equals(value, "elderly", StringComparison.OrdinalIgnoreCase))
+                    {
+                        age = "elderly";
+                    }
+                }
+
                 bool viewpoint = speaker.TryGetProperty("viewpoint", out JsonElement rawViewpoint)
                     && rawViewpoint.ValueKind == JsonValueKind.True;
                 bool? proper = null;
@@ -104,7 +130,7 @@ internal sealed record StageOneResult(
                         proper = false;
                     }
                 }
-                speakers.Add(new StageOneSpeaker(id, name, aliases, gender, viewpoint, proper));
+                speakers.Add(new StageOneSpeaker(id, name, aliases, gender, viewpoint, proper, age));
             }
 
             Dictionary<string, string> assignments = new(StringComparer.Ordinal);

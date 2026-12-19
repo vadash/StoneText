@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
@@ -54,7 +55,7 @@ public sealed record EdgeProviderOptions
 /// <summary>
 /// The application-facing Edge TTS provider: Describe, Catalog, and Synthesize over a bounded
 /// pool of resident Edge worker processes. Voice identity is provider-qualified; settings
-/// beyond the provider defaults are rejected, never translated; every failure is a typed
+/// beyond the supported speed factor are rejected, never translated; every failure is a typed
 /// category that preserves the provider id and the native reason; cancellation is its own outcome.
 /// </summary>
 public sealed class EdgeProvider : ITtsProvider, IDisposable
@@ -108,7 +109,7 @@ public sealed class EdgeProvider : ITtsProvider, IDisposable
             Device: null,
             RuntimeRevision: _options.RuntimeRevision,
             UsableConcurrency: _options.ConfiguredConcurrency,
-            SupportedControls: [],
+            SupportedControls: ["rate", "speed"],
             Available: reason is null,
             AvailabilityReason: reason,
             Policy: new TtsProviderPolicy(
@@ -142,9 +143,11 @@ public sealed class EdgeProvider : ITtsProvider, IDisposable
     }
 
     /// <summary>
-    /// Synthesizes one text chunk into the caller-owned destination path. Non-default settings,
-    /// foreign voice references, and out-of-limit text are rejected as invalid requests before
-    /// any worker starts. The result declares the actual voice and the native output format.
+    /// Synthesizes one text chunk into the caller-owned destination path. A speed factor in
+    /// 0.85..1.25 becomes the worker's percent rate; volume, pitch, and an out-of-range speed
+    /// are rejected as invalid requests before any worker starts, as are foreign voice
+    /// references and out-of-limit text. The result declares the actual voice and the native
+    /// output format.
     /// </summary>
     public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
     {
@@ -154,10 +157,10 @@ public sealed class EdgeProvider : ITtsProvider, IDisposable
                 $"Edge synthesis needs an edge voice reference, got provider '{request.Voice.Provider}'.",
                 TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
-        if (settings != TtsSynthesisSettings.Default)
+        if (settings.Volume is not null || settings.Pitch is not null || !settings.TryEffectiveSpeed(out double? speedFactor))
         {
             throw new TtsFailedException(
-                $"Edge synthesis supports provider defaults only in v1; unsupported settings: {DescribeSettings(settings)}.",
+                $"Edge synthesis supports a speed factor in {TtsSynthesisSettings.MinSpeed}..{TtsSynthesisSettings.MaxSpeed} only; unsupported settings: {DescribeSettings(settings)}.",
                 TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
         if (string.IsNullOrWhiteSpace(request.Text))
@@ -174,8 +177,9 @@ public sealed class EdgeProvider : ITtsProvider, IDisposable
         }
 
         string correlationId = NewCorrelationId();
+        string? rate = speedFactor is { } factor && factor != 1.0 ? FormatRate(factor) : null;
         EdgeWorkerOutcome outcome = RunWorker(
-            requestLine: EdgeProtocol.SynthesizeRequest(correlationId, request.Voice.VoiceId, request.Text, request.DestinationPath),
+            requestLine: EdgeProtocol.SynthesizeRequest(correlationId, request.Voice.VoiceId, request.Text, request.DestinationPath, rate),
             correlationId,
             committedResultFile: request.DestinationPath,
             cancellation);
@@ -307,7 +311,8 @@ public sealed class EdgeProvider : ITtsProvider, IDisposable
             sourceRevision,
             available,
             problemReason,
-            Multilingual: multilingual);
+            Multilingual: multilingual,
+            Age: AgeOf(voiceId));
     }
 
     /// <summary>
@@ -349,11 +354,32 @@ public sealed class EdgeProvider : ITtsProvider, IDisposable
             ? value.GetString()
             : null;
 
+    /// <summary>The percent rate the worker takes for one speed factor: 1.10 becomes "+10%",
+    /// 0.90 becomes "-10%".</summary>
+    private static string FormatRate(double factor)
+    {
+        double percent = (factor - 1.0) * 100.0;
+        string sign = percent >= 0 ? "+" : "-";
+        return sign + Math.Abs(percent).ToString("0.##", CultureInfo.InvariantCulture) + "%";
+    }
+
+    /// <summary>
+    /// The coarse age bucket a built-in Edge voice catalogs under: the known child personas
+    /// catalog as child, and every other voice stays unknown rather than guessed from its name.
+    /// </summary>
+    internal static VoiceAge AgeOf(string voiceId) =>
+        voiceId.Contains("AnaNeural", StringComparison.OrdinalIgnoreCase)
+        || voiceId.Contains("MaisieNeural", StringComparison.OrdinalIgnoreCase)
+            ? VoiceAge.Child
+            : VoiceAge.Unknown;
+
     private static string DescribeSettings(TtsSynthesisSettings settings)
     {
         var parts = new List<string>();
         if (settings.Rate is not null)
             parts.Add($"Rate={settings.Rate}");
+        if (settings.Speed is not null)
+            parts.Add($"Speed={settings.Speed.Value.ToString(CultureInfo.InvariantCulture)}");
         if (settings.Volume is not null)
             parts.Add($"Volume={settings.Volume}");
         if (settings.Pitch is not null)

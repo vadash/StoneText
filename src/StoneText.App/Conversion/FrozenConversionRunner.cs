@@ -238,6 +238,10 @@ internal sealed class FrozenConversionRunner
                     assignment => assignment.Role,
                     assignment => new VoiceReference(assignment.Provider, assignment.VoiceId),
                     StringComparer.Ordinal);
+                Dictionary<string, double?> speeds = _attempt.Snapshot.Assignments.ToDictionary(
+                    assignment => assignment.Role,
+                    assignment => assignment.Speed,
+                    StringComparer.Ordinal);
                 // The same reservations the tally counts against, so a chunk can only be counted as
                 // fallback for the role whose reservation actually voiced it.
                 var fallbacks = new FallbackPlan(_reserved, _context.Clock);
@@ -259,7 +263,8 @@ internal sealed class FrozenConversionRunner
                     retryDelay: _context.RetryDelay,
                     fallbackChanged: OnFallbackChanged,
                     createTranscriber: _context.CreateSynthesisTranscriber,
-                    verifySynthesis: VerifyMode());
+                    verifySynthesis: VerifyMode(),
+                    speeds: speeds);
                 if (_context.CreateSynthesisTranscriber is not null
                     && VerifyMode() != VerifySynthesisMode.Off)
                 {

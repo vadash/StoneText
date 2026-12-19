@@ -39,7 +39,7 @@ public sealed class OmniVoiceProviderTests
         Assert.Equal("cuda", description.Device);
         Assert.Equal(OmniVoiceFixture.RuntimeRevision, description.RuntimeRevision);
         Assert.Equal(2, description.UsableConcurrency);
-        Assert.Empty(description.SupportedControls);
+        Assert.Equal(["rate", "speed"], description.SupportedControls);
         Assert.True(description.Available);
         Assert.Null(description.AvailabilityReason);
         Assert.Equal(new TtsProviderPolicy(true, true, false), description.Policy);
@@ -497,7 +497,7 @@ public sealed class OmniVoiceProviderTests
 
         TtsFailedException settings = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
             new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Hello.", fixture.Destination("settings")),
-            TtsSynthesisSettings.Default with { Rate = "+10%" },
+            TtsSynthesisSettings.Default with { Volume = "+10%" },
             CancellationToken.None));
         TtsFailedException blank = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
             new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "   ", fixture.Destination("blank")),

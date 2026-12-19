@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using StoneText.App.Speech;
 
 namespace StoneText.App.Edge;
@@ -42,7 +43,13 @@ public static class EdgeProtocol
     public static string CatalogRequest(string correlationId) =>
         JsonSerializer.Serialize(new { protocol = Version, id = correlationId, op = "catalog" });
 
-    public static string SynthesizeRequest(string correlationId, string voice, string text, string destinationPath) =>
+    private static readonly JsonSerializerOptions SynthesizeOptions = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public static string SynthesizeRequest(
+        string correlationId, string voice, string text, string destinationPath, string? rate = null) =>
         JsonSerializer.Serialize(new
         {
             protocol = Version,
@@ -51,7 +58,8 @@ public static class EdgeProtocol
             voice,
             text,
             dest = destinationPath,
-        });
+            rate,
+        }, SynthesizeOptions);
 
     public static string CancelRequest(string correlationId) =>
         JsonSerializer.Serialize(new { protocol = Version, id = correlationId, op = "cancel" });

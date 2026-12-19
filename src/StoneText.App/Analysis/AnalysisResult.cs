@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using StoneText.App.Speech;
 
 namespace StoneText.App.Analysis;
 
@@ -66,8 +67,9 @@ public enum EvidenceStatus
 /// One reviewed character: stable identity, dialogue-passage count, aliases, samples, spans,
 /// and every original identity retained across manual merges (an unmerged row lists only its own).
 /// PronounsByOriginalId keeps each original's raw referential pronoun counts,
-/// GenderTagByOriginalId its online gender tag, and Overrides the explicit per-original casting
-/// preferences; the evidence status, suggestion, and effective preference derive from them on read.
+/// GenderTagByOriginalId its online gender tag, AgeTagsByOriginalId its online age tag, and
+/// Overrides the explicit per-original casting preferences; the evidence status, suggestion,
+/// effective preference, and coarse age derive from them on read.
 /// </summary>
 public sealed record CharacterReview(
     string CharacterId,
@@ -79,7 +81,8 @@ public sealed record CharacterReview(
     IReadOnlyList<string> OriginalIds,
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> PronounsByOriginalId,
     IReadOnlyDictionary<string, string> GenderTagByOriginalId,
-    IReadOnlyDictionary<string, CastingPreference> Overrides)
+    IReadOnlyDictionary<string, CastingPreference> Overrides,
+    IReadOnlyDictionary<string, string>? AgeTagsByOriginalId = null)
 {
     private static readonly HashSet<string> MalePronouns = new(StringComparer.OrdinalIgnoreCase) { "he", "him", "his" };
     private static readonly HashSet<string> FemalePronouns = new(StringComparer.OrdinalIgnoreCase) { "she", "her" };
@@ -221,6 +224,45 @@ public sealed record CharacterReview(
     }
 
     /// <summary>
+    /// The coarse age bucket: the one known bucket carrying a strict plurality of the
+    /// originals' age tags, or unknown when no tag is known or the known tags tie. An absent
+    /// tag map (a checkpoint written before the field existed) reads unknown.
+    /// </summary>
+    public VoiceAge Age
+    {
+        get
+        {
+            if (AgeTagsByOriginalId is null || AgeTagsByOriginalId.Count == 0)
+                return VoiceAge.Unknown;
+            VoiceAge best = VoiceAge.Unknown;
+            int bestCount = 0;
+            bool tied = false;
+            foreach (VoiceAge bucket in Enum.GetValues<VoiceAge>())
+            {
+                if (bucket == VoiceAge.Unknown)
+                    continue;
+                int count = 0;
+                foreach (string tag in AgeTagsByOriginalId.Values)
+                {
+                    if (VoiceAgeText.Parse(tag) == bucket)
+                        count++;
+                }
+                if (count > bestCount)
+                {
+                    best = bucket;
+                    bestCount = count;
+                    tied = false;
+                }
+                else if (count == bestCount && count > 0)
+                {
+                    tied = true;
+                }
+            }
+            return tied || bestCount == 0 ? VoiceAge.Unknown : best;
+        }
+    }
+
+    /// <summary>
     /// Where the effective preference came from: an explicit override is the user's choice, a
     /// suggested family names the pronoun kind when pronoun evidence is present (including when
     /// both kinds agree), otherwise the gender tag, and no suggestion leaves no source.
@@ -345,6 +387,12 @@ public sealed class AnalysisResult
                     {
                         [characterId] = character.Pronouns ?? new Dictionary<string, int>(),
                     };
+            IReadOnlyDictionary<string, string> ageTags =
+                character.AgeTags is { } tags
+                    ? new Dictionary<string, string>(tags, StringComparer.Ordinal)
+                    : character.Age is { } ageWord
+                        ? new Dictionary<string, string>(StringComparer.Ordinal) { [characterId] = ageWord }
+                        : new Dictionary<string, string>(StringComparer.Ordinal);
             characters.Add(new CharacterReview(
                 characterId,
                 character.DisplayName ?? "Unknown",
@@ -355,7 +403,8 @@ public sealed class AnalysisResult
                 originalIds,
                 pronouns,
                 character.GenderTags ?? new Dictionary<string, string>(),
-                character.Overrides ?? new Dictionary<string, CastingPreference>()));
+                character.Overrides ?? new Dictionary<string, CastingPreference>(),
+                ageTags));
         }
         IReadOnlyList<SourceSpan> unknownSpans = (raw.UnknownSpans ?? [])
             .Select(span => new SourceSpan(span.SpineIndex, span.CharStart, span.CharEnd))
@@ -391,6 +440,10 @@ public sealed class AnalysisResult
                     StringComparer.Ordinal),
                 GenderTags = new Dictionary<string, string>(character.GenderTagByOriginalId, StringComparer.Ordinal),
                 Overrides = new Dictionary<string, CastingPreference>(character.Overrides, StringComparer.Ordinal),
+                Age = VoiceAgeText.Word(character.Age),
+                AgeTags = character.AgeTagsByOriginalId is { } tags
+                    ? new Dictionary<string, string>(tags, StringComparer.Ordinal)
+                    : new Dictionary<string, string>(StringComparer.Ordinal),
             }).ToArray(),
             Measurements = Measurements,
             UnknownSpans = [.. UnknownSpans.Select(span => new RawSpan
@@ -478,6 +531,12 @@ public sealed class AnalysisResult
 
         [JsonPropertyName("overrides")]
         public Dictionary<string, CastingPreference>? Overrides { get; set; }
+
+        [JsonPropertyName("age")]
+        public string? Age { get; set; }
+
+        [JsonPropertyName("age_tags")]
+        public Dictionary<string, string>? AgeTags { get; set; }
     }
 
     private sealed class RawSpan

@@ -687,7 +687,7 @@ public sealed partial class OnlineAnalysisRunnerTests
     }
 
     [Fact]
-    public async Task System_labels_fold_into_one_fixed_female_row()
+    public async Task System_labels_fold_into_one_fixed_unknown_row()
     {
         const string levelUpLine = "[Level Up!]";
         const string alertLine = "[Alert: Docking Bay 4 Pressurized]";
@@ -711,7 +711,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Equal("System", system.DisplayName);
         Assert.Equal(2, system.PassageCount);
         Assert.Equal([levelUpLine, alertLine], SpanTexts(text, system.Spans));
-        Assert.Equal("female", system.GenderTagByOriginalId["System"]);
+        Assert.Equal("unknown", system.GenderTagByOriginalId["System"]);
         Assert.Empty(result.UnknownSpans);
     }
 
@@ -746,7 +746,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         CharacterReview system = Assert.Single(result.Characters);
         Assert.Equal("System", system.CharacterId);
         Assert.Equal("System", system.DisplayName);
-        Assert.Equal("female", system.GenderTagByOriginalId["System"]);
+        Assert.Equal("unknown", system.GenderTagByOriginalId["System"]);
         Assert.Equal(1, system.PassageCount);
         Assert.Empty(result.UnknownSpans);
     }

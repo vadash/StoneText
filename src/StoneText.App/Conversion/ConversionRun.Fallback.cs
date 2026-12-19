@@ -286,16 +286,30 @@ internal sealed partial class ConversionRun
                 chunk.ChunkId,
                 chunk.Role);
         var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
+        TtsSynthesisSettings settings = SettingsFor(chunk);
         return Task.Run(
             () =>
             {
                 using (requestCancellation)
                     return provider.Synthesize(
                         RequestFor(voice, chunk, destination, attemptIndex),
-                        TtsSynthesisSettings.Default,
+                        settings,
                         requestCancellation.Token);
             },
             CancellationToken.None);
+    }
+
+    /// <summary>The synthesis settings for one chunk: the frozen speed of the chunk's role, or
+    /// the provider default when the checkpoint carries none or the default factor. A provider
+    /// that cannot honor the speed rejects it visibly instead of synthesizing at another rate.</summary>
+    private TtsSynthesisSettings SettingsFor(SynthesisChunk chunk)
+    {
+        if (_speeds is null
+            || !_speeds.TryGetValue(chunk.Role, out double? speed)
+            || speed is not { } factor
+            || factor == 1.0)
+            return TtsSynthesisSettings.Default;
+        return new TtsSynthesisSettings { Speed = factor };
     }
 
     private string DestinationFor(SynthesisChunk chunk, SynthesisProviderIdentity section) =>

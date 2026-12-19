@@ -626,6 +626,7 @@ public sealed partial class BookWorkflow
         // Original ids partition across members, so these per-id unions never collide.
         var pronouns = new Dictionary<string, IReadOnlyDictionary<string, int>>();
         var genderTags = new Dictionary<string, string>();
+        var ageTags = new Dictionary<string, string>();
         var overrides = new Dictionary<string, CastingPreference>();
         foreach (CharacterReview member in members)
         {
@@ -638,6 +639,9 @@ public sealed partial class BookWorkflow
                     pronouns[originalId] = counts;
                 if (member.GenderTagByOriginalId.TryGetValue(originalId, out string? genderTag))
                     genderTags[originalId] = genderTag;
+                if (member.AgeTagsByOriginalId is { } memberAgeTags
+                    && memberAgeTags.TryGetValue(originalId, out string? ageTag))
+                    ageTags[originalId] = ageTag;
                 if (member.Overrides.TryGetValue(originalId, out CastingPreference preference))
                     overrides[originalId] = preference;
             }
@@ -652,7 +656,8 @@ public sealed partial class BookWorkflow
             DistinctInOrder(originalIds),
             pronouns,
             genderTags,
-            overrides);
+            overrides,
+            ageTags);
         AnalysisResult updated = analysis.WithCharacters(
             analysis.Characters.Where(row => !ids.Contains(row.CharacterId)).Append(merged));
         facts.Analysis = updated;

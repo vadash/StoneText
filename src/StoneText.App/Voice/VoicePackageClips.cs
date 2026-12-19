@@ -252,7 +252,8 @@ internal static class VoicePackageMetadataJson
             normalized,
             OptionalString(root, "note") ?? "",
             accentCode,
-            GoldenClipValue(root));
+            GoldenClipValue(root),
+            AgeValue(OptionalString(root, "age")));
     }
 
     public static byte[] Serialize(VoicePackageMetadata metadata)
@@ -269,6 +270,8 @@ internal static class VoicePackageMetadataJson
             writer.WriteString("note", metadata.Note);
             if (!string.IsNullOrWhiteSpace(metadata.GoldenClip))
                 writer.WriteString("golden_clip", metadata.GoldenClip);
+            if (!string.IsNullOrWhiteSpace(metadata.Age))
+                writer.WriteString("age", metadata.Age);
             writer.WriteEndObject();
         }
         return stream.ToArray();
@@ -300,6 +303,12 @@ internal static class VoicePackageMetadataJson
         root.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+
+    private static string? AgeValue(string? age)
+    {
+        string? word = age?.Trim().ToLowerInvariant();
+        return word is "child" or "young" or "adult" or "elderly" ? word : null;
+    }
 
     private static string? GoldenClipValue(JsonElement root)
     {

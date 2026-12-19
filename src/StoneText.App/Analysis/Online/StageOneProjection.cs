@@ -20,7 +20,8 @@ internal sealed record StageOneOccurrence(
     IReadOnlyList<int> SentenceIndices,
     IReadOnlyList<string> Texts,
     IReadOnlyList<SourceSpan> Spans,
-    bool Proper = true);
+    bool Proper = true,
+    string Age = "unknown");
 
 /// <summary>The retained local occurrences, the spans no retained speaker owns, and the keyed
 /// sentences the model coded as narrator rather than speaker text.</summary>
@@ -33,7 +34,7 @@ internal sealed record StageOneLocalResult(
 /// Builds the local speaker occurrences from the parsed Stage 1 replies. A keyed sentence coded
 /// "N" is dropped as narrator text, and every other keyed sentence no retained speaker owns goes
 /// to unknown spans. A system label folds globally into one
-/// fixed-female row, the protagonist always becomes a row, and every other speaker becomes a row
+/// fixed row with unknown gender and age, the protagonist always becomes a row, and every other speaker becomes a row
 /// only when both Stage 1 and the closed-class name check agree it is proper, or when it has at
 /// least two assigned passages in its block. The local occurrences feed deterministic exact-name
 /// folding, optional grounded linking, and the final review projection, where a recurring bare
@@ -144,7 +145,8 @@ internal static class StageOneProjection
                     sentences.Select(entry => block.SentenceStartIndex + entry.Offset).ToArray(),
                     sentences.Select(entry => entry.Sentence.Text).ToArray(),
                     sentences.SelectMany(entry => SpeakableSpans(entry.Sentence)).ToArray(),
-                    speaker.Proper ?? true);
+                    speaker.Proper ?? true,
+                    speaker.Age);
                 // The C# floor: a speaker is bare whenever Stage 1 says proper:false or the
                 // closed-class name check says false. Bare occurrences need two passages.
                 if (IsSystemLabel(occurrence.Name)

@@ -267,6 +267,18 @@ def normalize_newlines(text):
     return _LINE_BREAK.sub(replace, text)
 
 
+SPEED_MIN = 0.85
+SPEED_MAX = 1.25
+
+
+def _valid_speed(value):
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and SPEED_MIN <= float(value) <= SPEED_MAX
+    )
+
+
 def _is_nonempty(value):
     return isinstance(value, str) and bool(value.strip())
 
@@ -402,11 +414,13 @@ def render(
     anchor_path=None,
     seed=None,
     language="en",
+    speed=None,
 ):
     """Generates the one chunk this worker serves and returns its int16 PCM bytes."""
     text = normalize_newlines(text)
     if language is None:
         language = "en"
+    speed_kwargs = {"speed": float(speed)} if speed is not None else {}
     if instruct is not None:
         normalized_instruct = normalize_newlines(instruct)
         if anchor_path is not None:
@@ -418,6 +432,7 @@ def render(
                 language=language,
                 pad_duration=PAD_DURATION,
                 fade_duration=FADE_DURATION,
+                **speed_kwargs,
             )
         else:
             _apply_seed(state, seed)
@@ -427,6 +442,7 @@ def render(
                 language=language,
                 pad_duration=PAD_DURATION,
                 fade_duration=FADE_DURATION,
+                **speed_kwargs,
             )
     else:
         prompt = _custom_prompt(state, ref_audio, ref_text)
@@ -437,6 +453,7 @@ def render(
             language=language,
             pad_duration=PAD_DURATION,
             fade_duration=FADE_DURATION,
+            **speed_kwargs,
         )
     samples = state.numpy.asarray(audio, dtype=state.numpy.float32).reshape(-1)
     peak = float(state.numpy.max(state.numpy.abs(samples))) if samples.size else 0.0
@@ -473,6 +490,15 @@ def synthesize(protocol_stream, request, cancel_event=None):
             "error", correlation_id, category="invalid_request", message="invalid request: " + invalid
         )
         return
+    speed = request.get("speed")
+    if speed is not None and not _valid_speed(speed):
+        protocol_stream.send(
+            "error",
+            correlation_id,
+            category="invalid_request",
+            message="invalid request: speed must be a factor in 0.85..1.25",
+        )
+        return
 
     try:
         state = runtime()
@@ -504,6 +530,7 @@ def synthesize(protocol_stream, request, cancel_event=None):
                     anchor_path=request.get("anchor_path"),
                     seed=seed,
                     language=language,
+                    speed=speed,
                 )
             else:
                 pcm = render(
@@ -513,6 +540,7 @@ def synthesize(protocol_stream, request, cancel_event=None):
                     ref_text=request["ref_text"],
                     seed=seed,
                     language=language,
+                    speed=speed,
                 )
         except GenerationCancelled:
             protocol_stream.send("cancelled", correlation_id)
