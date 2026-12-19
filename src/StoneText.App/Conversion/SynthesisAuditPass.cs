@@ -135,6 +135,8 @@ internal sealed partial class ConversionRun
             {
                 AuditTake take = await SynthesizeAuditTakeAsync(entry.Committed.Chunk, entry.NextAttempt++)
                     .ConfigureAwait(false);
+                if (take.Attempt is not null)
+                    entry.NextAttempt = Math.Max(entry.NextAttempt, take.Attempt.AttemptIndex + 1);
                 staged.Add((entry, take));
             }
             ReleaseAllProviderWorkers();

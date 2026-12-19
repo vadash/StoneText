@@ -232,6 +232,33 @@ public sealed class SynthesisAuditRunTests
     }
 
     [Fact]
+    public async Task Audit_retry_after_best_staged_pop_commit_advances_past_all_consumed_attempts()
+    {
+        ScriptedProvider provider = WavProvider(
+            request =>
+            {
+                byte[] audio = IsNarration(request.Text) && request.AttemptIndex < 3
+                    ? PopWav()
+                    : SpeechWav(FramesFor(request.Text, 15.0), MarkerFor(request));
+                return Write(request, audio);
+            },
+            []);
+        var transcriber = new RecordingTranscriber(
+            [],
+            (chunkId, call, expected) => call == 1 && IsNarration(expected)
+                ? Truncated(expected, 0.40)
+                : expected);
+        ReadyWorkflow ready = OpenLongBook(
+            "audit-after-best-staged", provider, Policy("flagged"), () => transcriber);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None);
+
+        TtsSynthesisRequest[] narrationAttempts =
+            [.. provider.Requests.Where(request => request.Text == SpeechText.ForProvider(LongChapter))];
+        Assert.Equal([0, 1, 2, 3], narrationAttempts.Select(request => request.AttemptIndex).ToArray());
+    }
+
+    [Fact]
     public async Task Local_mode_skips_online_provider_chunks()
     {
         TtsProviderDescription onlineWav = ScriptedProviderDescriptions.Wav with

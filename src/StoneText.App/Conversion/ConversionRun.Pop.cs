@@ -96,7 +96,7 @@ internal sealed partial class ConversionRun
             }
 
             if (staged.Count > 0)
-                return CommitBestStaged(chunk, staged);
+                return CommitBestStaged(chunk, staged, Math.Max(0, nextAttemptIndex - 1));
 
             throw new ConversionFailedException(
                 ConversionStage.Synthesis,
@@ -120,7 +120,8 @@ internal sealed partial class ConversionRun
     /// severity, then the earliest attempt. The facts come from the verdict that staged the
     /// take, so committing it decodes nothing again. A stop during the commit never warns.
     /// </summary>
-    private bool CommitBestStaged(SynthesisChunk chunk, IReadOnlyList<StagedAttempt> staged)
+    private bool CommitBestStaged(
+        SynthesisChunk chunk, IReadOnlyList<StagedAttempt> staged, int lastConsumedAttemptIndex)
     {
         StagedAttempt best = staged
             .OrderBy(candidate => candidate.Repair.DefectCount)
@@ -134,7 +135,7 @@ internal sealed partial class ConversionRun
             best.Attempt.Voice,
             best.Repair.Facts!,
             qualityRetried: true,
-            attemptIndex: best.Attempt.AttemptIndex);
+            attemptIndex: lastConsumedAttemptIndex);
         if (committed)
             _popKept?.Invoke(chunk.ChunkId);
         return committed;
