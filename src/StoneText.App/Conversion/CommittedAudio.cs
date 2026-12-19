@@ -31,9 +31,9 @@ internal static class CommittedAudio
     internal const double PerChunkTrimToleranceSeconds = 0.04;
 
     /// <summary>
-    /// The words that mark a repair as the native pop gate's refusal. The run regenerates a chunk
-    /// only for this repair, so the marker is written once, here, beside the verdict that carries
-    /// it, and the run matches the same words instead of restating them.
+    /// The words that mark a repair as carrying a native pop. The marker is written once, here,
+    /// beside the verdict that carries it, so readers match the same words instead of restating
+    /// them.
     /// </summary>
     internal const string NativePopMarker = "carries a native pop at";
 
@@ -78,20 +78,20 @@ internal static class CommittedAudio
     /// it with the frozen section, because the file has already had to match that section. Anything
     /// else is repairable.
     /// A fresh commit supplies a <paramref name="sampleDecoder"/>, and the decoded audio is then
-    /// the last check: an isolated full-scale transient is a native pop and a repair, because the
-    /// audio a listener would hear carries a defect the provider never reported, unless
-    /// <paramref name="tolerateNativePop"/> keeps a regenerated chunk's first attempt anyway. The
-    /// same decoded samples measure the chunk's speech loudness, so no second decode or process
-    /// runs. A recorded claim is never scanned, because committed audio a resume finds is reused as
-    /// it is and keeps its recorded loudness; a file the decoder cannot read is no evidence of a
-    /// pop, so it stays accepted without loudness.
+    /// the last check: the one buffer feeds the native pop scan, the speech loudness measurement,
+    /// and the PCM quality gates, so no second decode or process runs. A pop or a quality defect
+    /// is a repair the run retries, unless <paramref name="tolerateDefects"/> keeps the best
+    /// attempt anyway. A fresh file the decoder cannot read is corrupt audio and a repair too,
+    /// never silently accepted. A recorded claim is never scanned, because committed audio a
+    /// resume finds is reused as it is and keeps its recorded loudness.
     /// </summary>
     internal static CommittedAudioVerdict Verify(
         string audioPath,
         CommittedAudioExpectation expectation,
         CommittedAudioClaim claim,
         ISampleDecoder? sampleDecoder = null,
-        bool tolerateNativePop = false,
+        bool tolerateDefects = false,
+        string? speakableText = null,
         CancellationToken cancellation = default)
     {
         if (ResolveSection(expectation, claim.Voice) is not { } section)
@@ -181,17 +181,57 @@ internal static class CommittedAudio
         }
 
         ChunkLoudnessResult? loudness = null;
+        double? speakingRate = null;
+        int defectCount = 0;
+        double maxSeverity = 0.0;
         ISampleDecoder? decoder = claim.Recorded ? null : sampleDecoder;
-        if (decoder is not null && TryDecode(audioPath, decoder, cancellation) is { } decoded)
+        if (decoder is not null)
         {
-            if (!tolerateNativePop
-                && NativePopDetector.Scan(decoded.Samples, decoded.SampleRateHz) is [var popSeconds, ..])
+            DecodedSamples decoded;
+            try
+            {
+                decoded = decoder.Decode(audioPath, cancellation);
+            }
+            catch (Exception failure) when (failure is SampleDecodingException or OpusEncodingException)
             {
                 return new CommittedAudioVerdict.Repair(
-                    $"The audio for {expectation.ChunkId} {NativePopMarker} {popSeconds:0.###} s; "
-                    + "the chunk is synthesized once more with the same voice.");
+                    $"The audio for {expectation.ChunkId} cannot be decoded ({failure.Message}); "
+                    + "the chunk is synthesized once more with the same voice.",
+                    DefectCount: 1,
+                    MaxSeverity: 1.0,
+                    Playable: false);
             }
+
+            IReadOnlyList<double> pops = NativePopDetector.Scan(decoded.Samples, decoded.SampleRateHz);
             loudness = ChunkLoudness.Measure(decoded.Samples, decoded.SampleRateHz);
+            ChunkAudioQualityReport quality = ChunkAudioQuality.Analyze(
+                decoded.Samples, decoded.SampleRateHz, loudness, speakableText, pops);
+            speakingRate = quality.SpeakingRateCharsPerSecond;
+            defectCount = quality.DefectCount;
+            maxSeverity = quality.MaxSeverity;
+            var facts = new CommittedAudioFacts(
+                measured,
+                relativePath,
+                contentSha256,
+                fingerprint,
+                loudness.ActiveRmsDbfs,
+                loudness.PeakDbfs,
+                loudness.ActiveDurationSeconds,
+                speakingRate,
+                defectCount,
+                maxSeverity);
+            if (!tolerateDefects && quality.DefectCount > 0)
+            {
+                string reasons = string.Join("; ", quality.Defects.Select(defect => defect.Reason));
+                return new CommittedAudioVerdict.Repair(
+                    $"The audio for {expectation.ChunkId} is rejected for a quality defect: {reasons}; "
+                    + "the chunk is synthesized once more with the same voice.",
+                    defectCount,
+                    maxSeverity,
+                    speakingRate,
+                    Playable: true,
+                    Facts: facts);
+            }
         }
 
         return new CommittedAudioVerdict.Accepted(
@@ -202,7 +242,10 @@ internal static class CommittedAudio
                 fingerprint,
                 loudness?.ActiveRmsDbfs,
                 loudness?.PeakDbfs,
-                loudness?.ActiveDurationSeconds));
+                loudness?.ActiveDurationSeconds,
+                speakingRate,
+                defectCount,
+                maxSeverity));
     }
 
     /// <summary>
@@ -268,26 +311,6 @@ internal static class CommittedAudio
         return new CommittedPartVerdict.Accepted();
     }
 
-    /// <summary>
-    /// Decodes one fresh chunk once, or returns null when the gate cannot read the audio. A decode
-    /// failure, whether the file fails to decode or the decoder process cannot start, is no
-    /// evidence of a pop or a usable measurement: the file already measured as the frozen format,
-    /// so re-synthesizing it would spend a request on intact audio. A cancellation is not a decode
-    /// failure and propagates.
-    /// </summary>
-    private static DecodedSamples? TryDecode(
-        string audioPath, ISampleDecoder decoder, CancellationToken cancellation)
-    {
-        try
-        {
-            return decoder.Decode(audioPath, cancellation);
-        }
-        catch (Exception failure) when (failure is SampleDecodingException or OpusEncodingException)
-        {
-            return null;
-        }
-    }
-
     private static string? MissingRecordedEvidence(CommittedAudioClaim claim) =>
         claim.InputFingerprint is null ? "input_fingerprint"
         : claim.RelativeNativePath is null ? "relative_native_path"
@@ -340,7 +363,11 @@ internal sealed record CommittedAudioClaim(
     string? RelativeNativePath,
     string? ContentSha256);
 
-/// <summary>The measured audio and the derived record values an accepted chunk commits with.</summary>
+/// <summary>
+/// The measured audio and the derived record values an accepted chunk commits with, plus the
+/// PCM quality score of the fresh decode: the speaking rate and the defect count and maximum
+/// severity the retry loop ranks attempts by. A tolerated defective commit keeps its score.
+/// </summary>
 internal sealed record CommittedAudioFacts(
     NativeAudioInfo Measured,
     string RelativeNativePath,
@@ -348,7 +375,10 @@ internal sealed record CommittedAudioFacts(
     string InputFingerprint,
     double? ActiveRmsDbfs = null,
     double? PeakDbfs = null,
-    double? ActiveDurationSeconds = null);
+    double? ActiveDurationSeconds = null,
+    double? SpeakingRateCharsPerSecond = null,
+    int DefectCount = 0,
+    double MaxSeverity = 0.0);
 
 /// <summary>
 /// The outcome of one committed-audio decision: accepted with the facts its record needs,
@@ -361,7 +391,19 @@ internal abstract record CommittedAudioVerdict
 
     internal sealed record Accepted(CommittedAudioFacts Facts) : CommittedAudioVerdict;
 
-    internal sealed record Repair(string Reason) : CommittedAudioVerdict;
+    /// <summary>
+    /// A repairable verdict. A playable quality or pop defect carries its score and the facts a
+    /// tolerated commit needs, so the retry loop can commit the best take without decoding
+    /// again. An unplayable decode failure carries <c>Playable=false</c> and no facts, and must
+    /// never be committed. Every other repair carries neither score nor facts.
+    /// </summary>
+    internal sealed record Repair(
+        string Reason,
+        int DefectCount = 0,
+        double MaxSeverity = 0.0,
+        double? SpeakingRateCharsPerSecond = null,
+        bool Playable = true,
+        CommittedAudioFacts? Facts = null) : CommittedAudioVerdict;
 
     internal sealed record Conflict(string Reason) : CommittedAudioVerdict;
 }

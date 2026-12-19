@@ -50,7 +50,7 @@ internal static class BookWorkflowFixture
             ExportConcurrency = exportConcurrency,
             ValidationParallelism = 2,
             CreateExportEncoder = exportEncoderFactory ?? MissingEncoder,
-            CreateSampleDecoder = () => sampleDecoder ?? SilentSampleDecoder.Instance,
+            CreateSampleDecoder = () => sampleDecoder ?? SpeechSampleDecoder.Instance,
             IdentitySource = identitySource,
             ExcludedVoices = excludedVoices,
             RememberedVoices = rememberedVoices,

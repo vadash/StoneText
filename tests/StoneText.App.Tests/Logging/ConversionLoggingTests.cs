@@ -125,7 +125,8 @@ public sealed class ConversionLoggingTests
         {
             1 => PopWav(marker: 1000),
             2 => PopWav(marker: 1500),
-            _ => ConversionTestSupport.WavFrames(PopFrames),
+            3 => PopWav(marker: 2000),
+            _ => SpeechWav(),
         });
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory,
@@ -264,8 +265,19 @@ public sealed class ConversionLoggingTests
 
     private static byte[] PopWav(short marker = 0)
     {
-        byte[] audio = ConversionTestSupport.WavFrames(PopFrames);
+        byte[] audio = SpeechWav(marker);
         WriteSample(audio, PopSample, 30000);
+        return audio;
+    }
+
+    private static byte[] SpeechWav(short marker = 0)
+    {
+        byte[] audio = ConversionTestSupport.WavFrames(PopFrames);
+        for (int index = 0; index < PopFrames; index++)
+        {
+            short value = (short)Math.Round(1000.0 * Math.Sin(2.0 * Math.PI * 1000.0 * index / PopFrames));
+            WriteSample(audio, index, value);
+        }
         if (marker != 0)
             WriteSample(audio, 0, marker);
         return audio;

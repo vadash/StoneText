@@ -402,8 +402,9 @@ internal sealed class FrozenConversionRunner
             CommittedPart: part));
 
     /// <summary>
-    /// Records one chunk whose first attempt was kept because a native pop came back after the one
-    /// regeneration. It never stops the run: the audio is committed and the export proceeds.
+    /// Records one chunk whose best of three attempts was kept because every attempt still
+    /// carried a pop or a quality defect. It never stops the run: the audio is committed and
+    /// the export proceeds.
     /// </summary>
     private void OnChunkPopKept(string chunkId) =>
         Report(new FrozenConversionUpdate(PopKeptChunk: chunkId));

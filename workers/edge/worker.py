@@ -89,9 +89,10 @@ def measure_mp3(path):
     """Walks Layer III frame headers and returns (frames, duration_seconds).
 
     Returns (0, 0.0) when the file holds no complete MP3 frame: the caller treats that as no
-    valid audio and discards the output. The walk stops at the first header discontinuity or a
-    truncated trailing frame; the pinned service output is CBR, so a discontinuity means the
-    stream is not the committed format and must not be reported as complete audio.
+    valid audio and discards the output. A stream that walks at least one complete frame and
+    then stops short of the file end is truncated: the only legal tail is a 128-byte ID3v1 tag,
+    so any other leftover byte is a header discontinuity or a truncated trailing frame and the
+    stream is rejected instead of being reported as complete audio.
     """
     total = os.path.getsize(path)
     frames = 0
@@ -121,7 +122,14 @@ def measure_mp3(path):
             audio.seek(offset)
     if frames == 0:
         return 0, 0.0
-    return frames, samples / sample_rate
+    if offset == total:
+        return frames, samples / sample_rate
+    if offset + 128 == total:
+        with open(path, "rb") as audio:
+            audio.seek(offset)
+            if audio.read(3) == b"TAG":
+                return frames, samples / sample_rate
+    raise OperationFailure("synthesis", "truncated MP3 stream")
 
 
 def self_check():
@@ -136,6 +144,21 @@ def self_check():
         frames, duration = measure_mp3(path)
         assert frames == 10, frames
         assert abs(duration - 10 * 576 / 24000) < 1e-9, duration
+        with open(path, "ab") as tagged:
+            tagged.write(b"TAG" + b"\x00" * 125)
+        frames, duration = measure_mp3(path)
+        assert frames == 10, frames
+        assert abs(duration - 10 * 576 / 24000) < 1e-9, duration
+        for damaged in (frame * 3 + header + b"\x00" * 10, frame * 2 + b"junk" + frame, frame * 3 + b"X" * 128):
+            with open(path, "wb") as broken:
+                broken.write(damaged)
+            try:
+                measure_mp3(path)
+            except OperationFailure as failure:
+                assert failure.category == "synthesis", failure.category
+                assert failure.reason == "truncated MP3 stream", failure.reason
+            else:
+                raise AssertionError("a truncated or discontinuous stream must be rejected")
         with open(path, "wb") as broken:
             broken.write(b"not an mp3 stream at all")
         frames, duration = measure_mp3(path)

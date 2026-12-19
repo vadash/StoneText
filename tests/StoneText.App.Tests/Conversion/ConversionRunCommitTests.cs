@@ -263,7 +263,7 @@ public sealed class ConversionRunCommitTests
         public DecodedSamples Decode(string path, CancellationToken cancellation)
         {
             Interlocked.Increment(ref _calls);
-            return new DecodedSamples(new short[SilentSampleDecoder.SampleRateHz], SilentSampleDecoder.SampleRateHz);
+            return SpeechSampleDecoder.Instance.Decode(path, cancellation);
         }
     }
 }

@@ -1,5 +1,6 @@
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
+using StoneText.App.Text;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.Conversion;
@@ -11,24 +12,21 @@ namespace StoneText.App.Conversion;
 /// </summary>
 internal sealed partial class ConversionRun
 {
+    private CommittedAudioVerdict VerifyAttempt(
+        SynthesisChunk chunk, SynthesisAttempt attempt, bool tolerateDefects) =>
+        VerifyAttempt(chunk, attempt.Destination, attempt.Section, attempt.Voice, attempt.Result, tolerateDefects);
+
     /// <summary>
-    /// Validates the audio, then commits it, its record, and the updated recovery under the commit
-    /// lock. The voice is the one that actually synthesized the audio, which is the role's fallback
-    /// voice for a chunk the role switched over, so the recovery entry and its fingerprint describe
-    /// the provider that wrote the file. The pop gate scans freshly committed audio; a retry that
-    /// still carries a pop commits anyway with <paramref name="toleratePop"/>, because the first
-    /// attempt is what the run keeps and the defect was already reported; that kept attempt is
-    /// still decoded and measured so its loudness is not lost. Returns false when a stop
-    /// signal arrived or a commit problem was recorded, so the worker stops without starting
-    /// another chunk.
+    /// Runs the one committed-audio decision for a fresh attempt in the speech form its provider
+    /// received, so the speaking-rate gate counts the characters that were actually spoken.
     /// </summary>
-    private bool Commit(
+    private CommittedAudioVerdict VerifyAttempt(
         SynthesisChunk chunk,
         string destination,
         SynthesisProviderIdentity section,
         VoiceReference voice,
         TtsSynthesisResult result,
-        bool toleratePop = false)
+        bool tolerateDefects)
     {
         VoiceReference assigned = AssignedVoice(chunk);
         VoiceReference? reserved = _fallbacks.Reserved(chunk.Role);
@@ -49,16 +47,28 @@ internal sealed partial class ConversionRun
             InputFingerprint: null,
             RelativeNativePath: null,
             ContentSha256: null);
-        CommittedAudioVerdict verdict = CommittedAudio.Verify(
+        return CommittedAudio.Verify(
             destination,
             expectation,
             claim,
             _sampleDecoder,
-            toleratePop,
+            tolerateDefects,
+            SpeechText.ForProvider(chunk.Text, voice.Provider, _lexicon),
             _cancellation.Token);
-        if (verdict is not CommittedAudioVerdict.Accepted accepted)
-            throw CommitFailure(verdict, chunk);
-        CommittedAudioFacts facts = accepted.Facts;
+    }
+
+    /// <summary>
+    /// Commits audio whose verdict already accepted it, under the commit lock. The best-attempt
+    /// path reaches here with the facts its defective verdict carried, so a kept take never
+    /// decodes twice.
+    /// </summary>
+    private bool CommitAccepted(
+        SynthesisChunk chunk,
+        string destination,
+        SynthesisProviderIdentity section,
+        VoiceReference voice,
+        CommittedAudioFacts facts)
+    {
         NativeAudioInfo info = facts.Measured;
 
         CommittedChunk committed;

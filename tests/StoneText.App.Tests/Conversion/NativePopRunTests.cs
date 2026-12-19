@@ -12,10 +12,10 @@ using Xunit;
 namespace StoneText.App.Tests.Conversion;
 
 /// <summary>
-/// The commit gate's native pop check over a real run: a chunk whose audio carries an isolated
-/// full-scale transient is synthesized once more with the same voice and commits the second
-/// attempt, while a chunk that pops twice keeps its first attempt and warns by chunk id without
-/// stopping the run.
+/// The commit gate's native pop check over a real run: a chunk whose audio carries a pop or a
+/// PCM quality defect is synthesized again with the same voice up to three attempts, a clean
+/// take commits at once, and when every take is defective the least defective playable take
+/// commits and warns by chunk id without stopping the run.
 /// </summary>
 public sealed class NativePopRunTests
 {
@@ -31,7 +31,7 @@ public sealed class NativePopRunTests
     public async Task A_chunk_that_carries_a_native_pop_is_regenerated_once_with_the_same_voice()
     {
         byte[] popping = PopWav();
-        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        byte[] clean = SpeechWav();
         ScriptedProvider provider = PopProvider((_, call) => call == 1 ? popping : clean);
         ReadyWorkflow ready = ReadyWorkflow.Create(
             WorkPaths.NewCaseDirectory("pop-regenerate"),
@@ -74,13 +74,13 @@ public sealed class NativePopRunTests
     }
 
     [Fact]
-    public async Task A_second_native_pop_keeps_the_first_attempt_and_warns_by_chunk()
+    public async Task A_clean_third_attempt_commits_without_a_kept_warning()
     {
-        // The two attempts differ in one quiet marker sample, so the committed file proves which
-        // attempt the run kept while both still carry the same full-scale transient.
+        // The attempts differ in one quiet marker sample, so the committed file proves which
+        // attempt the run kept while the first two still carry the same full-scale transient.
         byte[] first = PopWav(marker: 1000);
         byte[] second = PopWav(marker: 1500);
-        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        byte[] clean = SpeechWav();
         ScriptedProvider provider = PopProvider(
             (_, call) => call switch { 1 => first, 2 => second, _ => clean });
         ReadyWorkflow ready = ReadyWorkflow.Create(
@@ -96,23 +96,64 @@ public sealed class NativePopRunTests
         ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
 
-        // One regeneration only: the second pop never triggers another attempt.
-        Assert.Equal(11, provider.Requests.Count);
+        // Best of three: both pops regenerate, and the clean third attempt commits at once.
+        Assert.Equal(12, provider.Requests.Count);
         string regenerated = provider.Requests[0].Text;
-        Assert.Equal(3, provider.Requests.Count(request => request.Text == regenerated));
+        TtsSynthesisRequest[] firstThree = [.. provider.Requests.Take(3)];
+        Assert.All(firstThree, request => Assert.Equal(regenerated, request.Text));
+        Assert.Equal([0, 1, 2], firstThree.Select(request => request.AttemptIndex).ToArray());
+        Assert.All(firstThree, request => Assert.Equal(firstThree[0].Voice, request.Voice));
 
         string chunkId = capture.ChunkIdsByText[regenerated];
-        Assert.Equal(ConversionTestSupport.Sha256Of(first), capture.HashesByChunkId[chunkId]);
+        Assert.Equal(ConversionTestSupport.Sha256Of(clean), capture.HashesByChunkId[chunkId]);
+        Assert.NotEqual(ConversionTestSupport.Sha256Of(first), capture.HashesByChunkId[chunkId]);
         Assert.NotEqual(ConversionTestSupport.Sha256Of(second), capture.HashesByChunkId[chunkId]);
+        Assert.Empty(status.PopKeptChunks);
+    }
+
+    [Fact]
+    public async Task When_every_attempt_is_defective_the_least_defective_take_commits_and_warns()
+    {
+        // Attempt zero carries a pop plus a DC offset, attempt one a pop only, and attempt two
+        // a pop plus a DC offset again. The marker sample proves which file was committed.
+        byte[] worstFirst = PopWav(marker: 1000, dcOffset: 1600, amplitude: 300);
+        byte[] minor = PopWav(marker: 1500);
+        byte[] worstLast = PopWav(marker: 2000, dcOffset: 1600, amplitude: 300);
+        byte[] clean = SpeechWav();
+        ScriptedProvider provider = PopProvider(
+            (_, call) => call switch { 1 => worstFirst, 2 => minor, 3 => worstLast, _ => clean });
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("pop-best-of-three"),
+            provider,
+            requestedConcurrency: 1,
+            voiceProvider: ScriptedProviderDescriptions.WavProviderId,
+            sampleDecoder: new WavPcmSampleDecoder());
+        var capture = new RunCapture(ready);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None, capture.Progress);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(12, provider.Requests.Count);
+        string regenerated = provider.Requests[0].Text;
+        TtsSynthesisRequest[] firstThree = [.. provider.Requests.Take(3)];
+        Assert.All(firstThree, request => Assert.Equal(regenerated, request.Text));
+        Assert.Equal([0, 1, 2], firstThree.Select(request => request.AttemptIndex).ToArray());
+
+        string chunkId = capture.ChunkIdsByText[regenerated];
+        Assert.Equal(ConversionTestSupport.Sha256Of(minor), capture.HashesByChunkId[chunkId]);
+        Assert.NotEqual(ConversionTestSupport.Sha256Of(worstFirst), capture.HashesByChunkId[chunkId]);
+        Assert.NotEqual(ConversionTestSupport.Sha256Of(worstLast), capture.HashesByChunkId[chunkId]);
         Assert.Equal([chunkId], status.PopKeptChunks);
         Assert.Contains(chunkId, status.StageText, StringComparison.Ordinal);
+        Assert.Empty(capture.TemporaryFiles);
     }
 
     [Fact]
     public async Task A_transient_retry_of_a_pop_regeneration_uses_the_next_attempt_index()
     {
         byte[] popping = PopWav();
-        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        byte[] clean = SpeechWav();
         ScriptedProvider provider = PopProvider(
             (_, call) => call switch
             {
@@ -151,7 +192,7 @@ public sealed class NativePopRunTests
     public async Task A_pop_after_a_transient_retry_regenerates_at_the_next_attempt_index()
     {
         byte[] popping = PopWav();
-        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        byte[] clean = SpeechWav();
         ScriptedProvider provider = PopProvider(
             (_, call) => call switch
             {
@@ -236,7 +277,7 @@ public sealed class NativePopRunTests
     public async Task A_regeneration_that_throws_keeps_the_first_attempt_and_reports_the_kept_pop()
     {
         byte[] first = PopWav(marker: 1000);
-        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        byte[] clean = SpeechWav();
         string? regenerated = null;
         ScriptedProvider provider = PopProvider((request, call) =>
         {
@@ -277,30 +318,77 @@ public sealed class NativePopRunTests
     }
 
     [Fact]
-    public async Task A_decoder_runner_failure_is_no_pop_evidence_and_the_chunk_commits_without_regeneration()
+    public async Task A_chunk_that_never_decodes_regenerates_three_times_and_then_fails()
     {
-        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        byte[] clean = SpeechWav();
         ScriptedProvider provider = PopProvider((_, _) => clean);
         ReadyWorkflow ready = ReadyWorkflow.Create(
             WorkPaths.NewCaseDirectory("pop-decoder-failure"),
             provider,
             requestedConcurrency: 1,
             voiceProvider: ScriptedProviderDescriptions.WavProviderId,
-            sampleDecoder: new ThrowingOpusSampleDecoder());
+            sampleDecoder: new ThrowingSampleDecoder());
+
+        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+
+        Assert.Equal(ConversionStage.Synthesis, failure.Stage);
+        Assert.Equal("chunk-000000", failure.ChunkId);
+        Assert.Equal(TtsFailureCategory.Synthesis, failure.Category);
+        Assert.Contains("cannot be decoded", failure.Reason, StringComparison.Ordinal);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Failed, status.Phase);
+        // Corrupt audio is never committed: the first chunk spends all three attempts on
+        // undecodable takes and the run stops without touching the next chunk.
+        Assert.Equal(3, provider.Requests.Count);
+        Assert.Equal([0, 1, 2], provider.Requests.Select(request => request.AttemptIndex).ToArray());
+        Assert.Empty(status.PopKeptChunks);
+    }
+
+    [Fact]
+    public async Task A_decode_failure_retries_and_commits_a_later_playable_attempt()
+    {
+        byte[] clean = SpeechWav();
+        ScriptedProvider provider = PopProvider((_, _) => clean);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("pop-decode-then-clean"),
+            provider,
+            requestedConcurrency: 1,
+            voiceProvider: ScriptedProviderDescriptions.WavProviderId,
+            sampleDecoder: new FailOnceSampleDecoder());
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None);
 
         ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
-        Assert.Equal(10, provider.Requests.Count);
+        // Ten chunks plus the one regeneration after the first undecodable take.
+        Assert.Equal(11, provider.Requests.Count);
         Assert.Empty(status.PopKeptChunks);
     }
 
-    /// <summary>A one-second pop-carrying WAV: silence plus one sample at the pop threshold.</summary>
-    private static byte[] PopWav(short marker = 0)
+    /// <summary>
+    /// A one-second pop-carrying WAV: a quiet speech-like tone plus one sample at the pop
+    /// threshold. The tone sits below the pop detector's loud threshold and above the silence
+    /// gate's floor, so the pop is the only defect a clean take carries.
+    /// </summary>
+    private static byte[] PopWav(short marker = 0, short dcOffset = 0, double amplitude = 1000)
+    {
+        byte[] audio = SpeechWav(marker, dcOffset, amplitude);
+        WriteSample(audio, PopSample, 30000);
+        return audio;
+    }
+
+    /// <summary>A one-second quiet speech-like tone WAV with no defect.</summary>
+    private static byte[] SpeechWav(short marker = 0, short dcOffset = 0, double amplitude = 1000)
     {
         byte[] audio = ConversionTestSupport.WavFrames(PopFrames);
-        WriteSample(audio, PopSample, 30000);
+        for (int index = 0; index < PopFrames; index++)
+        {
+            short value = (short)Math.Round(
+                dcOffset + (amplitude * Math.Sin(2.0 * Math.PI * 1000.0 * index / PopFrames)));
+            WriteSample(audio, index, value);
+        }
         if (marker != 0)
             WriteSample(audio, 0, marker);
         return audio;
@@ -382,9 +470,20 @@ public sealed class NativePopRunTests
         public IProgress<ConversionProgress> Progress { get; }
     }
 
-    private sealed class ThrowingOpusSampleDecoder : ISampleDecoder
+    private sealed class ThrowingSampleDecoder : ISampleDecoder
     {
         public DecodedSamples Decode(string path, CancellationToken cancellation) =>
-            throw new OpusEncodingException("The bundled FFmpeg could not start.");
+            throw new SampleDecodingException($"FFmpeg could not decode {Path.GetFileName(path)}.");
+    }
+
+    private sealed class FailOnceSampleDecoder : ISampleDecoder
+    {
+        private readonly WavPcmSampleDecoder _inner = new();
+        private int _calls;
+
+        public DecodedSamples Decode(string path, CancellationToken cancellation) =>
+            Interlocked.Increment(ref _calls) == 1
+                ? throw new SampleDecodingException($"FFmpeg could not decode {Path.GetFileName(path)}.")
+                : _inner.Decode(path, cancellation);
     }
 }

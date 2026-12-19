@@ -1,110 +1,139 @@
 using StoneText.App.Persistence;
+using StoneText.App.Speech;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.Conversion;
 
 /// <summary>
-/// The native pop half of the synthesis run. A chunk the commit gate refuses only because its
-/// audio carries a native pop is synthesized once more with the same voice, and the second attempt
-/// commits. Both attempts popping, or a regeneration that fails to synthesize while the run is not
-/// stopping, keeps the first attempt, whose other checks already passed, and names the chunk on the
-/// run's line so the defect a listener will hear stays visible; the run continues either way. A pop
-/// is a property of the provider's audio, never a voice failure, so it never reaches the fallback
-/// path.
+/// The best-of-three quality half of the synthesis run. A fresh attempt the commit gate
+/// refuses only for a pop or a PCM quality defect is staged, not deleted, and the chunk is
+/// synthesized again with the same voice at the next attempt index, so a provider that rotates
+/// its reference clip or advances its seed per attempt gets a genuinely different take. A
+/// clean attempt commits at once. When every attempt still carries a defect, the playable
+/// take with the lowest defect count and maximum severity commits and warns by chunk, because
+/// a minor known defect is better than failing a whole book over it. An attempt that cannot
+/// be decoded is never committed: a later playable take wins over it, and a chunk whose every
+/// attempt fails to decode fails instead of shipping corrupt audio. A pop or quality defect
+/// is a property of the provider's audio, never a voice failure, so it never reaches the
+/// fallback path as a quality verdict; the fallback inside one synthesis call still applies
+/// to provider failures as before.
 /// </summary>
 internal sealed partial class ConversionRun
 {
+    private const int MaxQualityAttempts = 3;
+
     /// <summary>
-    /// Synthesizes one chunk and commits it, regenerating once when the commit refuses the audio
-    /// only for a native pop. Returns false when a stop signal arrived or a commit problem was
-    /// recorded, exactly like a plain commit. Every attempt that is not committed is removed, and
-    /// a commit moves its own file out of the temporary area before it returns true.
+    /// One playable defective take held until the winner is chosen: the attempt, its quality
+    /// verdict with the facts a tolerated commit needs, and its position in the attempt order.
+    /// </summary>
+    private sealed record StagedAttempt(
+        SynthesisAttempt Attempt,
+        CommittedAudioVerdict.Repair Repair,
+        int Sequence);
+
+    /// <summary>
+    /// Synthesizes one chunk and commits the best of up to three quality attempts. Returns
+    /// false when a stop signal arrived or a commit problem was recorded, exactly like a plain
+    /// commit. Every staged take that does not win is removed, and a commit moves its own file
+    /// out of the temporary area before it returns true.
     /// </summary>
     private async Task<bool> SynthesizeAndCommitAsync(SynthesisChunk chunk)
     {
-        SynthesisAttempt? attempt = await SynthesizeWithFallbackAsync(chunk).ConfigureAwait(false);
+        List<StagedAttempt> staged = [];
+        SynthesisAttempt? attempt = null;
+        string? decodeFailure = null;
+        int nextAttemptIndex = 0;
         try
         {
-            try
+            for (int sequence = 0; sequence < MaxQualityAttempts; sequence++)
             {
-                return Commit(chunk, attempt, toleratePop: false);
-            }
-            catch (ConversionFailedException refusal) when (IsNativePopRefusal(refusal))
-            {
-                // The refused file is kept: a second pop must commit this attempt instead.
-                SynthesisAttempt first = attempt;
+                try
+                {
+                    attempt = await SynthesizeWithFallbackAsync(chunk, baseAttempt: nextAttemptIndex)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception failure) when (RegenerationFailureKeepsFirst(failure))
+                {
+                    // A regeneration that cannot synthesize keeps the best staged take. With no
+                    // staged take nothing playable exists to keep, so the failure stands.
+                    if (staged.Count == 0)
+                        throw;
+                    break;
+                }
+
+                nextAttemptIndex = attempt.AttemptIndex + 1;
+                CommittedAudioVerdict verdict = VerifyAttempt(chunk, attempt, tolerateDefects: false);
+                if (verdict is CommittedAudioVerdict.Accepted accepted)
+                {
+                    return CommitAccepted(
+                        chunk, attempt.Destination, attempt.Section, attempt.Voice, accepted.Facts);
+                }
+
+                if (verdict is CommittedAudioVerdict.Repair { Playable: false } unplayable)
+                {
+                    decodeFailure = unplayable.Reason;
+                    AtomicFile.DeleteQuietly(attempt.Destination);
+                    attempt = null;
+                    continue;
+                }
+
+                if (verdict is CommittedAudioVerdict.Repair { Facts: { } } defective)
+                {
+                    staged.Add(new StagedAttempt(attempt, defective, sequence));
+                    attempt = null;
+                    continue;
+                }
+
+                AtomicFile.DeleteQuietly(attempt.Destination);
                 attempt = null;
-                return await CommitRegeneratedAsync(chunk, first).ConfigureAwait(false);
+                throw CommitFailure(verdict, chunk);
             }
+
+            if (staged.Count > 0)
+                return CommitBestStaged(chunk, staged);
+
+            throw new ConversionFailedException(
+                ConversionStage.Synthesis,
+                decodeFailure ?? $"The audio for {chunk.ChunkId} could not be decoded.",
+                chunk.Index,
+                chunk.ChunkId,
+                chunk.Role,
+                TtsFailureCategory.Synthesis);
         }
         finally
         {
             if (attempt is not null)
                 AtomicFile.DeleteQuietly(attempt.Destination);
+            foreach (StagedAttempt candidate in staged)
+                AtomicFile.DeleteQuietly(candidate.Attempt.Destination);
         }
     }
 
     /// <summary>
-    /// Commits one same-voice regeneration of a chunk whose first attempt tripped the pop gate. A
-    /// second trip, or a regeneration that fails to synthesize while the run is not stopping, keeps
-    /// the first attempt, which passed every other check before the gate refused it, and warns by
-    /// chunk so the run never silently ships the defect. A stop or cancellation never commits the
-    /// first attempt.
+    /// Commits the staged playable take with the lowest defect count, then the lowest maximum
+    /// severity, then the earliest attempt. The facts come from the verdict that staged the
+    /// take, so committing it decodes nothing again. A stop during the commit never warns.
     /// </summary>
-    private async Task<bool> CommitRegeneratedAsync(SynthesisChunk chunk, SynthesisAttempt first)
+    private bool CommitBestStaged(SynthesisChunk chunk, IReadOnlyList<StagedAttempt> staged)
     {
-        try
-        {
-            SynthesisAttempt retry;
-            try
-            {
-                retry = await SynthesizeWithFallbackAsync(chunk, baseAttempt: first.AttemptIndex + 1).ConfigureAwait(false);
-            }
-            catch (Exception retryFailure) when (RegenerationFailureKeepsFirst(retryFailure))
-            {
-                return CommitKeptFirst(chunk, first);
-            }
-            try
-            {
-                return Commit(chunk, retry, toleratePop: false);
-            }
-            catch (ConversionFailedException secondRefusal) when (IsNativePopRefusal(secondRefusal))
-            {
-                return CommitKeptFirst(chunk, first);
-            }
-            finally
-            {
-                AtomicFile.DeleteQuietly(retry.Destination);
-            }
-        }
-        finally
-        {
-            AtomicFile.DeleteQuietly(first.Destination);
-        }
+        StagedAttempt best = staged
+            .OrderBy(candidate => candidate.Repair.DefectCount)
+            .ThenBy(candidate => candidate.Repair.MaxSeverity)
+            .ThenBy(candidate => candidate.Sequence)
+            .First();
+        bool committed = CommitAccepted(
+            chunk,
+            best.Attempt.Destination,
+            best.Attempt.Section,
+            best.Attempt.Voice,
+            best.Repair.Facts!);
+        if (committed)
+            _popKept?.Invoke(chunk.ChunkId);
+        return committed;
     }
 
     private bool RegenerationFailureKeepsFirst(Exception failure) =>
         failure is not OperationCanceledException
         && !StopRequested
         && !_cancellation.IsCancellationRequested;
-
-    private bool CommitKeptFirst(SynthesisChunk chunk, SynthesisAttempt first)
-    {
-        bool committed = Commit(chunk, first, toleratePop: true);
-        if (committed)
-            _popKept?.Invoke(chunk.ChunkId);
-        return committed;
-    }
-
-    private static bool IsNativePopRefusal(ConversionFailedException refusal) =>
-        !refusal.IsMismatch && CommittedAudio.IsNativePopRepair(refusal.Reason ?? string.Empty);
-
-    private bool Commit(SynthesisChunk chunk, SynthesisAttempt attempt, bool toleratePop) =>
-        Commit(
-            chunk,
-            attempt.Destination,
-            attempt.Section,
-            attempt.Voice,
-            attempt.Result,
-            toleratePop);
 }

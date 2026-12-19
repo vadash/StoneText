@@ -18,6 +18,31 @@ internal sealed class SilentSampleDecoder : ISampleDecoder
 }
 
 /// <summary>
+/// The sample decoder a conversion test binds by default: one second of quiet speech-like tone,
+/// so a synthetic chunk passes the silence, clipping, DC, and active-frame gates the way real
+/// provider speech does and the run attempts each chunk once. The tone ignores the file it was
+/// asked to decode, so a test that puts a defect in the audio binds a decoder that reads the
+/// file instead.
+/// </summary>
+internal sealed class SpeechSampleDecoder : ISampleDecoder
+{
+    public const int SampleRateHz = 24000;
+
+    public static SpeechSampleDecoder Instance { get; } = new();
+
+    public DecodedSamples Decode(string path, CancellationToken cancellation)
+    {
+        var samples = new short[SampleRateHz];
+        for (int index = 0; index < samples.Length; index++)
+        {
+            samples[index] = (short)Math.Round(
+                4096.0 * Math.Sin(2.0 * Math.PI * 1000.0 * index / SampleRateHz));
+        }
+        return new DecodedSamples(samples, SampleRateHz);
+    }
+}
+
+/// <summary>
 /// The sample decoder a conversion test binds to scan audio its scripted provider wrote: it reads
 /// the canonical 44-byte RIFF/WAVE header the test fixture writes and returns that file's mono
 /// 16-bit samples, so a pop is only detected where the test put one.
