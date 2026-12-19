@@ -109,7 +109,8 @@ public sealed partial class BookWorkflow
                             Report: update => OnConversionUpdate(update, progress),
                             RetryDelay: _retryDelay,
                             Clock: _clock,
-                            CreateSynthesisTranscriber: _createSynthesisTranscriber);
+                            CreateSynthesisTranscriber: _createSynthesisTranscriber,
+                            CreateM4bPackager: _createM4bPackager);
                         await RunFrozenConversionAsync(
                             run.Attempt,
                             context,

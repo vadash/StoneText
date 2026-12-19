@@ -61,6 +61,54 @@ public sealed partial class ConfigStoreTests
     }
 
     [Fact]
+    public void Missing_export_container_loads_ogg_opus()
+    {
+        string directory = WriteConfig(DefaultPhonon);
+
+        AppConfig config = ConfigStore.Load(directory);
+
+        Assert.Equal("ogg_opus", config.ExportContainer);
+    }
+
+    [Fact]
+    public void M4b_export_container_round_trips_through_save_and_load()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-container-roundtrip");
+
+        AppConfig config = ValidConfig(directory) with { ExportContainer = "m4b_aac" };
+        ConfigStore.Save(config, directory);
+
+        Assert.Equal("m4b_aac", ConfigStore.Load(directory).ExportContainer);
+        Assert.Contains("\"container\": \"m4b_aac\"", File.ReadAllText(Path.Combine(directory, "config.json")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_unknown_export_container_is_rejected_by_field()
+    {
+        string directory = WriteConfig(
+            DefaultPhonon,
+            export: """{ "concurrency": 4, "container": "mp3", "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 }""");
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains("export.container", error.Message, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Import_applies_a_valid_export_container_and_keeps_the_current_value_for_an_invalid_one()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-container-import");
+        AppConfig current = ValidConfig(directory);
+
+        ConfigImport accepted = ConfigStore.Import("""{ "export": { "container": "m4b_aac" } }""", current);
+        ConfigImport rejected = ConfigStore.Import("""{ "export": { "container": "mp3" } }""", current);
+
+        Assert.Equal("m4b_aac", accepted.Config.ExportContainer);
+        Assert.Equal("ogg_opus", rejected.Config.ExportContainer);
+    }
+
+    [Fact]
     public void Verify_synthesis_modes_round_trip_through_save_and_load()
     {
         string directory = WorkPaths.NewCaseDirectory("config-store-verify-roundtrip");
@@ -579,7 +627,7 @@ public sealed partial class ConfigStoreTests
         };
 
         Assert.Equal(29, imported.Applied);
-        Assert.Equal(2, imported.Kept);
+        Assert.Equal(3, imported.Kept);
         Assert.Equal(3, imported.Ignored);
         Assert.Equal(
             expected with { Voices = imported.Config.Voices, RememberedVoices = imported.Config.RememberedVoices },
@@ -608,7 +656,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(0, imported.Applied);
-        Assert.Equal(31, imported.Kept);
+        Assert.Equal(32, imported.Kept);
         Assert.Equal(0, imported.Ignored);
         Assert.Equal(current.Voices, imported.Config.Voices);
         Assert.Equal(current.RememberedVoices, imported.Config.RememberedVoices);

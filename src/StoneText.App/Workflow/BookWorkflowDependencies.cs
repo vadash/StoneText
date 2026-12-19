@@ -58,6 +58,13 @@ internal sealed record BookWorkflowDependencies
     public required Func<IOpusPartEncoder> CreateExportEncoder { get; init; }
 
     /// <summary>
+    /// Creates the M4B packager only when a frozen M4B conversion finalizes, so a missing FFmpeg
+    /// pair surfaces as a packaging failure rather than an open failure. Null leaves M4B
+    /// finalization unwired; the production root always binds the bundled packager.
+    /// </summary>
+    public Func<IM4bPackager>? CreateM4bPackager { get; init; }
+
+    /// <summary>
     /// Creates the decoder the commit gate's native pop check scans freshly committed audio
     /// through. Called once per conversion run, so a missing FFmpeg pair warns and leaves the gate
     /// unbound instead of stopping a synthesis the export would prove anyway. Null means the check

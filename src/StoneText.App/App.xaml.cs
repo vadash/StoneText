@@ -119,7 +119,8 @@ public partial class App : Application
             _bootstrap.Config.HeadingGapMs,
             _bootstrap.Config.SceneBreakGapMs,
             _bootstrap.Config.RoleSwitchGapMs,
-            verifySynthesis: VerifySynthesisModeNames.Name(_bootstrap.Config.VerifySynthesis));
+            verifySynthesis: VerifySynthesisModeNames.Name(_bootstrap.Config.VerifySynthesis),
+            container: _bootstrap.Config.ExportContainer);
         // The Settings screen edits the record loaded above through one document; it never reads
         // config.json itself. The workflow reads the same document's bans when it plans a cast.
         var document = new ConfigDocument(_bootstrap.Config, AppContext.BaseDirectory);
@@ -137,6 +138,7 @@ public partial class App : Application
             // The encoder is created only when export starts, so an unstaged FFmpeg pair fails
             // that export instead of the launch.
             CreateExportEncoder = () => new BundledOpusPartEncoder(_bootstrap.Folder.ResolveFfmpeg()),
+            CreateM4bPackager = () => new BundledM4bPackager(_bootstrap.Folder.ResolveFfmpeg()),
             // The commit gate's pop check reads the same bundled pair, resolved once per run; a
             // missing pair warns instead of failing a synthesis the export would prove anyway.
             CreateSampleDecoder = () => new BundledSampleDecoder(_bootstrap.Folder.ResolveFfmpeg()),

@@ -11,7 +11,9 @@ namespace StoneText.App.Persistence;
 /// kind again: a document without it reads as batch size 4, an 800 ms pause split, the top 5
 /// speakers with at least 5 clips each, and at most 50 clips. The top-level
 /// <c>verify_synthesis</c> setting is the same kind again: a document without it reads as
-/// <c>flagged</c>, auditing only edge-rate or quality-retried chunks after synthesis.
+/// <c>flagged</c>, auditing only edge-rate or quality-retried chunks after synthesis. The
+/// <c>export.container</c> setting is the same kind again: a document without it reads as
+/// <c>ogg_opus</c>, so existing installs keep the Ogg Opus export until edited.
 /// </summary>
 public sealed record AppConfig(
     string DataRoot,
@@ -45,4 +47,5 @@ public sealed record AppConfig(
     int HeadingGapMs = 1200,
     int SceneBreakGapMs = 2000,
     int RoleSwitchGapMs = 180,
-    VerifySynthesisMode VerifySynthesis = VerifySynthesisMode.Flagged);
+    VerifySynthesisMode VerifySynthesis = VerifySynthesisMode.Flagged,
+    string ExportContainer = "ogg_opus");

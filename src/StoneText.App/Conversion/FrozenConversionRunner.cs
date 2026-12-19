@@ -92,7 +92,8 @@ internal sealed record FrozenRunContext(
     FrozenConversionSink Report,
     Func<TimeSpan, CancellationToken, Task>? RetryDelay = null,
     Func<DateTimeOffset>? Clock = null,
-    Func<ISynthesisTranscriber?>? CreateSynthesisTranscriber = null);
+    Func<ISynthesisTranscriber?>? CreateSynthesisTranscriber = null,
+    Func<IM4bPackager>? CreateM4bPackager = null);
 
 /// <summary>
 /// One report of a frozen conversion run. Every member is a fact this one report settles; a null
@@ -366,8 +367,12 @@ internal sealed class FrozenConversionRunner
                 TotalChunks: _attempt.Chunks.Count,
                 CompletedParts: export.CompletedParts,
                 TotalParts: _plan.TotalParts));
+            using IM4bPackager? m4bPackager = _attempt.Snapshot.OutputPolicy.IsM4bAac
+                ? _context.CreateM4bPackager?.Invoke()
+                : null;
             ConversionFinalization.Run(
-                _attempt.Snapshot, _plan, _context.BooksParent, _recovery, _context.ValidationParallelism);
+                _attempt.Snapshot, _plan, _context.BooksParent, _recovery, _context.ValidationParallelism,
+                m4bPackager, _attempt.Tree);
             Report(new FrozenConversionUpdate(
                 Phase: ConversionPhase.Finalized,
                 Stage: ConversionStage.Finalize,

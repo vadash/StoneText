@@ -4,7 +4,7 @@
   "edge": { "concurrency": 8 },
   "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 },
   "omnivoice": { "gpu_requests": 1 },
-  "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 280, "paragraph_gap_ms": 650, "chapter_gap_ms": 1500, "heading_gap_ms": 1200, "scene_break_gap_ms": 2000, "role_switch_gap_ms": 180 },
+  "export": { "concurrency": 4, "container": "ogg_opus", "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 280, "paragraph_gap_ms": 650, "chapter_gap_ms": 1500, "heading_gap_ms": 1200, "scene_break_gap_ms": 2000, "role_switch_gap_ms": 180 },
   "log": { "level": "error" },
   "llm": { "concurrency": 4, "streaming_enabled": false },
   "verify_synthesis": "flagged"

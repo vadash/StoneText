@@ -153,7 +153,7 @@ internal static class ChapterPartPlanner
                 string stem = Number(number, width);
                 var planned = new PlannedPart(
                     stem,
-                    stem + ".opus",
+                    stem + PartExtension(snapshot.OutputPolicy),
                     number,
                     draft.ChapterOrdinal,
                     draft.SpineIndex,
@@ -278,7 +278,10 @@ internal static class ChapterPartPlanner
             gaps.Add(budget.Policy.GapAfterMs(chunk.Seam));
         }
 
-        string destination = Path.Combine(budget.Paths.BookDirectory, budget.Stem + ".opus");
+        bool isM4b = budget.Policy.IsM4bAac;
+        string destination = isM4b
+            ? Path.Combine(budget.Paths.TempDirectory, budget.Stem + ".m4a")
+            : Path.Combine(budget.Paths.BookDirectory, budget.Stem + ".opus");
         string temporary = destination + "." + PlanningGuid + ".tmp";
         var request = new PartEncodingRequest(
             temporary,
@@ -290,11 +293,12 @@ internal static class ChapterPartPlanner
             budget.TrackNumber)
         {
             GapAfterSourceMs = gaps,
-            Album = budget.Album,
-            Artist = budget.Artist,
-            ChapterTitle = budget.ChapterTitle,
-            TrackTotal = budget.TrackNumber,
-            CoverImagePath = budget.CoverImagePath,
+            Album = isM4b ? null : budget.Album,
+            Artist = isM4b ? null : budget.Artist,
+            ChapterTitle = isM4b ? null : budget.ChapterTitle,
+            TrackTotal = isM4b ? null : budget.TrackNumber,
+            CoverImagePath = isM4b ? null : budget.CoverImagePath,
+            Container = budget.Policy.Container,
         };
         string graphPath = BundledOpusPartEncoder.FilterGraphPath(
             budget.Paths.TempDirectory, temporary, PlanningGuid);
@@ -318,6 +322,8 @@ internal static class ChapterPartPlanner
                 ? ".wav".Length
                 : snapshot.Synthesis.Providers.Max(provider => provider.NativeFormat.Container.Length + 1));
     }
+
+    private static string PartExtension(OutputPolicy policy) => policy.IsM4bAac ? ".m4a" : ".opus";
 
     private static string AlbumOf(ConversionSnapshot snapshot) => snapshot.Book.EffectiveAlbum;
 

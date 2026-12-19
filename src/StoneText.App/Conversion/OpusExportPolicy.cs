@@ -16,10 +16,11 @@ internal static class OpusExportPolicy
 {
     public static void RequireValid(OutputPolicy policy)
     {
-        Require(policy.Container == OutputPolicy.OpusContainer,
-            $"container '{policy.Container}'", OutputPolicy.OpusContainer);
-        Require(policy.RateControl == OutputPolicy.VbrRateControl,
-            $"rate control '{policy.RateControl}'", OutputPolicy.VbrRateControl);
+        Require(policy.Container is OutputPolicy.OpusContainer or OutputPolicy.M4bContainer,
+            $"container '{policy.Container}'", $"'{OutputPolicy.OpusContainer}' or '{OutputPolicy.M4bContainer}'");
+        string expectedRateControl = policy.IsM4bAac ? OutputPolicy.CbrRateControl : OutputPolicy.VbrRateControl;
+        Require(policy.RateControl == expectedRateControl,
+            $"rate control '{policy.RateControl}'", expectedRateControl);
         Require(policy.Channels == OutputPolicy.MonoChannels,
             $"channel layout '{policy.Channels}'", OutputPolicy.MonoChannels);
         Require(

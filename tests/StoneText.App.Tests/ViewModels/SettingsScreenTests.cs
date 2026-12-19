@@ -373,6 +373,23 @@ public sealed class SettingsScreenTests
         Assert.False(saved.CompressorEnabled);
     }
 
+    [Fact]
+    public void Export_container_choice_commits_at_once_and_seeds_from_the_document()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-container-commit");
+        SettingsViewModel settings = SavedSettings(directory);
+        Assert.Equal("ogg_opus", settings.ExportContainer);
+        Assert.Equal(["ogg_opus", "m4b_aac"], settings.ExportContainers.ToArray());
+
+        settings.ExportContainer = "m4b_aac";
+
+        Assert.Equal(SettingsViewModel.RestartRequirement, settings.StatusText);
+        Assert.Equal("m4b_aac", ConfigStore.Load(directory).ExportContainer);
+        var reseeded = new SettingsViewModel(
+            new ConfigDocument(ConfigStore.Load(directory), directory), TestSettings.Topology);
+        Assert.Equal("m4b_aac", reseeded.ExportContainer);
+    }
+
     private static string ImportDocument() => """
         {
           "schema_version": 3,

@@ -159,8 +159,10 @@ internal sealed partial class ConversionExportRun
         [
             .. part.Chunks.Select(chunk => policy.GapAfterMs(chunk.Seam)),
         ];
-        string folder = EnsureBookDirectory();
-        string destination = Path.Combine(folder, part.FileName);
+        string folder = IsM4bAac ? _tree.Temp : EnsureBookDirectory();
+        if (IsM4bAac)
+            Directory.CreateDirectory(folder);
+        string destination = PartFilePath(part.FileName);
         string temporary = AtomicFile.TemporarySibling(destination);
         string chain = AudioChainFilter.Build(policy);
         bool twoPass = policy.NormalizeEnabled;
@@ -195,12 +197,13 @@ internal sealed partial class ConversionExportRun
             LoudnormPostChainFilter = twoPass ? AudioChainFilter.BuildAfterNormalize(policy) : "",
             TargetLoudnessLufs = policy.TargetLoudnessLufs,
             TrimChunkEdges = policy.SilenceRemovalEnabled,
-            Album = AlbumFor(),
-            Artist = ArtistFor(),
-            ChapterTitle = ChapterTitleFor(chapter, part),
-            TrackTotal = _plan.TotalParts,
-            CoverImagePath = CoverPathFor(),
-            CoverMediaType = _snapshot.Book.CoverMediaType,
+            Album = IsM4bAac ? null : AlbumFor(),
+            Artist = IsM4bAac ? null : ArtistFor(),
+            ChapterTitle = IsM4bAac ? null : ChapterTitleFor(chapter, part),
+            TrackTotal = IsM4bAac ? null : _plan.TotalParts,
+            CoverImagePath = IsM4bAac ? null : CoverPathFor(),
+            CoverMediaType = IsM4bAac ? null : _snapshot.Book.CoverMediaType,
+            Container = policy.Container,
         };
         try
         {
@@ -238,7 +241,7 @@ internal sealed partial class ConversionExportRun
             AtomicFile.MoveNew(temporary, destination);
             var entry = new RecoveryPart(
                 part.FileName,
-                BookOutput.RelativeAudioPath(_bookFolderName, part.FileName),
+                RelativePartPath(part.FileName),
                 chapter.ChapterOrdinal,
                 chapter.SpineIndex,
                 part.PartIndex,
@@ -287,14 +290,19 @@ internal sealed partial class ConversionExportRun
 
     private string? CoverPathFor() => _tree.RecordedCover(_snapshot.Book.CoverImagePath);
 
-    /// <summary>The player tags a recorded part of this chapter must declare to be reused.</summary>
-    private PartTagExpectation TagExpectationFor(PlannedChapter chapter, PlannedPart part) => new(
-        ChapterTitleFor(chapter, part) ?? part.FileStem,
-        part.TrackNumber,
-        AlbumFor(),
-        ArtistFor(),
-        _plan.TotalParts,
-        CoverPathFor() is not null);
+    /// <summary>
+    /// The player tags a recorded part of this chapter must declare to be reused. An M4B part
+    /// carries no player tags, so its expectation names only the container its audio must declare.
+    /// </summary>
+    private PartTagExpectation TagExpectationFor(PlannedChapter chapter, PlannedPart part) => IsM4bAac
+        ? new PartTagExpectation(part.FileStem, part.TrackNumber, Container: OutputPolicy.M4bContainer)
+        : new PartTagExpectation(
+            ChapterTitleFor(chapter, part) ?? part.FileStem,
+            part.TrackNumber,
+            AlbumFor(),
+            ArtistFor(),
+            _plan.TotalParts,
+            CoverPathFor() is not null);
 
     private void RecordFailure(PlannedChapter? chapter, PlannedPart? part, Exception failure)
     {

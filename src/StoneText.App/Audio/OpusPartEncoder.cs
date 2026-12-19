@@ -74,6 +74,12 @@ internal sealed record PartEncodingRequest(
     /// <summary>The cover image media type when the package declared one; the bytes are sniffed first.</summary>
     public string? CoverMediaType { get; init; }
 
+    /// <summary>
+    /// The frozen export container: Ogg Opus parts by default, or the AAC part of an M4B book,
+    /// which the same filtergraph encodes to AAC-LC in an MP4 part with no player tags.
+    /// </summary>
+    public string Container { get; init; } = OutputPolicy.OpusContainer;
+
     /// <summary>The player title this request writes: the chapter title when present, else the numeric stem.</summary>
     internal string EffectiveTitle =>
         string.IsNullOrWhiteSpace(ChapterTitle) ? Title : ChapterTitle.Trim();
@@ -100,7 +106,8 @@ internal sealed record PartTagExpectation(
     string? Album = null,
     string? Artist = null,
     int? TrackTotal = null,
-    bool ExpectCover = false);
+    bool ExpectCover = false,
+    string Container = OutputPolicy.OpusContainer);
 
 /// <summary>
 /// The export encoder seam. The production binding is <see cref="BundledOpusPartEncoder"/>; the
@@ -206,7 +213,10 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     public EncodedPart Inspect(string path, PartTagExpectation expected, CancellationToken cancellation)
     {
         EncodedPart measured = Probe(path, cancellation);
-        AssertDeclaredTags(measured, expected);
+        if (expected.Container == OutputPolicy.M4bContainer)
+            AssertAacPart(measured);
+        else
+            AssertDeclaredTags(measured, expected);
         return measured;
     }
 
@@ -380,6 +390,8 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     /// </summary>
     internal static List<string> EncodeArguments(PartEncodingRequest request, string graphPath)
     {
+        if (request.Container == OutputPolicy.M4bContainer)
+            return AacEncodeArguments(request, graphPath);
         bool extended = HasExtendedMetadata(request);
         var arguments = new List<string>
         {
@@ -424,6 +436,39 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         }
         arguments.Add("-f");
         arguments.Add("ogg");
+        arguments.Add(request.DestinationPath);
+        return arguments;
+    }
+
+    /// <summary>
+    /// The exact FFmpeg argument vector of one AAC part encode: the same ordered sources and
+    /// filter graph as the Opus pass, one AAC-LC encode at the frozen nominal bitrate into an
+    /// MP4 part. Part tags do not ride the part, because the finished book's tags and chapters
+    /// are written once by the remux; the part carries only its audio.
+    /// </summary>
+    private static List<string> AacEncodeArguments(PartEncodingRequest request, string graphPath)
+    {
+        var arguments = new List<string>
+        {
+            "-hide_banner",
+            "-nostdin",
+            "-y",
+        };
+        arguments.AddRange(request.SourceAudioPaths.SelectMany(source => new[] { "-i", Path.GetFullPath(source) }));
+        arguments.Add("-/filter_complex");
+        arguments.Add(Path.GetFullPath(graphPath));
+        arguments.Add("-map");
+        arguments.Add("[out]");
+        arguments.Add("-c:a");
+        arguments.Add("aac");
+        arguments.Add("-b:a");
+        arguments.Add(request.NominalBitrateBps.ToString(CultureInfo.InvariantCulture));
+        arguments.Add("-ac");
+        arguments.Add("1");
+        arguments.Add("-movflags");
+        arguments.Add("+faststart");
+        arguments.Add("-f");
+        arguments.Add("mp4");
         arguments.Add(request.DestinationPath);
         return arguments;
     }
@@ -594,6 +639,11 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
 
     private static void AssertMatchesPolicy(EncodedPart measured, PartEncodingRequest request)
     {
+        if (request.Container == OutputPolicy.M4bContainer)
+        {
+            AssertAacPart(measured);
+            return;
+        }
         if (!string.Equals(measured.Codec, "opus", StringComparison.Ordinal)
             || !measured.Container.Contains("ogg", StringComparison.OrdinalIgnoreCase))
         {
@@ -616,7 +666,25 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         string.IsNullOrWhiteSpace(request.Album) ? null : request.Album.Trim(),
         string.IsNullOrWhiteSpace(request.Artist) ? null : request.Artist.Trim(),
         request.TrackTotal,
-        !string.IsNullOrWhiteSpace(request.CoverImagePath));
+        !string.IsNullOrWhiteSpace(request.CoverImagePath),
+        request.Container);
+
+    private static void AssertAacPart(EncodedPart measured)
+    {
+        if (!string.Equals(measured.Codec, "aac", StringComparison.Ordinal)
+            || !(measured.Container.Contains("mp4", StringComparison.OrdinalIgnoreCase)
+                || measured.Container.Contains("m4a", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new OpusEncodingException(
+                $"The encoded part is {measured.Container}/{measured.Codec}, not AAC in an MP4 part.");
+        }
+        if (measured.Channels != 1)
+            throw new OpusEncodingException($"The encoded part has {measured.Channels} channels; the export is mono.");
+        if (measured.SampleRateHz != 24000)
+            throw new OpusEncodingException($"The encoded part decodes at {measured.SampleRateHz} Hz; the part graph is 24 kHz.");
+        if (measured.DurationSeconds <= 0)
+            throw new OpusEncodingException("The encoded part has no positive duration.");
+    }
 
     private static void AssertDeclaredTags(EncodedPart measured, PartTagExpectation expected)
     {

@@ -45,7 +45,11 @@ public sealed record OutputPolicy(
 {
     public const string OpusContainer = "ogg_opus";
 
+    public const string M4bContainer = "m4b_aac";
+
     public const string VbrRateControl = "vbr";
+
+    public const string CbrRateControl = "cbr";
 
     public const string MonoChannels = "mono";
 
@@ -117,7 +121,8 @@ public sealed record OutputPolicy(
         int roleSwitchGapMs = DefaultRoleSwitchGapMs,
         bool perChunkLevelingEnabled = true,
         double targetLoudnessLufs = DefaultTargetLoudnessLufs,
-        string verifySynthesis = VerifyFlagged)
+        string verifySynthesis = VerifyFlagged,
+        string container = OpusContainer)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(nominalBitrateBps, MinimumBitrateBps, nameof(nominalBitrateBps));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(nominalBitrateBps, MaximumBitrateBps, nameof(nominalBitrateBps));
@@ -143,9 +148,11 @@ public sealed record OutputPolicy(
             targetLoudnessLufs, MaximumTargetLoudnessLufs, nameof(targetLoudnessLufs));
         if (verifySynthesis is not (VerifyOff or VerifyFlagged or VerifyLocal))
             throw new ArgumentOutOfRangeException(nameof(verifySynthesis), verifySynthesis, null);
+        if (container is not (OpusContainer or M4bContainer))
+            throw new ArgumentOutOfRangeException(nameof(container), container, null);
         return new OutputPolicy(
-            OpusContainer,
-            VbrRateControl,
+            container,
+            container == M4bContainer ? CbrRateControl : VbrRateControl,
             MonoChannels,
             nominalBitrateBps,
             compressionLevel,
@@ -168,6 +175,9 @@ public sealed record OutputPolicy(
             targetLoudnessLufs,
             verifySynthesis);
     }
+
+    /// <summary>Whether this policy exports one M4B book instead of Ogg Opus parts.</summary>
+    public bool IsM4bAac => Container == M4bContainer;
 
     /// <summary>The silence after a chunk with this seam: the chapter gap after a chapter's last chunk, the heading gap after a chapter heading, the scene-break gap after an ornament, the paragraph gap after a paragraph break, the sentence gap after a sentence end, the role-switch gap after a mid-sentence speaker change, and no gap after anything else.</summary>
     public int GapAfterMs(SeamClass seam) => seam switch

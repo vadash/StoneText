@@ -57,6 +57,9 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     private bool _silenceRemovalEnabled;
     private bool _normalizeEnabled;
     private bool _fadeInEnabled;
+    private string _exportContainer = Conversion.OutputPolicy.OpusContainer;
+    private readonly IReadOnlyList<string> _exportContainers =
+        [Conversion.OutputPolicy.OpusContainer, Conversion.OutputPolicy.M4bContainer];
     private Func<Conversion.OutputPolicy, Func<string, string, string>, Task>? _previewRunner;
     private Func<CancellationToken, Task<string>>? _probeRunner;
     private bool _isProbing;
@@ -89,6 +92,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _silenceRemovalEnabled = config.SilenceRemovalEnabled;
         _normalizeEnabled = config.NormalizeEnabled;
         _fadeInEnabled = config.FadeInEnabled;
+        _exportContainer = config.ExportContainer;
         _sentenceGapMs = Text(config.SentenceGapMs);
         _paragraphGapMs = Text(config.ParagraphGapMs);
         _chapterGapMs = Text(config.ChapterGapMs);
@@ -307,6 +311,20 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>The export containers the choice offers, in display order: Ogg Opus parts, then one M4B book.</summary>
+    public IReadOnlyList<string> ExportContainers => _exportContainers;
+
+    /// <summary>The chosen export container. A choice change commits at once, because it is already a whole value.</summary>
+    public string ExportContainer
+    {
+        get => _exportContainer;
+        set
+        {
+            if (Set(ref _exportContainer, value))
+                Commit();
+        }
+    }
+
     /// <summary>The one line: a write's restart requirement, an import or export result, or a refusal.</summary>
     public string StatusText
     {
@@ -416,7 +434,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             _normalizeEnabled,
             _fadeInEnabled,
             config.ChapterGapMs,
-            roleSwitchGapMs: config.RoleSwitchGapMs);
+            roleSwitchGapMs: config.RoleSwitchGapMs,
+            container: _exportContainer);
     }
 
     /// <summary>
@@ -639,6 +658,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _silenceRemovalEnabled = config.SilenceRemovalEnabled;
         _normalizeEnabled = config.NormalizeEnabled;
         _fadeInEnabled = config.FadeInEnabled;
+        _exportContainer = config.ExportContainer;
 
         Raise(nameof(EdgeSockets));
         Raise(nameof(IsCpuAuto));
@@ -665,6 +685,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         Raise(nameof(SilenceRemovalEnabled));
         Raise(nameof(NormalizeEnabled));
         Raise(nameof(FadeInEnabled));
+        Raise(nameof(ExportContainer));
         Raise(nameof(PronunciationPath));
         ReloadPronunciation(publishFailure: false);
     }
@@ -733,6 +754,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             SilenceRemovalEnabled = _silenceRemovalEnabled,
             NormalizeEnabled = _normalizeEnabled,
             FadeInEnabled = _fadeInEnabled,
+            ExportContainer = _exportContainer,
         };
         return true;
     }

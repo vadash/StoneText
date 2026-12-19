@@ -25,12 +25,14 @@ internal sealed partial class ConversionExportRun
         {
             string metadataName = BookOutput.MetadataFileName(_bookFolderName);
             string? coverName = ExpectedCoverFileName();
+            string? m4bName = IsM4bAac ? BookOutput.M4bFileName(_snapshot.Book.BookStem) : null;
             foreach (string file in Directory.EnumerateFiles(_bookDirectory))
             {
                 string name = Path.GetFileName(file);
                 if (!_partsByName.ContainsKey(name)
                     && !string.Equals(name, metadataName, StringComparison.OrdinalIgnoreCase)
                     && !string.Equals(name, coverName, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(name, m4bName, StringComparison.OrdinalIgnoreCase)
                     && !name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
                 {
                     throw new ConversionFailedException(
@@ -57,6 +59,19 @@ internal sealed partial class ConversionExportRun
             }
         }
 
+        if (IsM4bAac && Directory.Exists(_tree.Temp))
+        {
+            foreach (string file in Directory.EnumerateFiles(_tree.Temp))
+            {
+                string name = Path.GetFileName(file);
+                if (_partsByName.ContainsKey(name) && !recordedNames.Contains(name))
+                {
+                    // The same unrecorded-part rule in the work tree, where M4B parts live.
+                    AtomicFile.DeleteQuietly(file);
+                }
+            }
+        }
+
         CopyCoverImage();
 
         IReadOnlyList<RecoveryPart> recordedParts = _recovery.Parts;
@@ -68,7 +83,7 @@ internal sealed partial class ConversionExportRun
             index =>
             {
                 RecoveryPart recorded = recordedParts[index];
-                string path = Path.Combine(_bookDirectory, recorded.FileName);
+                string path = PartFilePath(recorded.FileName);
                 if (!_partsByName.TryGetValue(recorded.FileName, out PlannedPart? planned))
                 {
                     checks[index] = new PartCheck(
@@ -210,6 +225,23 @@ internal sealed partial class ConversionExportRun
             is CommittedPartVerdict.Accepted;
     }
 
+    /// <summary>Whether this frozen policy exports one M4B book instead of Ogg Opus parts.</summary>
+    private bool IsM4bAac => _snapshot.OutputPolicy.IsM4bAac;
+
+    /// <summary>
+    /// The file of one part: beside the other parts in the book folder for Ogg Opus, or in the
+    /// work tree temporary area for M4B, where the parts stay until finalization packages them
+    /// into the single book file and cleanup removes the tree.
+    /// </summary>
+    private string PartFilePath(string fileName) =>
+        IsM4bAac ? _tree.TempFile(fileName) : Path.Combine(_bookDirectory, fileName);
+
+    /// <summary>The durable recorded location of one part, in the same place its file lives.</summary>
+    private string RelativePartPath(string fileName) =>
+        IsM4bAac
+            ? ConversionWorkTree.RelativeTempPath(fileName)
+            : BookOutput.RelativeAudioPath(_bookFolderName, fileName);
+
     /// <summary>
     /// The one definition of part identity: a recorded part is the planned part when it names the
     /// same file and carries the same chapter ordinal, spine index, part index, part count, track
@@ -237,7 +269,7 @@ internal sealed partial class ConversionExportRun
         if (!string.Equals(recorded.OutputPolicyIdentity, policyIdentity, StringComparison.Ordinal)
             || !string.Equals(
                 recorded.RelativePath,
-                BookOutput.RelativeAudioPath(_bookFolderName, recorded.FileName),
+                RelativePartPath(recorded.FileName),
                 StringComparison.Ordinal))
         {
             throw new ConversionFailedException(

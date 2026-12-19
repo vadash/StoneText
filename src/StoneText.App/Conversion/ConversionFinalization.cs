@@ -1,4 +1,5 @@
 using System.Text.Json;
+using StoneText.App.Audio;
 using StoneText.App.Persistence;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
@@ -30,10 +31,19 @@ internal static class ConversionFinalization
         PartPlan plan,
         string booksParent,
         ConversionRecoveryLedger recovery,
-        int parallelism)
+        int parallelism,
+        IM4bPackager? m4bPackager = null,
+        ConversionWorkTree? workTree = null)
     {
         string folderName = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
         string bookDirectory = Path.Combine(booksParent, folderName);
+        if (snapshot.OutputPolicy.IsM4bAac && (m4bPackager is null || workTree is null))
+        {
+            throw new ConversionFailedException(
+                ConversionStage.Finalize,
+                "The M4B packager is not wired, so the single-file book cannot be packaged. "
+                + "The conversion stays unfinished with finalization pending.");
+        }
         // The content hash of the earlier attempt, kept in the record until both copies commit.
         // It is record-keeping only: whether an existing copy is this conversion's own is decided
         // by the conversion id inside the parsed document, because a re-encoded part changes the
@@ -48,7 +58,7 @@ internal static class ConversionFinalization
             index =>
             {
                 RecoveryPart part = parts[index];
-                present[index] = MatchesRecordedPart(Path.Combine(bookDirectory, part.FileName), part);
+                present[index] = MatchesRecordedPart(RecordedPartPath(snapshot, bookDirectory, workTree, part.FileName), part);
             });
         for (int index = 0; index < parts.Count; index++)
         {
@@ -62,6 +72,9 @@ internal static class ConversionFinalization
                 chapterSpineIndex: part.SpineIndex,
                 partFileName: part.FileName);
         }
+
+        if (snapshot.OutputPolicy.IsM4bAac)
+            PackageM4b(snapshot, plan, bookDirectory, parts, m4bPackager!, workTree!);
 
         byte[] metadata = ConversionJson.SerializeToUtf8(ExportedBookMetadata.Build(snapshot, plan, parts));
         string contentSha256 = AtomicFile.Sha256Hex(metadata);
@@ -119,6 +132,85 @@ internal static class ConversionFinalization
                 parentCommitted,
                 audioCopyCommitted && parentCommitted,
                 CleanupPending: true);
+    }
+
+    /// <summary>
+    /// The file of one recorded part where finalization reads it: the book folder for Ogg Opus
+    /// parts, the work tree temporary area for the AAC parts of an M4B book.
+    /// </summary>
+    private static string RecordedPartPath(
+        ConversionSnapshot snapshot, string bookDirectory, ConversionWorkTree? workTree, string fileName) =>
+        snapshot.OutputPolicy.IsM4bAac && workTree is not null
+            ? workTree.TempFile(fileName)
+            : Path.Combine(bookDirectory, fileName);
+
+    /// <summary>
+    /// Packages the recorded AAC parts into the single M4B book: chapter markers aggregate the
+    /// probed durations of every part of a chapter, the book tags come from the frozen snapshot,
+    /// and the cover attaches from the work tree. A packaging or verification failure leaves the
+    /// conversion unfinished so a resume packages again from the same parts.
+    /// </summary>
+    private static void PackageM4b(
+        ConversionSnapshot snapshot,
+        PartPlan plan,
+        string bookDirectory,
+        IReadOnlyList<RecoveryPart> parts,
+        IM4bPackager packager,
+        ConversionWorkTree workTree)
+    {
+        Dictionary<string, RecoveryPart> recorded = parts.ToDictionary(part => part.FileName, StringComparer.Ordinal);
+        var chapterInputs = new List<M4bChapterInput>(plan.Chapters.Count);
+        foreach (PlannedChapter chapter in plan.Chapters)
+        {
+            var durations = new List<double>(chapter.Parts.Count);
+            foreach (PlannedPart part in chapter.Parts)
+            {
+                if (!recorded.TryGetValue(part.FileName, out RecoveryPart? recordedPart))
+                {
+                    throw new ConversionFailedException(
+                        ConversionStage.Finalize,
+                        $"The planned part '{part.FileName}' has no committed export record, so the export must complete before finalization.",
+                        chapterSpineIndex: part.SpineIndex,
+                        partFileName: part.FileName);
+                }
+                durations.Add(recordedPart.DurationSeconds);
+            }
+            string title = string.IsNullOrWhiteSpace(chapter.Title)
+                ? $"Chapter {chapter.ChapterOrdinal}"
+                : chapter.Title.Trim();
+            chapterInputs.Add(new M4bChapterInput(title, durations));
+        }
+
+        var metadata = new M4bBookMetadata(
+            snapshot.Book.EffectiveAlbum,
+            snapshot.Book.EffectiveArtist,
+            snapshot.Book.EffectiveAlbum,
+            M4bFfMetadata.BuildChapters(chapterInputs));
+        string destination = Path.Combine(bookDirectory, BookOutput.M4bFileName(snapshot.Book.BookStem));
+        var request = new M4bPackageRequest(
+            destination,
+            [.. plan.Parts.Select(part => workTree.TempFile(part.FileName))],
+            workTree.Temp,
+            metadata,
+            workTree.RecordedCover(snapshot.Book.CoverImagePath));
+        try
+        {
+            packager.Package(request, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is M4bPackagingException or FfmpegUnavailableException or OpusEncodingException)
+        {
+            throw new ConversionFailedException(
+                ConversionStage.Finalize,
+                $"The M4B book could not be packaged: {ex.Message} "
+                + "The conversion stays unfinished with finalization pending; Resume packages the book again.");
+        }
+        catch (IOException ex)
+        {
+            throw new ConversionFailedException(
+                ConversionStage.Finalize,
+                $"The M4B book could not be packaged: {ex.Message} "
+                + "The conversion stays unfinished with finalization pending; Resume packages the book again.");
+        }
     }
 
     private static bool MatchesRecordedPart(string path, RecoveryPart part)

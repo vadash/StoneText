@@ -44,7 +44,7 @@ public static partial class ConfigStore
     };
 
     private const string SchemaEightShape =
-        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 280, "paragraph_gap_ms": 650, "chapter_gap_ms": 1500, "heading_gap_ms": 1200, "scene_break_gap_ms": 2000, "role_switch_gap_ms": 180 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "streaming_enabled": false }, "stt": { "batch_size": 4, "pause_split_ms": 800, "top_speakers": 5, "min_clips_per_speaker": 5, "max_clips_per_speaker": 50 }, "verify_synthesis": "flagged" }""";
+        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "container": "ogg_opus", "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 280, "paragraph_gap_ms": 650, "chapter_gap_ms": 1500, "heading_gap_ms": 1200, "scene_break_gap_ms": 2000, "role_switch_gap_ms": 180 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "streaming_enabled": false }, "stt": { "batch_size": 4, "pause_split_ms": 800, "top_speakers": 5, "min_clips_per_speaker": 5, "max_clips_per_speaker": 50 }, "verify_synthesis": "flagged" }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -263,6 +263,11 @@ public static partial class ConfigStore
             current.VerifySynthesis,
             ref applied,
             ref kept);
+        string exportContainer = Read(
+            () => RequireExportContainer(root, path),
+            current.ExportContainer,
+            ref applied,
+            ref kept);
 
         return new ConfigImport(
             new AppConfig(
@@ -297,7 +302,8 @@ public static partial class ConfigStore
                 headingGapMs,
                 sceneBreakGapMs,
                 roleSwitchGapMs,
-                verifySynthesis),
+                verifySynthesis,
+                exportContainer),
             applied,
             kept,
             ignored);
@@ -320,6 +326,7 @@ public static partial class ConfigStore
             ["export"] = new Dictionary<string, object?>
             {
                 ["concurrency"] = config.ExportConcurrency,
+                ["container"] = config.ExportContainer,
                 ["bitrate_bps"] = config.ExportBitrateBps,
                 ["compression_level"] = config.ExportCompressionLevel,
                 ["sentence_gap_ms"] = config.SentenceGapMs,
@@ -428,7 +435,36 @@ public static partial class ConfigStore
             OptionalExportGapMs(root, path, "heading_gap_ms", 1200, 10000),
             OptionalExportGapMs(root, path, "scene_break_gap_ms", 2000, 10000),
             OptionalExportGapMs(root, path, "role_switch_gap_ms", 180, 1000),
-            OptionalVerifySynthesis(root, path));
+            OptionalVerifySynthesis(root, path),
+            OptionalExportContainer(root, path));
+    }
+
+    private static string OptionalExportContainer(JsonElement root, string path)
+    {
+        JsonElement section = Section(root, path, "export");
+        if (!section.TryGetProperty("container", out JsonElement value))
+            return "ogg_opus";
+        return ExportContainerValue(value, path);
+    }
+
+    private static string RequireExportContainer(JsonElement root, string path)
+    {
+        JsonElement section = Section(root, path, "export");
+        if (!section.TryGetProperty("container", out JsonElement value))
+            throw new BootstrapFailedException($"{path}: export.container is missing and keeps the current value.");
+        return ExportContainerValue(value, path);
+    }
+
+    private static string ExportContainerValue(JsonElement value, string path)
+    {
+        string? raw = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        if (raw is not ("ogg_opus" or "m4b_aac"))
+        {
+            string shown = raw ?? value.GetRawText();
+            throw new BootstrapFailedException(
+                $"{path}: export.container must be 'ogg_opus' or 'm4b_aac', not '{shown}'.");
+        }
+        return raw;
     }
     private static VerifySynthesisMode OptionalVerifySynthesis(JsonElement root, string path)
     {

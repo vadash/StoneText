@@ -1128,13 +1128,14 @@
                             <Border Height="1" Margin="0,12,0,0"
                                     Background="{DynamicResource ThemeDividerBrush}" />
 
-                            <TextBlock Text="Export timing" Style="{StaticResource StepLabel}" Margin="0,12,0,6" />
+                                    <TextBlock Text="Export timing" Style="{StaticResource StepLabel}" Margin="0,12,0,6" />
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
@@ -1173,6 +1174,15 @@
                                              AutomationProperties.AutomationId="SettingsChapterGap" />
                                     <TextBlock Text="Silence after a chapter's last line." Style="{StaticResource MetaText}"
                                                Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="Export container" Style="{StaticResource FieldLabel}" />
+                                    <ComboBox Width="180" HorizontalAlignment="Left"
+                                              ItemsSource="{Binding Settings.ExportContainers}"
+                                              SelectedItem="{Binding Settings.ExportContainer, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="SettingsExportContainer" />
+                                    <TextBlock Text="One M4B file with chapter markers, or one Ogg Opus file per part."
+                                               Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>
                         </StackPanel>

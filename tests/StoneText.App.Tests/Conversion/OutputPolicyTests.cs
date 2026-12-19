@@ -403,4 +403,55 @@ public sealed class OutputPolicyTests
             OpusExportPolicy.Identity(defaultTarget),
             OpusExportPolicy.Identity(fineTarget));
     }
+
+    [Fact]
+    public void Create_defaults_to_the_ogg_opus_container()
+    {
+        OutputPolicy policy = OutputPolicy.Create(48000, 7, 200, 600);
+
+        Assert.Equal(OutputPolicy.OpusContainer, policy.Container);
+        Assert.Equal(OutputPolicy.VbrRateControl, policy.RateControl);
+        Assert.False(policy.IsM4bAac);
+    }
+
+    [Fact]
+    public void M4b_container_uses_its_rate_control_and_a_distinct_identity()
+    {
+        OutputPolicy opus = OutputPolicy.Create(48000, 7, 200, 600);
+        OutputPolicy m4b = OutputPolicy.Create(48000, 7, 200, 600, container: OutputPolicy.M4bContainer);
+
+        Assert.Equal(OutputPolicy.M4bContainer, m4b.Container);
+        Assert.Equal(OutputPolicy.CbrRateControl, m4b.RateControl);
+        Assert.True(m4b.IsM4bAac);
+        Assert.Contains("m4b_aac/cbr/mono/48000bps", OpusExportPolicy.Identity(m4b), StringComparison.Ordinal);
+        Assert.NotEqual(OpusExportPolicy.Identity(opus), OpusExportPolicy.Identity(m4b));
+        OpusExportPolicy.RequireValid(m4b);
+    }
+
+    [Theory]
+    [InlineData("mp3")]
+    [InlineData("ogg")]
+    [InlineData("")]
+    public void Create_rejects_an_unknown_container_by_field_name(string container)
+    {
+        ArgumentOutOfRangeException failure = Assert.Throws<ArgumentOutOfRangeException>(
+            () => OutputPolicy.Create(48000, 7, 200, 600, container: container));
+
+        Assert.Equal("container", failure.ParamName);
+    }
+
+    [Fact]
+    public void Policy_gate_rejects_an_unknown_container_and_a_mismatched_rate_control()
+    {
+        OutputPolicy valid = OutputPolicy.Create(48000, 7, 200, 600);
+
+        InvalidOutputPolicyException containerFailure = Assert.Throws<InvalidOutputPolicyException>(
+            () => OpusExportPolicy.RequireValid(valid with { Container = "mp3" }));
+        Assert.Contains("container", containerFailure.Message, StringComparison.OrdinalIgnoreCase);
+
+        OutputPolicy m4b = OutputPolicy.Create(48000, 7, 200, 600, container: OutputPolicy.M4bContainer);
+        InvalidOutputPolicyException rateFailure = Assert.Throws<InvalidOutputPolicyException>(
+            () => OpusExportPolicy.RequireValid(m4b with { RateControl = OutputPolicy.VbrRateControl }));
+        Assert.Contains("rate control", rateFailure.Message, StringComparison.OrdinalIgnoreCase);
+    }
 }

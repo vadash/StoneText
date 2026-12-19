@@ -102,6 +102,7 @@ public sealed partial class BookWorkflow
     private readonly int _validationParallelism;
     private readonly Func<IOpusPartEncoder> _exportEncoderFactory;
     private readonly Func<ISampleDecoder>? _createSampleDecoder;
+    private readonly Func<StoneText.App.Audio.IM4bPackager>? _createM4bPackager;
     private readonly Func<StoneText.App.Conversion.ISynthesisTranscriber?>? _createSynthesisTranscriber;
     private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _identitySource;
     private readonly Func<string, PronunciationLexicon> _lexiconSource;
@@ -155,6 +156,7 @@ public sealed partial class BookWorkflow
         _validationParallelism = dependencies.ValidationParallelism;
         _exportEncoderFactory = dependencies.CreateExportEncoder;
         _createSampleDecoder = dependencies.CreateSampleDecoder;
+        _createM4bPackager = dependencies.CreateM4bPackager;
         _createSynthesisTranscriber = dependencies.CreateSynthesisTranscriber;
         _identitySource = dependencies.IdentitySource
             ?? (participating => SynthesisIdentity.Capture(CatalogRevisions(), _providers, participating));

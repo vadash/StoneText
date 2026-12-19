@@ -128,6 +128,12 @@ internal sealed class ConversionWorkTree
     /// <summary>The unfinished-conversion record: the committed chunks plus the failure, if any.</summary>
     public string Recovery => Path.Combine(Root, "recovery.json");
 
+    /// <summary>One named file inside the temporary area, where M4B AAC parts are kept until packaging.</summary>
+    public string TempFile(string fileName) => Path.Combine(Temp, fileName);
+
+    /// <summary>The durable work-root-relative form of one temporary-area file.</summary>
+    public static string RelativeTempPath(string fileName) => "tmp/" + fileName;
+
     /// <summary>The committed native audio of one chunk, in the container the chunk's provider writes.</summary>
     public string NativeAudio(string chunkId, string container) =>
         Path.Combine(Native, chunkId + Extension(container));
