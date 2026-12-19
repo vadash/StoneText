@@ -31,6 +31,12 @@ public sealed class OmniVoiceWorkerScriptTests
         RunDriver("omnivoice-cooperative-cancel", CooperativeCancelDriver);
     }
 
+    [Fact]
+    public void The_worker_joins_line_breaks_before_model_generate()
+    {
+        RunDriver("omnivoice-newlines", NewlineDriver);
+    }
+
     private static void RunDriver(string caseName, string driver)
     {
         (string python, _) = WorkerRuntimeFixture.EnsureStaged();
@@ -321,6 +327,73 @@ public sealed class OmniVoiceWorkerScriptTests
         thread.join(10)
         assert not thread.is_alive(), "worker main did not exit at EOF"
         assert results == [0], results
+        print("ok")
+        """;
+
+    private const string NewlineDriver = """
+        import importlib.util
+        import os
+
+        root = os.path.dirname(os.path.abspath(__file__))
+        spec = importlib.util.spec_from_file_location("omnivoice_worker", os.path.join(root, "worker.py"))
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+
+        class FakeTensor:
+            def reshape(self, *args):
+                return self
+
+            def __mul__(self, factor):
+                return self
+
+            def astype(self, dtype):
+                return self
+
+            def tobytes(self):
+                return bytes(8)
+
+        class FakeNumpy:
+            float32 = "float32"
+            int16 = "int16"
+
+            def asarray(self, audio, dtype=None):
+                return FakeTensor()
+
+            def clip(self, samples, low, high):
+                return samples
+
+        class FakeModel:
+            def __init__(self):
+                self.texts = []
+                self.ref_texts = []
+
+            def generate(self, **kwargs):
+                text = kwargs["text"]
+                assert "\n" not in text and "\r" not in text, repr(text)
+                self.texts.append(text)
+                if kwargs.get("ref_text") is not None:
+                    ref_text = kwargs["ref_text"]
+                    assert "\n" not in ref_text and "\r" not in ref_text, repr(ref_text)
+                    self.ref_texts.append(ref_text)
+                return object()
+
+        class State:
+            def __init__(self):
+                self.model = FakeModel()
+                self.numpy = FakeNumpy()
+
+        state = State()
+        worker.render(state, "Strength: 14\nAgility: 12", instruct="calm narration")
+        assert state.model.texts[-1] == "Strength: 14. Agility: 12", state.model.texts
+        worker.render(state, "Hello.\nWorld", instruct="calm narration")
+        assert state.model.texts[-1] == "Hello. World", state.model.texts
+        worker.render(state, "Strength: 14 \r\n  Agility: 12", instruct="calm narration")
+        assert state.model.texts[-1] == "Strength: 14. Agility: 12", state.model.texts
+        worker.render(state, "He said \"Stop!\"\nNext", instruct="calm narration")
+        assert state.model.texts[-1] == "He said \"Stop!\" Next", state.model.texts
+        worker.render(state, "One\n\nTwo", ref_audio="ref.wav", ref_text="Ref line\nRef next")
+        assert state.model.texts[-1] == "One. Two", state.model.texts
+        assert state.model.ref_texts[-1] == "Ref line. Ref next", state.model.ref_texts
         print("ok")
         """;
 

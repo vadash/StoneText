@@ -54,16 +54,17 @@ public sealed partial class FallbackRunTests
         await ready.Workflow.StartConversionAsync(CancellationToken.None, observer.Progress);
 
         Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
-        // Eight chunks, one failed first attempt, eight commits: the retry is the extra request.
-        Assert.Equal(9, edge.Requests.Count);
+        // Ten chunks, one failed first attempt, ten commits: the retry is the extra request.
+        Assert.Equal(11, edge.Requests.Count);
         string retried = edge.Requests[0].Text;
-        Assert.Equal(2, edge.Requests.Count(request => request.Text == retried));
+        // Both chapters share the heading title, so the retried heading text appears three times.
+        Assert.Equal(3, edge.Requests.Count(request => request.Text == retried));
         Assert.All(
             edge.Requests.Where(request => request.Text != retried),
             request => Assert.Single(edge.Requests, other => other.Text == request.Text));
         Assert.Empty(phonon.Requests);
 
-        Assert.Equal(8, observer.Records.Count);
+        Assert.Equal(10, observer.Records.Count);
         Assert.All(observer.Records.Values, record => Assert.Equal(EdgeProvider.ProviderId, ProviderOf(record)));
         Assert.All(observer.Records.Values, record => Assert.Equal("mp3", ContainerOf(record)));
     }
@@ -87,7 +88,7 @@ public sealed partial class FallbackRunTests
         // A retry that succeeded is not a fallback: the role kept its own voice for the book.
         ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
-        Assert.Equal(8, status.CompletedChunks);
+        Assert.Equal(10, status.CompletedChunks);
         Assert.Equal(0, status.FallbackChunks);
         Assert.Empty(status.FallbackRoles);
         Assert.Empty(phonon.Requests);
@@ -104,7 +105,7 @@ public sealed partial class FallbackRunTests
             "The scenario needs one retried chunk and at least one later chunk of the same role.");
 
         Assert.Equal(ConversionPhase.Completed, scenario.Ready.Workflow.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(8, scenario.Observer.Records.Count);
+        Assert.Equal(10, scenario.Observer.Records.Count);
         Assert.All(narratorChunks, index => Assert.Equal("wav", ContainerOf(scenario.Observer.Records[index])));
         Assert.All(narratorChunks, index => Assert.Equal(WavProviderId, ProviderOf(scenario.Observer.Records[index])));
         Assert.All(

@@ -90,6 +90,8 @@ internal sealed record ExportedBookMetadata(
                     snapshot.OutputPolicy.SentenceGapMs,
                     snapshot.OutputPolicy.ParagraphGapMs,
                     snapshot.OutputPolicy.ChapterGapMs,
+                    snapshot.OutputPolicy.HeadingGapMs,
+                    snapshot.OutputPolicy.SceneBreakGapMs,
                     snapshot.OutputPolicy.NamingScheme,
                     plan.NamingWidth,
                     snapshot.OutputPolicy.ChapterStep)));
@@ -174,6 +176,8 @@ internal sealed record ExportedOutputPolicy(
     int SentenceGapMs,
     int ParagraphGapMs,
     int ChapterGapMs,
+    int HeadingGapMs,
+    int SceneBreakGapMs,
     string NamingScheme,
     int NamingWidth,
     int ChapterStep);

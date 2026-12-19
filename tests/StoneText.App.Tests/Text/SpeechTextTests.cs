@@ -35,4 +35,27 @@ public sealed class SpeechTextTests
 
         Assert.Equal(text, SpeechText.ForProvider(text));
     }
+
+    [Theory]
+    [InlineData("Strength: 14\nAgility: 12", "Strength: 14. Agility: 12")]
+    [InlineData("Hello.\nWorld", "Hello. World")]
+    [InlineData("Hello!\r\nWorld", "Hello! World")]
+    [InlineData("Hello?\n\nWorld", "Hello? World")]
+    [InlineData("Wait…\nWorld", "Wait… World")]
+    [InlineData("One,\nTwo", "One, Two")]
+    [InlineData("One:\nTwo", "One: Two")]
+    [InlineData("One;\nTwo", "One; Two")]
+    [InlineData("One—\nTwo", "One— Two")]
+    [InlineData("One–\nTwo", "One– Two")]
+    [InlineData("Strength: 14 \n  Agility: 12", "Strength: 14. Agility: 12")]
+    [InlineData("He said \"Stop!\"\nNext", "He said \"Stop!\" Next")]
+    [InlineData("\nLeading", "Leading")]
+    public void ForProvider_replaces_line_breaks_with_a_pause_appropriate_separator(string text, string expected)
+    {
+        string result = SpeechText.ForProvider(text);
+
+        Assert.Equal(expected, result);
+        Assert.DoesNotContain('\n', result);
+        Assert.DoesNotContain('\r', result);
+    }
 }

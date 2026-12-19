@@ -35,7 +35,7 @@ public sealed class ConversionLoggingTests
             logEvent => Text(logEvent, "ConversionEvent") == "attempt-start");
         Assert.Equal("fresh", Text(start, "Mode"));
         Assert.Equal(ReadyWorkflow.ConversionId, Text(start, "ConversionId"));
-        Assert.Equal(8, Number(start, "TotalChunks"));
+        Assert.Equal(10, Number(start, "TotalChunks"));
         Assert.Equal(2, Number(start, "TotalParts"));
         Assert.Equal(0, Number(start, "CommittedChunks"));
         Assert.Equal(ConversionSnapshot.ModelRevision, Text(start, "AnalysisModel"));
@@ -62,8 +62,8 @@ public sealed class ConversionLoggingTests
         LogEvent completion = Assert.Single(
             logs.AtLevel(LogEventLevel.Information),
             logEvent => Text(logEvent, "ConversionEvent") == "attempt-complete");
-        Assert.Equal(8, Number(completion, "CompletedChunks"));
-        Assert.Equal(8, Number(completion, "TotalChunks"));
+        Assert.Equal(10, Number(completion, "CompletedChunks"));
+        Assert.Equal(10, Number(completion, "TotalChunks"));
         Assert.Equal(2, Number(completion, "CompletedParts"));
         Assert.Equal(2, Number(completion, "TotalParts"));
         Assert.True(long.TryParse(Text(completion, "ElapsedMs"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long elapsedMs));

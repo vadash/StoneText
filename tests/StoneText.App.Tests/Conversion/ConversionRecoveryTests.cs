@@ -36,7 +36,7 @@ public sealed class ConversionRecoveryTests
         Assert.Equal("ready.epub", offer.BookFileName);
         Assert.Equal(ready.Workflow.ReadSnapshot().Import!.BookStem, offer.BookStem);
         Assert.Equal(2, offer.CommittedChunks);
-        Assert.Equal(8, offer.TotalChunks);
+        Assert.Equal(10, offer.TotalChunks);
         Assert.True(reopened.ReadSnapshot().Unfinished is not null);
         Assert.Null(reopened.ReadSnapshot().Import);
         Assert.Null(reopened.ReadSnapshot().Analysis);
@@ -269,7 +269,7 @@ public sealed class ConversionRecoveryTests
         Assert.NotNull(offer);
         Assert.Equal(ReadyWorkflow.ConversionId, offer.ConversionId);
         Assert.Equal(2, offer.CommittedChunks);
-        Assert.Equal(8, offer.TotalChunks);
+        Assert.Equal(10, offer.TotalChunks);
         Assert.Empty(provider.Requests);
 
         using var completed = new WorkTreeCapture(
@@ -277,13 +277,13 @@ public sealed class ConversionRecoveryTests
         await reopened.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
 
         Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(8, reopened.ReadSnapshot().Conversion.CompletedChunks);
-        Assert.Equal(6, provider.Requests.Count);
+        Assert.Equal(10, reopened.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(8, provider.Requests.Count);
         string completedNative = ConversionWorkTree.Open(completed.CopyRoot).Native;
         Assert.Equal(chunk0Bytes, File.ReadAllBytes(Path.Combine(completedNative, "chunk-000000.mp3")));
         Assert.Equal(chunk0Written, File.GetLastWriteTimeUtc(Path.Combine(completedNative, "chunk-000000.mp3")));
         JsonNode final = ConversionTestSupport.ReadNode(ConversionWorkTree.Open(completed.CopyRoot).Recovery);
-        Assert.Equal(8, final["chunks"]!.AsArray().Count);
+        Assert.Equal(10, final["chunks"]!.AsArray().Count);
         Assert.Null(final["failure"]);
     }
 

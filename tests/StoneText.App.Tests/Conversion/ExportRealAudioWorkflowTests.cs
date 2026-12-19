@@ -101,7 +101,7 @@ public sealed class ExportRealAudioWorkflowTests
             Assert.Equal(part.DurationSeconds, probed.Duration, 2);
             Assert.Equal(expectedTrack, part.TrackNumber);
             Assert.Equal(
-                "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000/numeric-6-100/chain-111111", part.OutputPolicyIdentity);
+                "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000-heading-1200-scene-2000/numeric-6-100/chain-111111", part.OutputPolicyIdentity);
             Assert.Equal("opus", part.Format.Codec);
             Assert.Equal(1, part.Format.Channels);
             Assert.Equal(48000, part.Format.NominalBitrateBps);
@@ -111,8 +111,8 @@ public sealed class ExportRealAudioWorkflowTests
         // Native retention before cleanup: the finalized conversion keeps every committed chunk,
         // including the chapters whose parts were already exported. The capture proves it.
         string native = ConversionWorkTree.Open(retained.CopyRoot).Native;
-        Assert.Equal(8, Directory.GetFiles(native, "*.mp3").Length);
-        Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
+        Assert.Equal(10, Directory.GetFiles(native, "*.mp3").Length);
+        Assert.Equal(10, Directory.GetFiles(native, "*.json").Length);
     }
 
     /// <summary>

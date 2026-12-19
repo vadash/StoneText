@@ -51,7 +51,7 @@ public sealed partial class ExportWorkflowTests
         heldText = SpeechText.ForProvider(
             SynthesisChunkPlanner
                 .Plan(ready.Workflow.ReadSnapshot().Import!.IncludedChapters, ready.Analysis, EdgeProvider.ChunkLimitCharacters)
-                .First(chunk => chunk.SpineIndex == 1)
+                .Last(chunk => chunk.SpineIndex == 1)
                 .Text);
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
@@ -93,7 +93,7 @@ public sealed partial class ExportWorkflowTests
             caseDirectory, provider, requestedConcurrency: 2, encoder: encoder);
         heldText = SpeechText.ForProvider(
             SynthesisChunkPlanner
-                .Plan(ready.Workflow.ReadSnapshot().Import!.IncludedChapters, ready.Analysis, EdgeProvider.ChunkLimitCharacters)[0]
+                .Plan(ready.Workflow.ReadSnapshot().Import!.IncludedChapters, ready.Analysis, EdgeProvider.ChunkLimitCharacters)[1]
                 .Text);
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
@@ -210,8 +210,8 @@ public sealed partial class ExportWorkflowTests
         Assert.Single(ConversionTestSupport.RecordedParts(ready));
         Assert.Empty(Directory.GetFiles(BookDirectory(ready), "*.tmp"));
         string native = ready.Tree.Native;
-        Assert.Equal(8, Directory.GetFiles(native, "*.mp3").Length);
-        Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
+        Assert.Equal(10, Directory.GetFiles(native, "*.mp3").Length);
+        Assert.Equal(10, Directory.GetFiles(native, "*.json").Length);
     }
 
     [Fact]

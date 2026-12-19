@@ -63,8 +63,8 @@ public sealed partial class ConversionResumeTests
         await reopened.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
 
         Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(7, reopened.ReadSnapshot().Conversion.CompletedChunks);
-        Assert.Equal(2, provider.Requests.Count);
+        Assert.Equal(9, reopened.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(4, provider.Requests.Count);
         Assert.All(provider.Requests, request => Assert.True(
             request.Text.Any(char.IsLetterOrDigit),
             $"The resume synthesized '{request.Text}', which no provider can speak."));
@@ -74,7 +74,7 @@ public sealed partial class ConversionResumeTests
             .Select(chunk => chunk!["chunk_id"]!.GetValue<string>())
             .ToArray();
         Assert.Equal(
-            ["chunk-000000", "chunk-000001", "chunk-000003", "chunk-000004", "chunk-000005", "chunk-000006", "chunk-000007"],
+            ["chunk-000000", "chunk-000001", "chunk-000003", "chunk-000004", "chunk-000005", "chunk-000006", "chunk-000007", "chunk-000008", "chunk-000009"],
             ids);
         Assert.Equal(2, ConversionTestSupport.ExportedParts(ready).Length);
     }

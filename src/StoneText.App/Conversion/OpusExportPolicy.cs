@@ -4,11 +4,11 @@ namespace StoneText.App.Conversion;
 internal sealed class InvalidOutputPolicyException(string message) : Exception(message);
 
 /// <summary>
-/// The one gate over the frozen Opus output policy. Bitrate, compression level, and the three speech
-/// gaps come from the conversion snapshot and never from live configuration, so a mid-conversion config edit cannot
-/// change a running or resumed conversion. Values are validated against the bundled libopus
-/// mono/VBR wrapper ranges; an invalid frozen value is a visible failure, never a silent
-/// re-encode with defaults or a fallback.
+/// The one gate over the frozen Opus output policy. Bitrate, compression level, and the speech
+/// gaps come from the conversion snapshot and never from live configuration, so a mid-conversion
+/// config edit cannot change a running or resumed conversion. Values are validated against the
+/// bundled libopus mono/VBR wrapper ranges; an invalid frozen value is a visible failure, never a
+/// silent re-encode with defaults or a fallback.
 /// </summary>
 internal static class OpusExportPolicy
 {
@@ -45,6 +45,16 @@ internal static class OpusExportPolicy
             && policy.ChapterGapMs <= OutputPolicy.MaximumChapterGapMs,
             $"chapter gap {policy.ChapterGapMs} ms",
             $"{OutputPolicy.MinimumGapMs}-{OutputPolicy.MaximumChapterGapMs} ms");
+        Require(
+            policy.HeadingGapMs >= OutputPolicy.MinimumGapMs
+            && policy.HeadingGapMs <= OutputPolicy.MaximumHeadingGapMs,
+            $"heading gap {policy.HeadingGapMs} ms",
+            $"{OutputPolicy.MinimumGapMs}-{OutputPolicy.MaximumHeadingGapMs} ms");
+        Require(
+            policy.SceneBreakGapMs >= OutputPolicy.MinimumGapMs
+            && policy.SceneBreakGapMs <= OutputPolicy.MaximumSceneBreakGapMs,
+            $"scene break gap {policy.SceneBreakGapMs} ms",
+            $"{OutputPolicy.MinimumGapMs}-{OutputPolicy.MaximumSceneBreakGapMs} ms");
         Require(policy.NamingScheme == OutputPolicy.NumericNamingScheme,
             $"naming scheme '{policy.NamingScheme}'", OutputPolicy.NumericNamingScheme);
         Require(policy.NamingWidth >= OutputPolicy.NumericNamingWidth,
@@ -58,17 +68,24 @@ internal static class OpusExportPolicy
 /// A resumed conversion never reallocates a recorded part against a different identity.
 /// The six chain flags ride the same string when any effect is on; chain-off keeps today's
 /// identity, so recorded parts from before the chain reuse byte-identically, and any toggle
-/// flip forces a re-encode. A zero chapter gap likewise keeps the pre-chapter-gap identity,
-/// so recorded parts from before the chapter gap still match; any nonzero chapter gap is
-/// part of the identity and forces a re-encode.
+/// flip forces a re-encode. A zero chapter, heading, or scene-break gap likewise keeps the
+/// identity from before that gap existed, so recorded parts from an older checkpoint still
+/// match; any nonzero gap is part of the identity and forces a re-encode.
 /// </summary>
     public static string Identity(OutputPolicy policy) =>
         $"{policy.Container}/{policy.RateControl}/{policy.Channels}/{policy.NominalBitrateBps}bps"
-        + $"/level-{policy.CompressionLevel}/gap-{policy.SentenceGapMs}-{policy.ParagraphGapMs}{ChapterGapSuffix(policy)}"
+        + $"/level-{policy.CompressionLevel}/gap-{policy.SentenceGapMs}-{policy.ParagraphGapMs}"
+        + $"{ChapterGapSuffix(policy)}{HeadingGapSuffix(policy)}{SceneBreakGapSuffix(policy)}"
         + $"/{policy.NamingScheme}-{policy.NamingWidth}-{policy.ChapterStep}{ChainSuffix(policy)}";
 
     private static string ChapterGapSuffix(OutputPolicy policy) =>
         policy.ChapterGapMs == 0 ? "" : $"-{policy.ChapterGapMs}";
+
+    private static string HeadingGapSuffix(OutputPolicy policy) =>
+        policy.HeadingGapMs == 0 ? "" : $"-heading-{policy.HeadingGapMs}";
+
+    private static string SceneBreakGapSuffix(OutputPolicy policy) =>
+        policy.SceneBreakGapMs == 0 ? "" : $"-scene-{policy.SceneBreakGapMs}";
 
     private static string ChainSuffix(OutputPolicy policy)
     {

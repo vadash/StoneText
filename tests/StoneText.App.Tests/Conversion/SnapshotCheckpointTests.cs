@@ -101,8 +101,8 @@ public sealed class SnapshotCheckpointTests
             chapter.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal).ToArray()));
 
         JsonElement[] chunks = Array(root, "chunks");
-        Assert.Equal(8, chunks.Length);
-        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], chunks.Select(chunk => chunk.GetProperty("index").GetInt32()).ToArray());
+        Assert.Equal(10, chunks.Length);
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], chunks.Select(chunk => chunk.GetProperty("index").GetInt32()).ToArray());
         Assert.Equal("chunk-000000", chunks[0].GetProperty("chunk_id").GetString());
         Assert.Equal(
             firstChapterText,
@@ -197,8 +197,8 @@ public sealed class SnapshotCheckpointTests
 
         Assert.False(workflow.ReadSnapshot().ConversionCheckpointed);
         Assert.Equal(ConversionPhase.Completed, workflow.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(8, workflow.ReadSnapshot().Conversion.CompletedChunks);
-        Assert.Equal(8, workflow.ReadSnapshot().Conversion.TotalChunks);
+        Assert.Equal(10, workflow.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(10, workflow.ReadSnapshot().Conversion.TotalChunks);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
@@ -289,10 +289,10 @@ public sealed class SnapshotCheckpointTests
 
         Assert.Equal(1, analysisRuns);
         string native = ConversionWorkTree.Open(retained.CopyRoot).Native;
-        Assert.Equal(8, Directory.GetFiles(native, "*.mp3").Length);
-        Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
+        Assert.Equal(10, Directory.GetFiles(native, "*.mp3").Length);
+        Assert.Equal(10, Directory.GetFiles(native, "*.json").Length);
         Assert.True(File.Exists(ConversionWorkTree.Open(retained.CopyRoot).Recovery));
-        Assert.Equal(8, workflow.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(10, workflow.ReadSnapshot().Conversion.CompletedChunks);
         Assert.Equal(ConversionPhase.Completed, workflow.ReadSnapshot().Conversion.Phase);
     }
 
@@ -313,6 +313,8 @@ public sealed class SnapshotCheckpointTests
         JsonElement policy = document.RootElement.GetProperty("output_policy");
         Assert.Equal(64000, policy.GetProperty("nominal_bitrate_bps").GetInt32());
         Assert.Equal(9, policy.GetProperty("compression_level").GetInt32());
+        Assert.Equal(1200, policy.GetProperty("heading_gap_ms").GetInt32());
+        Assert.Equal(2000, policy.GetProperty("scene_break_gap_ms").GetInt32());
 
         string secondCase = WorkPaths.NewCaseDirectory("conversion-policy-b");
         ReadyWorkflow second = ReadyWorkflow.Create(
@@ -345,9 +347,9 @@ public sealed class SnapshotCheckpointTests
         JsonElement[] chapters = Array(document.RootElement, "chapters");
         Assert.Equal([true, false], chapters.Select(chapter => chapter.GetProperty("included").GetBoolean()).ToArray());
         JsonElement[] chunks = Array(document.RootElement, "chunks");
-        Assert.Equal(5, chunks.Length);
+        Assert.Equal(6, chunks.Length);
         Assert.All(chunks, chunk => Assert.Equal(0, chunk.GetProperty("spine_index").GetInt32()));
-        Assert.Equal(5, ready.Workflow.ReadSnapshot().Conversion.TotalChunks);
+        Assert.Equal(6, ready.Workflow.ReadSnapshot().Conversion.TotalChunks);
     }
 
     [Fact]

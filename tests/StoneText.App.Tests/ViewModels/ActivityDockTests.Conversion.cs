@@ -76,10 +76,10 @@ public sealed partial class ActivityDockTests
                 "1 of 2 chapter parts", StringComparison.Ordinal));
 
             ConversionStatus live = gated.Ready.Workflow.ReadSnapshot().Conversion;
-            Assert.Equal(8, live.TotalChunks);
+            Assert.Equal(10, live.TotalChunks);
             Assert.Equal(2, live.TotalParts);
             Assert.True(live.CompletedParts >= 1);
-            Assert.Contains("of 8 chunks", gated.Model.Activity.StateText, StringComparison.Ordinal);
+            Assert.Contains("of 10 chunks", gated.Model.Activity.StateText, StringComparison.Ordinal);
             Assert.Contains("1 of 2 chapter parts", gated.Model.Activity.StateText, StringComparison.Ordinal);
             Assert.True(gated.Model.Activity.HasProgress);
             Assert.InRange(gated.Model.Activity.ProgressPercent!.Value, 1, 99);

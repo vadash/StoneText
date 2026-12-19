@@ -19,8 +19,8 @@ public sealed partial class ConversionResumeTests
     public async Task Resume_repairs_a_record_with_no_evidence_or_another_format()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("recovery-record-evidence");
-        // All eight chunks are committed, so only the two damaged records can ask for synthesis.
-        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 8);
+        // All ten chunks are committed, so only the two damaged records can ask for synthesis.
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 10);
         string recoveryPath = ready.Tree.Recovery;
         JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
         JsonArray entries = recovery["chunks"]!.AsArray();
@@ -46,8 +46,8 @@ public sealed partial class ConversionResumeTests
             request => request.DestinationPath.Contains("chunk-000001", StringComparison.Ordinal));
 
         string completedNative = ConversionWorkTree.Open(completed.CopyRoot).Native;
-        Assert.Equal(8, Directory.GetFiles(completedNative, "*.mp3").Length);
-        Assert.Equal(8, Directory.GetFiles(completedNative, "*.json").Length);
+        Assert.Equal(10, Directory.GetFiles(completedNative, "*.mp3").Length);
+        Assert.Equal(10, Directory.GetFiles(completedNative, "*.json").Length);
         Assert.False(Directory.Exists(ready.Tree.Root));
 
         JsonNode final = ConversionTestSupport.ReadNode(ConversionWorkTree.Open(completed.CopyRoot).Recovery);

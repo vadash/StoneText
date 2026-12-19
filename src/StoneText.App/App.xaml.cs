@@ -113,7 +113,9 @@ public partial class App : Application
             _bootstrap.Config.SilenceRemovalEnabled,
             _bootstrap.Config.NormalizeEnabled,
             _bootstrap.Config.FadeInEnabled,
-            _bootstrap.Config.ChapterGapMs);
+            _bootstrap.Config.ChapterGapMs,
+            _bootstrap.Config.HeadingGapMs,
+            _bootstrap.Config.SceneBreakGapMs);
         // The Settings screen edits the record loaded above through one document; it never reads
         // config.json itself. The workflow reads the same document's bans when it plans a cast.
         var document = new ConfigDocument(_bootstrap.Config, AppContext.BaseDirectory);

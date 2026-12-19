@@ -257,7 +257,9 @@ public sealed class ChapterPartPlannerTests
     {
         OutputPolicy valid = DefaultPolicy();
         OpusExportPolicy.RequireValid(valid);
-        Assert.Equal("ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000/numeric-6-100/chain-111111", OpusExportPolicy.Identity(valid));
+        Assert.Equal(
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000-heading-1200-scene-2000/numeric-6-100/chain-111111",
+            OpusExportPolicy.Identity(valid));
 
         AssertPolicyRejected(valid with { NominalBitrateBps = 499 }, "nominal bitrate");
         AssertPolicyRejected(valid with { NominalBitrateBps = 256_001 }, "nominal bitrate");
@@ -266,6 +268,10 @@ public sealed class ChapterPartPlannerTests
         AssertPolicyRejected(valid with { Container = "mp4" }, "container");
         AssertPolicyRejected(valid with { RateControl = "cbr" }, "rate control");
         AssertPolicyRejected(valid with { Channels = "stereo" }, "channel layout");
+        AssertPolicyRejected(valid with { HeadingGapMs = -1 }, "heading gap");
+        AssertPolicyRejected(valid with { HeadingGapMs = 10001 }, "heading gap");
+        AssertPolicyRejected(valid with { SceneBreakGapMs = -1 }, "scene break gap");
+        AssertPolicyRejected(valid with { SceneBreakGapMs = 10001 }, "scene break gap");
         AssertPolicyRejected(valid with { NamingScheme = "titled" }, "naming scheme");
         AssertPolicyRejected(valid with { NamingWidth = 5 }, "naming width");
         AssertPolicyRejected(valid with { ChapterStep = 50 }, "chapter step");
@@ -273,6 +279,7 @@ public sealed class ChapterPartPlannerTests
         // Boundary values stay valid: the mono wrapper accepts 500 and 256,000 bit/s and 0-10.
         OpusExportPolicy.RequireValid(valid with { NominalBitrateBps = 500, CompressionLevel = 0 });
         OpusExportPolicy.RequireValid(valid with { NominalBitrateBps = 256_000, CompressionLevel = 10 });
+        OpusExportPolicy.RequireValid(valid with { HeadingGapMs = 0, SceneBreakGapMs = 10000 });
     }
 
     [Fact]

@@ -19,6 +19,7 @@ Usage: python worker.py [--self-check | --synth-check --instruct <string> --text
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -223,6 +224,34 @@ def discard(path):
         pass
 
 
+_LINE_BREAK = re.compile(r"[ \t]*\r?\n+[ \t]*")
+_PAUSE_TERMINAL = frozenset(".!?…:;,—–")
+_CLOSING_DELIMITERS = frozenset(("\"", "'", ")", "]", "}", "”", "’", "»", "›"))
+
+
+def normalize_newlines(text):
+    """Joins line breaks before OmniVoice, which would otherwise delete them with no separator."""
+    if "\n" not in text and "\r" not in text:
+        return text
+
+    def replace(match):
+        before = match.start() - 1
+        while before >= 0 and text[before].isspace():
+            before -= 1
+        while before >= 0 and text[before] in _CLOSING_DELIMITERS:
+            before -= 1
+        if before < 0:
+            return ""
+        after = match.end()
+        while after < len(text) and text[after].isspace():
+            after += 1
+        if after >= len(text):
+            return ""
+        return " " if text[before] in _PAUSE_TERMINAL else ". "
+
+    return _LINE_BREAK.sub(replace, text)
+
+
 def _is_nonempty(value):
     return isinstance(value, str) and bool(value.strip())
 
@@ -245,10 +274,15 @@ def invalid_request_field(request):
 
 def render(state, text, instruct=None, ref_audio=None, ref_text=None):
     """Generates the one chunk this worker serves and returns its int16 PCM bytes."""
+    text = normalize_newlines(text)
     if instruct is not None:
-        audio = state.model.generate(text=text, instruct=instruct)
+        audio = state.model.generate(text=text, instruct=normalize_newlines(instruct))
     else:
-        audio = state.model.generate(text=text, ref_audio=ref_audio, ref_text=ref_text)
+        audio = state.model.generate(
+            text=text,
+            ref_audio=ref_audio,
+            ref_text=None if ref_text is None else normalize_newlines(ref_text),
+        )
     samples = state.numpy.asarray(audio, dtype=state.numpy.float32).reshape(-1)
     samples = state.numpy.clip(samples, -1.0, 1.0)
     return (samples * 32767.0).astype(state.numpy.int16).tobytes()

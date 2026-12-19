@@ -292,8 +292,8 @@ public sealed class SynthesisGroupTests
             Assert.True(File.Exists(nativePath), nativePath);
         }
 
-        // The fixture book speaks six chunks as the narrator or Tom and two as the unknown speaker.
-        Assert.Equal(6, chunks.Count(chunk => chunk.Provider == EdgeProvider.ProviderId));
+        // The fixture book speaks eight chunks as the narrator or Tom and two as the unknown speaker.
+        Assert.Equal(8, chunks.Count(chunk => chunk.Provider == EdgeProvider.ProviderId));
         Assert.Equal(2, chunks.Count(chunk => chunk.Provider == ScriptedProviderDescriptions.WavProviderId));
         Assert.Equal(2, ConversionTestSupport.PartFiles(ready).Length);
     }

@@ -42,7 +42,7 @@ public static partial class ConfigStore
     };
 
     private const string SchemaEightShape =
-        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "streaming_enabled": false }, "stt": { "batch_size": 4, "pause_split_ms": 800, "top_speakers": 5, "min_clips_per_speaker": 5, "max_clips_per_speaker": 50 } }""";
+        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000, "heading_gap_ms": 1200, "scene_break_gap_ms": 2000 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "streaming_enabled": false }, "stt": { "batch_size": 4, "pause_split_ms": 800, "top_speakers": 5, "min_clips_per_speaker": 5, "max_clips_per_speaker": 50 } }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -165,6 +165,16 @@ public static partial class ConfigStore
             current.ChapterGapMs,
             ref applied,
             ref kept);
+        int headingGapMs = Read(
+            () => RequireInteger(root, path, "export", "heading_gap_ms", 0, 10000),
+            current.HeadingGapMs,
+            ref applied,
+            ref kept);
+        int sceneBreakGapMs = Read(
+            () => RequireInteger(root, path, "export", "scene_break_gap_ms", 0, 10000),
+            current.SceneBreakGapMs,
+            ref applied,
+            ref kept);
         LogLevelSetting logLevel = Read(
             () => RequireLogLevel(root, path),
             current.LogLevel,
@@ -271,7 +281,9 @@ public static partial class ConfigStore
                 speakerPauseSplitMs,
                 topSpeakers,
                 minClipsPerSpeaker,
-                maxClipsPerSpeaker),
+                maxClipsPerSpeaker,
+                headingGapMs,
+                sceneBreakGapMs),
             applied,
             kept,
             ignored);
@@ -299,6 +311,8 @@ public static partial class ConfigStore
                 ["sentence_gap_ms"] = config.SentenceGapMs,
                 ["paragraph_gap_ms"] = config.ParagraphGapMs,
                 ["chapter_gap_ms"] = config.ChapterGapMs,
+                ["heading_gap_ms"] = config.HeadingGapMs,
+                ["scene_break_gap_ms"] = config.SceneBreakGapMs,
                 ["equalizer_enabled"] = config.EqualizerEnabled,
                 ["deesser_enabled"] = config.DeEsserEnabled,
                 ["compressor_enabled"] = config.CompressorEnabled,
@@ -389,12 +403,14 @@ public static partial class ConfigStore
             OptionalChainFlag(root, path, "fade_in_enabled"),
             OptionalLlmConcurrency(root, path),
             OptionalLlmFlag(root, path, "streaming_enabled", false),
-            OptionalChapterGapMs(root, path),
+            OptionalExportGapMs(root, path, "chapter_gap_ms", 5000, 10000),
             OptionalSttInteger(root, path, "batch_size", 4, 1, 8),
             OptionalSttInteger(root, path, "pause_split_ms", 800, 300, 1500),
             OptionalSttInteger(root, path, "top_speakers", 5, 1, 20),
             OptionalSttInteger(root, path, "min_clips_per_speaker", 5, 1, 50),
-            OptionalSttInteger(root, path, "max_clips_per_speaker", 50, 1, 200));
+            OptionalSttInteger(root, path, "max_clips_per_speaker", 50, 1, 200),
+            OptionalExportGapMs(root, path, "heading_gap_ms", 1200, 10000),
+            OptionalExportGapMs(root, path, "scene_break_gap_ms", 2000, 10000));
     }
     private static int OptionalLlmConcurrency(JsonElement root, string path)
     {
@@ -452,15 +468,20 @@ public static partial class ConfigStore
         return value.GetBoolean();
     }
 
-    private static int OptionalChapterGapMs(JsonElement root, string path)
+    private static int OptionalExportGapMs(
+        JsonElement root, string path, string field, int fallback, int maximum)
     {
         JsonElement section = Section(root, path, "export");
-        if (!section.TryGetProperty("chapter_gap_ms", out JsonElement value))
-            return 5000;
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int number))
-            throw new BootstrapFailedException($"{path}: export.chapter_gap_ms must be an integer between 0 and 10000.");
-        if (number < 0 || number > 10000)
-            throw new BootstrapFailedException($"{path}: export.chapter_gap_ms must be an integer between 0 and 10000.");
+        if (!section.TryGetProperty(field, out JsonElement value))
+            return fallback;
+        if (value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt32(out int number)
+            || number < 0
+            || number > maximum)
+        {
+            throw new BootstrapFailedException(
+                $"{path}: export.{field} must be an integer between 0 and {maximum}.");
+        }
         return number;
     }
 

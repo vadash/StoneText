@@ -58,7 +58,7 @@ public sealed class NativeContainerConversionTests
         await ready.Workflow.StartConversionAsync(CancellationToken.None, progress);
 
         Assert.Equal(
-            Enumerable.Range(0, 8).Select(index => $"chunk-{index:D6}.wav").Order(StringComparer.Ordinal).ToArray(),
+            Enumerable.Range(0, 10).Select(index => $"chunk-{index:D6}.wav").Order(StringComparer.Ordinal).ToArray(),
             audio.Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray());
         Assert.DoesNotContain(audio, path => Path.GetExtension(path) == ".mp3");
 
@@ -164,7 +164,7 @@ public sealed class NativeContainerConversionTests
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None, progress);
 
-        Assert.Equal(8, audio.Count(path => Path.GetExtension(path) == ".mp3"));
+        Assert.Equal(10, audio.Count(path => Path.GetExtension(path) == ".mp3"));
         Assert.DoesNotContain(audio, path => Path.GetExtension(path) == ".wav");
         Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
     }
@@ -250,12 +250,12 @@ public sealed class NativeContainerConversionTests
             .WaitAsync(Wait);
 
         Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(6, resumeProvider.Requests.Count);
+        Assert.Equal(8, resumeProvider.Requests.Count);
         Assert.Empty(edge.Requests);
         string completedNative = ConversionWorkTree.Open(completed.CopyRoot).Native;
         Assert.Equal(chunk0, File.ReadAllBytes(Path.Combine(completedNative, "chunk-000000.wav")));
         Assert.Equal(chunk0Written, File.GetLastWriteTimeUtc(Path.Combine(completedNative, "chunk-000000.wav")));
-        Assert.Equal(8, Directory.GetFiles(completedNative, "*.wav").Length);
+        Assert.Equal(10, Directory.GetFiles(completedNative, "*.wav").Length);
         Assert.Empty(Directory.GetFiles(completedNative, "*.mp3"));
     }
 
@@ -287,7 +287,7 @@ public sealed class NativeContainerConversionTests
             .WaitAsync(Wait);
 
         Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(7, provider.Requests.Count);
+        Assert.Equal(9, provider.Requests.Count);
         Assert.Contains(provider.Requests, request => request.DestinationPath.Contains("chunk-000000", StringComparison.Ordinal));
         string completedNative = ConversionWorkTree.Open(completed.CopyRoot).Native;
         Assert.Equal(survivor, File.ReadAllBytes(Path.Combine(completedNative, "chunk-000001.wav")));

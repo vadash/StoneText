@@ -58,13 +58,13 @@ public sealed partial class ConversionResumeTests
         await reopened.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
 
         Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(8, reopened.ReadSnapshot().Conversion.CompletedChunks);
-        Assert.Equal(7, provider.Requests.Count);
+        Assert.Equal(10, reopened.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(9, provider.Requests.Count);
         string completedNative = ConversionWorkTree.Open(completed.CopyRoot).Native;
         Assert.Equal(chunk0Bytes, File.ReadAllBytes(Path.Combine(completedNative, "chunk-000000.mp3")));
         Assert.Equal(chunk0Written, File.GetLastWriteTimeUtc(Path.Combine(completedNative, "chunk-000000.mp3")));
-        Assert.Equal(8, Directory.GetFiles(completedNative, "*.mp3").Length);
-        Assert.Equal(8, Directory.GetFiles(completedNative, "*.json").Length);
+        Assert.Equal(10, Directory.GetFiles(completedNative, "*.mp3").Length);
+        Assert.Equal(10, Directory.GetFiles(completedNative, "*.json").Length);
         Assert.Empty(Directory.GetFiles(completed.CopyRoot, "*.tmp", SearchOption.AllDirectories));
         Assert.False(Directory.Exists(ready.Tree.Root));
         // The repaired book's final parts are the ones the surviving metadata records.
@@ -74,7 +74,7 @@ public sealed partial class ConversionResumeTests
         string[] ids = final["chunks"]!.AsArray()
             .Select(chunk => chunk!["chunk_id"]!.GetValue<string>())
             .ToArray();
-        Assert.Equal(Enumerable.Range(0, 8).Select(index => $"chunk-{index:D6}").ToArray(), ids);
+        Assert.Equal(Enumerable.Range(0, 10).Select(index => $"chunk-{index:D6}").ToArray(), ids);
         Assert.Null(final["failure"]);
         Assert.Equal(
             ConversionTestSupport.Sha256Of(File.ReadAllBytes(ConversionWorkTree.Open(completed.CopyRoot).Snapshot)),
@@ -109,12 +109,12 @@ public sealed partial class ConversionResumeTests
         await resume.WaitAsync(Wait);
 
         Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(8, reopened.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(10, reopened.ReadSnapshot().Conversion.CompletedChunks);
         JsonNode recovery = ConversionTestSupport.ReadNode(ConversionWorkTree.Open(completed.CopyRoot).Recovery);
         string[] ids = recovery["chunks"]!.AsArray()
             .Select(chunk => chunk!["chunk_id"]!.GetValue<string>())
             .ToArray();
-        Assert.Equal(Enumerable.Range(0, 8).Select(index => $"chunk-{index:D6}").ToArray(), ids);
+        Assert.Equal(Enumerable.Range(0, 10).Select(index => $"chunk-{index:D6}").ToArray(), ids);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
@@ -175,7 +175,7 @@ public sealed partial class ConversionResumeTests
             CancellationToken.None, new TeeProgress(capture, snapshotKeep.AtFinalized)).WaitAsync(Wait);
 
         Assert.False(analyzed);
-        Assert.Equal(6, provider.Requests.Count);
+        Assert.Equal(8, provider.Requests.Count);
         Assert.True(analysisAbsentAtRestore);
         Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.False(reopened.ReadSnapshot().ConversionCheckpointed);
@@ -436,8 +436,8 @@ public sealed partial class ConversionResumeTests
             ready.Tree.Root, Path.Combine(caseDirectory, "completed-work"));
         await next.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
 
-        Assert.Equal(5, nextProvider.Requests.Count);
-        Assert.Equal(8, Directory.GetFiles(ConversionWorkTree.Open(completed.CopyRoot).Native, "*.mp3").Length);
+        Assert.Equal(7, nextProvider.Requests.Count);
+        Assert.Equal(10, Directory.GetFiles(ConversionWorkTree.Open(completed.CopyRoot).Native, "*.mp3").Length);
         Assert.Equal(ConversionPhase.Completed, next.ReadSnapshot().Conversion.Phase);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }
@@ -460,8 +460,8 @@ public sealed partial class ConversionResumeTests
         await reopened.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
 
         Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(8, reopened.ReadSnapshot().Conversion.CompletedChunks);
-        Assert.Equal(8, Directory.GetFiles(ConversionWorkTree.Open(completed.CopyRoot).Native, "*.mp3").Length);
+        Assert.Equal(10, reopened.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(10, Directory.GetFiles(ConversionWorkTree.Open(completed.CopyRoot).Native, "*.mp3").Length);
         Assert.StartsWith(moved, completed.Source, StringComparison.OrdinalIgnoreCase);
         Assert.False(Directory.Exists(movedWorkRoot));
     }

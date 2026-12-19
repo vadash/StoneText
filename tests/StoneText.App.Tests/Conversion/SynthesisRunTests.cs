@@ -50,8 +50,8 @@ public sealed class SynthesisRunTests
         string retainedRoot = retained.CopyRoot;
         string native = ConversionWorkTree.Open(retainedRoot).Native;
         string[] audioFiles = Directory.GetFiles(native, "*.mp3");
-        Assert.Equal(8, audioFiles.Length);
-        Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
+        Assert.Equal(10, audioFiles.Length);
+        Assert.Equal(10, Directory.GetFiles(native, "*.json").Length);
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));
 
         using JsonDocument recovery = ReadJson(ConversionWorkTree.Open(retainedRoot).Recovery);
@@ -64,7 +64,7 @@ public sealed class SynthesisRunTests
         Assert.Equal(JsonValueKind.Null, root.GetProperty("failure").ValueKind);
         JsonElement[] chunks = root.GetProperty("chunks").EnumerateArray().ToArray();
         Assert.Equal(
-            Enumerable.Range(0, 8).Select(index => $"chunk-{index:D6}").ToArray(),
+            Enumerable.Range(0, 10).Select(index => $"chunk-{index:D6}").ToArray(),
             chunks.Select(chunk => chunk.GetProperty("chunk_id").GetString()!).ToArray());
 
         JsonElement first = chunks[0];
@@ -91,7 +91,7 @@ public sealed class SynthesisRunTests
             record.RootElement.GetProperty("chunk").GetProperty("input_fingerprint").GetString());
 
         Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(8, ready.Workflow.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(10, ready.Workflow.ReadSnapshot().Conversion.CompletedChunks);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
@@ -127,7 +127,7 @@ public sealed class SynthesisRunTests
             status.Widths.Total);
 
         Assert.Equal(ScriptedProviderDescriptions.Edge.UsableConcurrency, provider.MaxInFlight);
-        Assert.Equal(8, provider.Requests.Count);
+        Assert.Equal(10, provider.Requests.Count);
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public sealed class SynthesisRunTests
         Assert.False(failure.IsMismatch);
         Assert.Equal(2, failure.ChunkIndex);
         Assert.Equal("chunk-000002", failure.ChunkId);
-        Assert.Equal("narrator", failure.Role);
+        Assert.Equal("1", failure.Role);
         Assert.Equal(TtsFailureCategory.VoiceUnusable, failure.Category);
         Assert.Contains("rejected the voice", failure.Reason, StringComparison.Ordinal);
 
@@ -170,7 +170,7 @@ public sealed class SynthesisRunTests
         Assert.Equal("synthesis", recordedFailure.GetProperty("stage").GetString());
         Assert.Equal("chunk-000002", recordedFailure.GetProperty("chunk_id").GetString());
         Assert.Equal(2, recordedFailure.GetProperty("chunk_index").GetInt32());
-        Assert.Equal("narrator", recordedFailure.GetProperty("role").GetString());
+        Assert.Equal("1", recordedFailure.GetProperty("role").GetString());
         JsonElement[] committed = recovery.RootElement.GetProperty("chunks").EnumerateArray().ToArray();
         Assert.Equal(["chunk-000000", "chunk-000001"],
             committed.Select(chunk => chunk.GetProperty("chunk_id").GetString()!).ToArray());
@@ -215,8 +215,8 @@ public sealed class SynthesisRunTests
         string native = ready.Tree.Native;
         // The blocked request's chunk never commits: no audio and no record for it, and the
         // interrupted request leaves no temporary sibling behind.
-        Assert.False(File.Exists(Path.Combine(native, "chunk-000001.mp3")));
-        Assert.False(File.Exists(Path.Combine(native, "chunk-000001.json")));
+        Assert.False(File.Exists(Path.Combine(native, "chunk-000002.mp3")));
+        Assert.False(File.Exists(Path.Combine(native, "chunk-000002.json")));
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));
 
         using JsonDocument recovery = ReadJson(ready.Tree.Recovery);
@@ -235,7 +235,7 @@ public sealed class SynthesisRunTests
             .OrderBy(id => id, StringComparer.Ordinal)
             .ToArray();
         Assert.NotEmpty(onDisk);
-        Assert.DoesNotContain("chunk-000001", onDisk);
+        Assert.DoesNotContain("chunk-000002", onDisk);
         Assert.Equal(onDisk, recorded);
         foreach (string chunkId in recorded)
         {
@@ -462,13 +462,13 @@ public sealed class SynthesisRunTests
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(() => conversion);
 
-        Assert.Equal("chunk-000006", failure.ChunkId);
+        Assert.Equal("chunk-000008", failure.ChunkId);
         Assert.True(tokenSignalledAtReturn);
         Assert.Equal(1, Volatile.Read(ref settled));
         Assert.Equal(ConversionPhase.Failed, ready.Workflow.ReadSnapshot().Conversion.Phase);
         string native = ready.Tree.Native;
         Assert.True(File.Exists(Path.Combine(native, "chunk-000000.mp3")));
-        Assert.False(File.Exists(Path.Combine(native, "chunk-000001.mp3")));
+        Assert.False(File.Exists(Path.Combine(native, "chunk-000002.mp3")));
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));
     }
 

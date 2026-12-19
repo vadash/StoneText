@@ -21,14 +21,14 @@ public sealed class ConversionRecoveryMergeTests
     public async Task A_valid_chunk_record_absent_from_recovery_json_is_reused_without_synthesis()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("recovery-record-merge");
-        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 8);
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 10);
         string recoveryPath = ready.Tree.Recovery;
         JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
         JsonArray chunks = recovery["chunks"]!.AsArray();
-        Assert.Equal(8, chunks.Count);
+        Assert.Equal(10, chunks.Count);
         chunks.RemoveAt(chunks.Count - 1);
         ConversionTestSupport.WriteJson(recoveryPath, recovery);
-        Assert.True(File.Exists(Path.Combine(ready.Tree.Native, "chunk-000007.json")));
+        Assert.True(File.Exists(Path.Combine(ready.Tree.Native, "chunk-000009.json")));
 
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
@@ -41,7 +41,7 @@ public sealed class ConversionRecoveryMergeTests
         Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.Empty(provider.Requests);
         JsonNode final = ConversionTestSupport.ReadNode(ConversionWorkTree.Open(completed.CopyRoot).Recovery);
-        Assert.Equal(8, final["chunks"]!.AsArray().Count);
+        Assert.Equal(10, final["chunks"]!.AsArray().Count);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
@@ -49,14 +49,14 @@ public sealed class ConversionRecoveryMergeTests
     public async Task A_mismatched_chunk_record_absent_from_recovery_json_is_rejected()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("recovery-record-reject");
-        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 8);
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 10);
         string recoveryPath = ready.Tree.Recovery;
         JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
         JsonArray chunks = recovery["chunks"]!.AsArray();
-        Assert.Equal(8, chunks.Count);
+        Assert.Equal(10, chunks.Count);
         chunks.RemoveAt(chunks.Count - 1);
         ConversionTestSupport.WriteJson(recoveryPath, recovery);
-        string recordPath = Path.Combine(ready.Tree.Native, "chunk-000007.json");
+        string recordPath = Path.Combine(ready.Tree.Native, "chunk-000009.json");
         JsonNode record = ConversionTestSupport.ReadNode(recordPath);
         record["chunk"]!["content_sha256"] = new string('0', 64);
         ConversionTestSupport.WriteJson(recordPath, record);
@@ -72,21 +72,21 @@ public sealed class ConversionRecoveryMergeTests
         Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.Single(provider.Requests);
         JsonNode final = ConversionTestSupport.ReadNode(ConversionWorkTree.Open(completed.CopyRoot).Recovery);
-        Assert.Equal(8, final["chunks"]!.AsArray().Count);
+        Assert.Equal(10, final["chunks"]!.AsArray().Count);
     }
 
     [Fact]
     public async Task A_null_chunk_record_absent_from_recovery_json_is_ignored()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("recovery-record-null");
-        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 8);
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 10);
         string recoveryPath = ready.Tree.Recovery;
         JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
         JsonArray chunks = recovery["chunks"]!.AsArray();
-        Assert.Equal(8, chunks.Count);
+        Assert.Equal(10, chunks.Count);
         chunks.RemoveAt(chunks.Count - 1);
         ConversionTestSupport.WriteJson(recoveryPath, recovery);
-        string recordPath = Path.Combine(ready.Tree.Native, "chunk-000007.json");
+        string recordPath = Path.Combine(ready.Tree.Native, "chunk-000009.json");
         JsonNode record = ConversionTestSupport.ReadNode(recordPath);
         record["chunk"] = JsonNode.Parse("null");
         ConversionTestSupport.WriteJson(recordPath, record);
@@ -102,7 +102,7 @@ public sealed class ConversionRecoveryMergeTests
         Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.Single(provider.Requests);
         JsonNode final = ConversionTestSupport.ReadNode(ConversionWorkTree.Open(completed.CopyRoot).Recovery);
-        Assert.Equal(8, final["chunks"]!.AsArray().Count);
+        Assert.Equal(10, final["chunks"]!.AsArray().Count);
     }
 
     [Fact]

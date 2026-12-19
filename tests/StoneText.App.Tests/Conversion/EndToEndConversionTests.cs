@@ -54,17 +54,17 @@ public sealed class EndToEndConversionTests
 
         ConversionStatus status = workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
-        Assert.Equal(8, status.CompletedChunks);
-        Assert.Equal(8, status.TotalChunks);
+        Assert.Equal(10, status.CompletedChunks);
+        Assert.Equal(10, status.TotalChunks);
         Assert.Equal(2, status.CompletedParts);
         Assert.Equal(2, status.TotalParts);
 
-        // The frozen checkpoint and the eight pinned-format native chunks existed at the moment
+        // The frozen checkpoint and the ten pinned-format native chunks existed at the moment
         // the run reported finalized; the cleanup then removed them with the rest of the tree.
         Assert.NotNull(snapshotAtFinalized);
         using (JsonDocument snapshot = JsonDocument.Parse(snapshotAtFinalized!))
         {
-            Assert.Equal(8, snapshot.RootElement.GetProperty("chunks").GetArrayLength());
+            Assert.Equal(10, snapshot.RootElement.GetProperty("chunks").GetArrayLength());
             // The Edge worker bundle names the revision the Edge section froze, and the book-wide
             // package revision is the distinct join of the participating sections' revisions — the
             // offline provider the fallback rows use contributes its own.
@@ -80,7 +80,7 @@ public sealed class EndToEndConversionTests
                         .Distinct(StringComparer.Ordinal)),
                 snapshot.RootElement.GetProperty("revisions").GetProperty("package").GetString());
         }
-        Assert.Equal(8, partsAtFinalized!.Length);
+        Assert.Equal(10, partsAtFinalized!.Length);
         Assert.False(Directory.Exists(workRoot));
 
         // Only the two parts and both metadata copies remain under the books root. Byte identity

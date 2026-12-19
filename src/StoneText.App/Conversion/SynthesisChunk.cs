@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Text;
@@ -9,8 +10,11 @@ namespace StoneText.App.Conversion;
 
 /// <summary>
 /// What the source says about the boundary after a chunk: a paragraph break, a sentence end, the
-/// end of a chapter, or nothing a listener would notice. The last chunk of a chapter is always
-/// <see cref="Chapter"/>, because the chapter boundary ends the stream with the chapter gap.
+/// end of a chapter, a heading line, a scene break, or nothing a listener would notice. The last
+/// chunk of a chapter is always <see cref="Chapter"/>, because the chapter boundary ends the
+/// stream with the chapter gap. A heading line and a scene break have their own gaps; a scene
+/// break overrides lower sentence and paragraph seams but never a heading seam, and the chapter
+/// seam always wins on the last chunk.
 /// </summary>
 public enum SeamClass
 {
@@ -18,6 +22,8 @@ public enum SeamClass
     Sentence,
     Paragraph,
     Chapter,
+    Heading,
+    SceneBreak,
 }
 
 /// <summary>One planned speech unit: the exact source text, its role, the chapter it came from,
@@ -36,15 +42,36 @@ internal sealed record SynthesisChunk(
 /// <summary>
 /// Plans the lossless speech chunk stream of a conversion: included chapters in spine order,
 /// narration and dialogue as ordered source-role segments that never cross a chapter, speaker,
-/// or role boundary, and oversized segments split at a sentence, clause, or word boundary.
-/// A segment with no speakable character emits no chunk, because every provider normalizes such
-/// text to nothing: BookNLP quote records that span only quotation marks never reach synthesis.
+/// or role boundary, a leading chapter heading as its own narration chunk, ornament lines omitted
+/// with a scene break on the preceding speech, and oversized segments split at a paragraph,
+/// sentence, clause, or word boundary. Narrator runs also split at paragraph breaks once they
+/// exceed a soft paragraph budget so providers receive consistent paragraph pauses. A segment
+/// with no speakable character emits no chunk, because every provider normalizes such text to
+/// nothing: BookNLP quote records that span only quotation marks never reach synthesis.
 /// </summary>
-internal static class SynthesisChunkPlanner
+internal static partial class SynthesisChunkPlanner
 {
     public const string NarratorRole = "narrator";
 
     public const string UnknownSpeakerRole = "unknown-speaker";
+
+    private const int SoftParagraphBudget = 550;
+
+    private static readonly HashSet<string> Abbreviations = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "mr.",
+        "mrs.",
+        "ms.",
+        "dr.",
+        "prof.",
+        "st.",
+        "sr.",
+        "jr.",
+        "vs.",
+        "etc.",
+        "e.g.",
+        "i.e.",
+    };
 
     /// <summary>
     /// Whether a provider can speak the text: it carries at least one Unicode letter or digit.
@@ -69,38 +96,177 @@ internal static class SynthesisChunkPlanner
         var chunks = new List<SynthesisChunk>();
         foreach (Chapter chapter in includedChapters)
         {
-            IReadOnlyList<int> paragraphStarts = CalibreText.ParagraphStarts(chapter.Text);
-            var planned = new List<Segment>();
-            foreach (Segment segment in OrderedSegments(chapter, passages))
+            string chapterText = chapter.Text;
+            IReadOnlyList<int> paragraphStarts = CalibreText.ParagraphStarts(chapterText);
+            var planned = new List<PlannedPiece>();
+            int contentStart = AddHeading(chapter, chunkLimitCharacters, planned);
+            foreach (Segment segment in OrderedSegments(chapter, passages, contentStart))
             {
-                foreach ((int start, int end) in
-                    Split(chapter.Text, segment.Start, segment.End, chunkLimitCharacters))
+                if (segment.Role == NarratorRole)
                 {
-                    // A split piece that is only punctuation has nothing to speak either.
-                    if (IsSpeakable(chapter.Text[start..end]))
-                        planned.Add(new Segment(segment.Role, start, end));
+                    AddNarratorSegment(
+                        chapterText, segment, chunkLimitCharacters, planned);
+                }
+                else
+                {
+                    AddSplitPieces(
+                        chapterText,
+                        segment.Start,
+                        segment.End,
+                        segment.Role,
+                        chunkLimitCharacters,
+                        splitParagraphsByBudget: false,
+                        planned);
                 }
             }
 
             for (int position = 0; position < planned.Count; position++)
             {
                 int index = chunks.Count;
-                Segment segment = planned[position];
-                string text = chapter.Text[segment.Start..segment.End];
-                SeamClass seam = position + 1 < planned.Count
-                    ? ClassifySeam(paragraphStarts, segment.End, planned[position + 1].Start, text)
-                    : SeamClass.Chapter;
+                PlannedPiece piece = planned[position];
+                string text = chapterText[piece.Start..piece.End];
+                SeamClass seam = position + 1 == planned.Count
+                    ? SeamClass.Chapter
+                    : piece.ForcedSeam
+                        ?? ClassifySeam(
+                            paragraphStarts, piece.End, planned[position + 1].Start, text);
                 chunks.Add(new SynthesisChunk(
                     index,
                     ChunkId(index),
                     chapter.SpineIndex,
-                    segment.Role,
+                    piece.Role,
                     text,
                     Sha256Hex(text),
                     seam));
             }
         }
         return chunks;
+    }
+
+    private static int AddHeading(
+        Chapter chapter, int limit, List<PlannedPiece> planned)
+    {
+        string text = chapter.Text;
+        int headingEnd = ChapterHeading.End(chapter);
+        if (headingEnd == 0)
+            return 0;
+
+        int headingStart = 0;
+        while (headingStart < headingEnd && char.IsWhiteSpace(text[headingStart]))
+            headingStart++;
+
+        int bodyStart = SkipWhitespace(text, headingEnd, text.Length);
+        foreach ((int start, int end) in
+            Split(text, headingStart, bodyStart, limit, splitParagraphsByBudget: false))
+        {
+            if (IsSpeakable(text[start..end]))
+                planned.Add(new PlannedPiece(NarratorRole, start, end, SeamClass.Heading));
+        }
+        return bodyStart;
+    }
+
+    private static void AddNarratorSegment(
+        string text, Segment segment, int limit, List<PlannedPiece> planned)
+    {
+        int cursor = segment.Start;
+        int lineStart = segment.Start;
+        while (lineStart < segment.End)
+        {
+            int newline = text.IndexOf('\n', lineStart, segment.End - lineStart);
+            int lineEnd = newline < 0 ? segment.End : newline;
+            int afterLine = newline < 0 ? segment.End : newline + 1;
+            bool standalone = IsLineStart(text, lineStart)
+                && IsLineEnd(text, lineEnd)
+                && OrnamentLineRegex().IsMatch(text.AsSpan(lineStart, lineEnd - lineStart));
+            if (standalone)
+            {
+                int regionEnd = TrimEndWhitespace(text, cursor, lineStart);
+                if (regionEnd > cursor)
+                {
+                    AddSplitPieces(
+                        text,
+                        cursor,
+                        regionEnd,
+                        segment.Role,
+                        limit,
+                        splitParagraphsByBudget: true,
+                        planned);
+                }
+                MarkSceneBreak(planned);
+                cursor = SkipWhitespace(text, afterLine, segment.End);
+                lineStart = cursor;
+                continue;
+            }
+            lineStart = afterLine;
+        }
+        if (cursor < segment.End)
+        {
+            AddSplitPieces(
+                text,
+                cursor,
+                segment.End,
+                segment.Role,
+                limit,
+                splitParagraphsByBudget: true,
+                planned);
+        }
+    }
+
+    private static void MarkSceneBreak(List<PlannedPiece> planned)
+    {
+        if (planned.Count == 0)
+            return;
+        PlannedPiece last = planned[^1];
+        if (last.ForcedSeam is SeamClass.Heading or SeamClass.Chapter)
+            return;
+        planned[^1] = last with { ForcedSeam = SeamClass.SceneBreak };
+    }
+
+    private static void AddSplitPieces(
+        string text,
+        int start,
+        int end,
+        string role,
+        int limit,
+        bool splitParagraphsByBudget,
+        List<PlannedPiece> planned)
+    {
+        foreach ((int pieceStart, int pieceEnd) in
+            Split(text, start, end, limit, splitParagraphsByBudget))
+        {
+            if (IsSpeakable(text[pieceStart..pieceEnd]))
+                planned.Add(new PlannedPiece(role, pieceStart, pieceEnd));
+        }
+    }
+
+    private static bool IsLineStart(string text, int offset)
+    {
+        int index = offset - 1;
+        while (index >= 0 && text[index] is ' ' or '\t')
+            index--;
+        return index < 0 || text[index] == '\n';
+    }
+
+    private static bool IsLineEnd(string text, int offset)
+    {
+        int index = offset;
+        while (index < text.Length && text[index] is ' ' or '\t')
+            index++;
+        return index >= text.Length || text[index] == '\n';
+    }
+
+    private static int SkipWhitespace(string text, int start, int end)
+    {
+        while (start < end && char.IsWhiteSpace(text[start]))
+            start++;
+        return start;
+    }
+
+    private static int TrimEndWhitespace(string text, int start, int end)
+    {
+        while (end > start && char.IsWhiteSpace(text[end - 1]))
+            end--;
+        return end;
     }
 
     /// <summary>
@@ -138,7 +304,8 @@ internal static class SynthesisChunkPlanner
 
     public static string ChunkId(int index) => $"chunk-{index:D6}";
 
-    private static IEnumerable<Segment> OrderedSegments(Chapter chapter, IReadOnlyList<DialoguePassage> passages)
+    private static IEnumerable<Segment> OrderedSegments(
+        Chapter chapter, IReadOnlyList<DialoguePassage> passages, int contentStart)
     {
         List<DialoguePassage> chapterPassages = passages
             .Where(passage => passage.Span.SpineIndex == chapter.SpineIndex)
@@ -146,27 +313,31 @@ internal static class SynthesisChunkPlanner
             .ThenBy(passage => passage.Span.CharEnd)
             .ToList();
 
-        int cursor = 0;
+        int cursor = contentStart;
         int previousEnd = 0;
         foreach (DialoguePassage passage in chapterPassages)
         {
             ValidateSpan(chapter, passage.Span, previousEnd);
-            Segment? narration = narrationFor(cursor, passage.Span.CharStart);
+            previousEnd = passage.Span.CharEnd;
+            if (passage.Span.CharEnd <= contentStart)
+                continue;
+            int passageStart = Math.Max(passage.Span.CharStart, contentStart);
+            int passageEnd = passage.Span.CharEnd;
+            Segment? narration = narrationFor(cursor, passageStart);
             if (narration is not null)
                 yield return narration;
-            cursor = passage.Span.CharStart;
+            cursor = passageStart;
             // A span of only quotation marks is a BookNLP record, not speech. It stays unspoken
             // and unconsumed, so the narration that follows keeps its characters instead of
             // losing them, and no provider ever receives text it would normalize to nothing.
-            if (IsSpeakable(chapter.Text[passage.Span.CharStart..passage.Span.CharEnd]))
+            if (IsSpeakable(chapter.Text[passageStart..passageEnd]))
             {
                 yield return new Segment(
                     passage.CharacterId ?? UnknownSpeakerRole,
-                    passage.Span.CharStart,
-                    passage.Span.CharEnd);
-                cursor = passage.Span.CharEnd;
+                    passageStart,
+                    passageEnd);
+                cursor = passageEnd;
             }
-            previousEnd = passage.Span.CharEnd;
         }
 
         Segment? trailing = narrationFor(cursor, chapter.Text.Length);
@@ -198,40 +369,193 @@ internal static class SynthesisChunkPlanner
     }
 
     /// <summary>
-    /// Splits one source span at the last sentence-ending period inside the limit, else the last
-    /// comma, else the last space, else the hard limit, yielding offsets into <paramref name="text"/>.
-    /// The split keeps its separator. The limit counts Unicode scalar values, so a split never
-    /// lands inside a surrogate pair.
+    /// Splits one source span at the last paragraph break, sentence end, clause separator, or
+    /// whitespace inside the provider limit, else at the hard limit, yielding offsets into
+    /// <paramref name="text"/>. The split keeps its separator. The limit counts Unicode scalar
+    /// values, so a split never lands inside a surrogate pair.
     /// </summary>
-    private static IEnumerable<(int Start, int End)> Split(string text, int start, int end, int limit)
+    private static IEnumerable<(int Start, int End)> Split(
+        string text, int start, int end, int limit, bool splitParagraphsByBudget)
     {
         while (start < end)
         {
             int remaining = UnicodeText.ScalarCount(text.AsSpan(start, end - start));
             if (remaining <= limit)
             {
+                if (splitParagraphsByBudget && remaining > SoftParagraphBudget)
+                {
+                    int paragraphSplit = SoftParagraphSplit(text, start, end);
+                    if (paragraphSplit > start && paragraphSplit < end)
+                    {
+                        yield return (start, paragraphSplit);
+                        start = paragraphSplit;
+                        continue;
+                    }
+                }
                 yield return (start, end);
                 yield break;
             }
 
             int boundary = Utf16OffsetAfterScalars(text, start, limit);
-            int split = LastSeparatorBefore(text, start, boundary);
+            int split = SplitBoundary(text, start, boundary);
             yield return (start, split);
             start = split;
         }
     }
 
-    private static int LastSeparatorBefore(string text, int start, int boundary)
+    private static int SoftParagraphSplit(string text, int start, int end)
     {
-        foreach (char separator in "., ".AsSpan())
+        int softBoundary = Utf16OffsetAfterScalars(text, start, SoftParagraphBudget);
+        int chosen = -1;
+        int first = -1;
+        foreach (int breakEnd in ParagraphBreakEnds(text, start, end))
         {
-            for (int index = boundary - 1; index >= start; index--)
+            if (breakEnd >= end)
+                continue;
+            if (first < 0)
+                first = breakEnd;
+            if (breakEnd <= softBoundary)
             {
-                if (text[index] == separator)
-                    return index + 1;
+                chosen = breakEnd;
+                continue;
             }
+            break;
         }
+        return chosen > 0 ? chosen : first;
+    }
+
+    private static int SplitBoundary(string text, int start, int boundary)
+    {
+        int split = LastParagraphBreakEnd(text, start, boundary);
+        if (split > start)
+            return split;
+
+        split = LastSentenceBoundary(text, start, boundary);
+        if (split > start)
+            return split;
+
+        split = LastClauseBoundary(text, start, boundary);
+        if (split > start)
+            return split;
+
+        split = LastWhitespaceBoundary(text, start, boundary);
+        if (split > start)
+            return split;
+
         return boundary;
+    }
+
+    private static int LastParagraphBreakEnd(string text, int start, int boundary)
+    {
+        int last = start;
+        foreach (int breakEnd in ParagraphBreakEnds(text, start, boundary))
+            last = breakEnd;
+        return last;
+    }
+
+    private static IEnumerable<int> ParagraphBreakEnds(string text, int start, int end)
+    {
+        int index = start;
+        while (index + 1 < end)
+        {
+            if (text[index] == '\n' && text[index + 1] == '\n')
+            {
+                int breakEnd = index + 2;
+                while (breakEnd < end && text[breakEnd] == '\n')
+                    breakEnd++;
+                yield return breakEnd;
+                index = breakEnd;
+                continue;
+            }
+            index++;
+        }
+    }
+
+    private static int LastSentenceBoundary(string text, int start, int boundary)
+    {
+        for (int index = boundary - 1; index >= start; index--)
+        {
+            char current = text[index];
+            if (current is not ('.' or '!' or '?' or '…'))
+                continue;
+            if (current == '.' && IsNonBoundaryPeriod(text, start, index))
+                continue;
+            int end = index + 1;
+            while (end < boundary
+                && (IsTerminalPunctuation(text[end]) || IsClosingDelimiter(text[end])))
+            {
+                end++;
+            }
+            return end;
+        }
+        return start;
+    }
+
+    private static bool IsNonBoundaryPeriod(string text, int start, int index)
+    {
+        if (index > start
+            && index + 1 < text.Length
+            && char.IsDigit(text[index - 1])
+            && char.IsDigit(text[index + 1]))
+        {
+            return true;
+        }
+
+        int wordStart = index;
+        while (wordStart > start
+            && (char.IsLetter(text[wordStart - 1]) || text[wordStart - 1] == '.'))
+        {
+            wordStart--;
+        }
+        string token = text[wordStart..(index + 1)];
+        if (Abbreviations.Contains(token))
+            return true;
+
+        string stem = text[wordStart..index];
+        if (stem.Length == 1 && char.IsLetter(stem[0]))
+            return true;
+
+        if (stem.Length >= 3 && stem.Contains('.'))
+        {
+            bool initials = true;
+            foreach (string part in stem.Split('.'))
+            {
+                if (part.Length != 1 || !char.IsLetter(part[0]))
+                {
+                    initials = false;
+                    break;
+                }
+            }
+            if (initials)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsTerminalPunctuation(char value) =>
+        value is '.' or '!' or '?' or '…';
+
+    private static bool IsClosingDelimiter(char value) =>
+        value is '"' or '\'' or ')' or ']' or '}' or '”' or '’' or '»' or '›';
+
+    private static int LastClauseBoundary(string text, int start, int boundary)
+    {
+        for (int index = boundary - 1; index >= start; index--)
+        {
+            if (text[index] is ';' or ':' or '—' or ',')
+                return index + 1;
+        }
+        return start;
+    }
+
+    private static int LastWhitespaceBoundary(string text, int start, int boundary)
+    {
+        for (int index = boundary - 1; index >= start; index--)
+        {
+            if (char.IsWhiteSpace(text[index]))
+                return index + 1;
+        }
+        return start;
     }
 
     private static int Utf16OffsetAfterScalars(string text, int start, int scalarCount)
@@ -252,4 +576,12 @@ internal static class SynthesisChunkPlanner
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     private sealed record Segment(string Role, int Start, int End);
+
+    private sealed record PlannedPiece(
+        string Role, int Start, int End, SeamClass? ForcedSeam = null);
+
+    [GeneratedRegex(
+        @"^\s*(?:[*•·—–\-=~_#]{3,}|(?:\*\s+){2,}\*)\s*$",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex OrnamentLineRegex();
 }

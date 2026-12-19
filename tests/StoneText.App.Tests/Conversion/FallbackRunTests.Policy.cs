@@ -48,10 +48,11 @@ public sealed partial class FallbackRunTests
         await ready.Workflow.StartConversionAsync(CancellationToken.None);
 
         Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
-        // Eight chunks, one failed first attempt, eight commits: the retry is the extra request.
-        Assert.Equal(9, provider.Requests.Count);
+        // Ten chunks, one failed first attempt, ten commits: the retry is the extra request.
+        Assert.Equal(11, provider.Requests.Count);
         string retried = provider.Requests[0].Text;
-        Assert.Equal(2, provider.Requests.Count(request => request.Text == retried));
+        // Both chapters share the heading title, so the retried heading text appears three times.
+        Assert.Equal(3, provider.Requests.Count(request => request.Text == retried));
         Assert.Empty(phonon.Requests);
     }
 

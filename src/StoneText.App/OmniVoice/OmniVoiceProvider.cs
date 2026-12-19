@@ -23,8 +23,9 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
 {
     public const string ProviderId = "omnivoice";
 
-    /// <summary>The provider's own reported chunk limit: 2,000 Unicode characters per chunk.</summary>
-    public const int ChunkLimitCharacters = 2000;
+    /// <summary>The provider's own reported chunk limit: 600 Unicode characters per chunk, well
+    /// below the worker's 30-second internal re-chunk threshold so StoneText keeps seam control.</summary>
+    public const int ChunkLimitCharacters = 600;
 
     /// <summary>24 kHz mono 16-bit PCM, the only format the worker writes.</summary>
     public static readonly TtsAudioFormat NativeFormat = new("wav", 24000, 1, bitsPerSample: 16);

@@ -107,10 +107,10 @@ public sealed partial class ConversionViewModelTests
 
         ConversionStatus status = workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
-        Assert.Equal(8, status.TotalChunks);
-        Assert.Equal(8, status.CompletedChunks);
+        Assert.Equal(10, status.TotalChunks);
+        Assert.Equal(10, status.CompletedChunks);
         Assert.Equal(2, status.CompletedParts);
-        Assert.Equal(8, provider.Requests.Count);
+        Assert.Equal(10, provider.Requests.Count);
         Assert.Equal(
             "Book complete: 2 of 2 chapter parts and both metadata copies saved. "
             + "The working data was removed; import an EPUB to start another book.",
@@ -276,12 +276,12 @@ public sealed partial class ConversionViewModelTests
         Assert.Equal(ConversionPhase.Cancelled, status.Phase);
         Assert.True(workflow.ReadSnapshot().ConversionCheckpointed);
         Assert.Equal(1, status.CompletedChunks);
-        Assert.Equal(8, status.TotalChunks);
+        Assert.Equal(10, status.TotalChunks);
         Assert.False(model.IsConverting);
         Assert.False(model.CancelConversionCommand.CanExecute(null));
         Assert.True(model.IsBookLocked);
         Assert.Contains(
-            "Conversion cancelled: 1 of 8 chunks committed; the conversion is unfinished.",
+            "Conversion cancelled: 1 of 10 chunks committed; the conversion is unfinished.",
             status.StageText,
             StringComparison.Ordinal);
         Assert.Equal("", model.ConversionFailureText);
@@ -364,7 +364,7 @@ public sealed partial class ConversionViewModelTests
 
         Assert.True(model.IsRecoveryOffered);
         Assert.Equal(
-            "Unfinished conversion: \"ready.epub\" — 2 of 8 chunks committed. Resume continues only the missing chunks; "
+            "Unfinished conversion: \"ready.epub\" — 2 of 10 chunks committed. Resume continues only the missing chunks; "
             + "Discard deletes only this conversion's working data.",
             model.RecoveryNoticeText);
         Assert.Equal(
@@ -381,8 +381,8 @@ public sealed partial class ConversionViewModelTests
         // The resume finishes the book: the remaining chunks synthesize, both metadata copies
         // commit, the work tree is removed, and the book is complete and unlocked.
         Assert.Equal(ConversionPhase.Completed, workflow.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(8, workflow.ReadSnapshot().Conversion.CompletedChunks);
-        Assert.Equal(6, provider.Requests.Count);
+        Assert.Equal(10, workflow.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(8, provider.Requests.Count);
         // The finished book's surfaces are cleared with its working data: the chapter rows, the
         // review, and the cast roles are gone, so Casting shows its no-book prompt until the next
         // import.
@@ -448,7 +448,7 @@ public sealed partial class ConversionViewModelTests
 
         Assert.Equal(ConversionPhase.Failed, workflow.ReadSnapshot().Conversion.Phase);
         Assert.Equal(
-            "Unfinished conversion: \"ready.epub\" — all 8 chunks are committed; finalization is pending. "
+            "Unfinished conversion: \"ready.epub\" — all 10 chunks are committed; finalization is pending. "
             + "Resume writes the missing metadata copy; Discard deletes only this conversion's working data.",
             model.RecoveryNoticeText);
         Assert.True(model.IsRecoveryOffered);

@@ -77,7 +77,7 @@ public static partial class ChapterBlockPlanner
         foreach (Chapter chapter in chapters.OrderBy(chapter => chapter.SpineIndex))
         {
             IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(chapter.Text);
-            int headingEnd = HeadingEnd(chapter);
+            int headingEnd = ChapterHeading.End(chapter);
             List<TextSpan> spans = UtteranceSpans(MaskHeading(chapter.Text, headingEnd));
             SourceSpan[][] utteranceSpans = new SourceSpan[sentences.Count][];
             bool[] keyed = new bool[sentences.Count];
@@ -229,36 +229,6 @@ public static partial class ChapterBlockPlanner
 
         merged.Add(new SourceSpan(spineIndex, currentStart, currentEnd));
         return [.. merged];
-    }
-
-    /// <summary>
-    /// The end offset of the leading chapter heading line: leading whitespace is skipped,
-    /// then Chapter.Title must match exactly through a newline or end-of-text. 0 when the
-    /// title is missing or does not match. The heading stays in the text for offsets and
-    /// context but never keys.
-    /// </summary>
-    private static int HeadingEnd(Chapter chapter)
-    {
-        string? title = chapter.Title;
-        if (string.IsNullOrEmpty(title))
-        {
-            return 0;
-        }
-
-        string text = chapter.Text;
-        int lead = 0;
-        while (lead < text.Length && char.IsWhiteSpace(text[lead]))
-        {
-            lead++;
-        }
-
-        if (string.Compare(text, lead, title, 0, title.Length, StringComparison.Ordinal) != 0)
-        {
-            return 0;
-        }
-
-        int end = lead + title.Length;
-        return end >= text.Length || text[end] == '\n' ? end : 0;
     }
 
     /// <summary>Blanks the heading region so no quote, bracket, or italic mark inside a

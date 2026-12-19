@@ -16,7 +16,7 @@ namespace StoneText.App.Tests.Conversion;
 /// </summary>
 public sealed partial class ExportWorkflowTests
 {
-    private static readonly int[] ChapterOneChunkGaps = [200, 200, 200, 200, 5000];
+    private static readonly int[] ChapterOneChunkGaps = [1200, 200, 200, 200, 200, 5000];
 
     [Fact]
     public async Task A_part_that_measures_another_duration_than_its_members_fails_and_leaves_no_file()
@@ -128,8 +128,9 @@ public sealed partial class ExportWorkflowTests
 
         PartEncodingRequest request = Assert.Single(encoder.Requests);
         Assert.Equal("000100", request.Title);
-        // The fixture freezes four sentence seams at 200 ms each and closes the chapter, so the
-        // chapter's last chunk carries the 5000 ms chapter gap instead of no silence.
+        // The fixture freezes a heading seam at 1200 ms and four sentence seams at 200 ms each
+        // before closing the chapter, so the chapter's last chunk carries the 5000 ms chapter
+        // gap instead of no silence.
         Assert.Equal(request.SourceAudioPaths.Count, request.GapAfterSourceMs.Count);
         Assert.Equal(ChapterOneChunkGaps, request.GapAfterSourceMs);
     }

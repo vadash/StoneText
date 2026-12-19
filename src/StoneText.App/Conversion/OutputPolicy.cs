@@ -2,14 +2,15 @@ namespace StoneText.App.Conversion;
 
 /// <summary>
 /// The frozen output policy of the finished audiobook: the container and codec settings the later
-/// export slice uses, the sentence, paragraph, and chapter gaps between speech chunks, the six
-/// audio chain toggles in fixed effect order, plus the numeric naming scheme. It is created from
-/// configuration before a conversion starts and written into the checkpoint, so later slices never
-/// re-read settings. The toggles default to off in this record shape, so a checkpoint written
-/// before the chain existed resumes chain-off with today's identity; Create defaults them to on
-/// for new conversions. A checkpoint written before the chapter gap existed loads it as zero,
-/// so a resumed conversion keeps its recorded silence; Create defaults it to the chapter pause
-/// for new conversions.
+/// export slice uses, the sentence, paragraph, chapter, heading, and scene-break gaps between
+/// speech chunks, the six audio chain toggles in fixed effect order, plus the numeric naming
+/// scheme. It is created from configuration before a conversion starts and written into the
+/// checkpoint, so later slices never re-read settings. The toggles default to off in this record
+/// shape, so a checkpoint written before the chain existed resumes chain-off with today's
+/// identity; Create defaults them to on for new conversions. The chapter, heading, and scene-break
+/// gaps default to zero in this record shape, so checkpoints written before each gap existed keep
+/// their recorded silence and byte-identical part identity; Create defaults them to the chapter,
+/// heading, and scene-break pauses for new conversions.
 /// </summary>
 public sealed record OutputPolicy(
     string Container,
@@ -28,7 +29,9 @@ public sealed record OutputPolicy(
     bool SilenceRemovalEnabled = false,
     bool NormalizeEnabled = false,
     bool FadeInEnabled = false,
-    int ChapterGapMs = 0)
+    int ChapterGapMs = 0,
+    int HeadingGapMs = 0,
+    int SceneBreakGapMs = 0)
 {
     public const string OpusContainer = "ogg_opus";
 
@@ -58,6 +61,14 @@ public sealed record OutputPolicy(
 
     public const int DefaultChapterGapMs = 5000;
 
+    public const int MaximumHeadingGapMs = 10000;
+
+    public const int DefaultHeadingGapMs = 1200;
+
+    public const int MaximumSceneBreakGapMs = 10000;
+
+    public const int DefaultSceneBreakGapMs = 2000;
+
     /// <summary>Builds the one v1 output policy from the configured encode, gap, and chain values.</summary>
     public static OutputPolicy Create(
         int nominalBitrateBps,
@@ -70,7 +81,9 @@ public sealed record OutputPolicy(
         bool silenceRemovalEnabled = true,
         bool normalizeEnabled = true,
         bool fadeInEnabled = true,
-        int chapterGapMs = DefaultChapterGapMs)
+        int chapterGapMs = DefaultChapterGapMs,
+        int headingGapMs = DefaultHeadingGapMs,
+        int sceneBreakGapMs = DefaultSceneBreakGapMs)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(nominalBitrateBps, MinimumBitrateBps, nameof(nominalBitrateBps));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(nominalBitrateBps, MaximumBitrateBps, nameof(nominalBitrateBps));
@@ -82,6 +95,10 @@ public sealed record OutputPolicy(
         ArgumentOutOfRangeException.ThrowIfGreaterThan(paragraphGapMs, MaximumGapMs, nameof(paragraphGapMs));
         ArgumentOutOfRangeException.ThrowIfLessThan(chapterGapMs, MinimumGapMs, nameof(chapterGapMs));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(chapterGapMs, MaximumChapterGapMs, nameof(chapterGapMs));
+        ArgumentOutOfRangeException.ThrowIfLessThan(headingGapMs, MinimumGapMs, nameof(headingGapMs));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(headingGapMs, MaximumHeadingGapMs, nameof(headingGapMs));
+        ArgumentOutOfRangeException.ThrowIfLessThan(sceneBreakGapMs, MinimumGapMs, nameof(sceneBreakGapMs));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(sceneBreakGapMs, MaximumSceneBreakGapMs, nameof(sceneBreakGapMs));
         return new OutputPolicy(
             OpusContainer,
             VbrRateControl,
@@ -99,13 +116,17 @@ public sealed record OutputPolicy(
             silenceRemovalEnabled,
             normalizeEnabled,
             fadeInEnabled,
-            chapterGapMs);
+            chapterGapMs,
+            headingGapMs,
+            sceneBreakGapMs);
     }
 
-    /// <summary>The silence after a chunk with this seam: the chapter gap after a chapter's last chunk, the paragraph gap after a paragraph break, the sentence gap after a sentence end, and no gap after anything else.</summary>
+    /// <summary>The silence after a chunk with this seam: the chapter gap after a chapter's last chunk, the heading gap after a chapter heading, the scene-break gap after an ornament, the paragraph gap after a paragraph break, the sentence gap after a sentence end, and no gap after anything else.</summary>
     public int GapAfterMs(SeamClass seam) => seam switch
     {
         SeamClass.Chapter => ChapterGapMs,
+        SeamClass.Heading => HeadingGapMs,
+        SeamClass.SceneBreak => SceneBreakGapMs,
         SeamClass.Paragraph => ParagraphGapMs,
         SeamClass.Sentence => SentenceGapMs,
         _ => 0,

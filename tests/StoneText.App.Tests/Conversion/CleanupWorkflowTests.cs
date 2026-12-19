@@ -34,8 +34,8 @@ public sealed class CleanupWorkflowTests
         ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Null(status.Failure);
-        Assert.Equal(8, status.CompletedChunks);
-        Assert.Equal(8, status.TotalChunks);
+        Assert.Equal(10, status.CompletedChunks);
+        Assert.Equal(10, status.TotalChunks);
         Assert.Equal(2, status.CompletedParts);
         Assert.Equal(2, status.TotalParts);
 

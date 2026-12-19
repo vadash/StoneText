@@ -19,6 +19,12 @@ A contiguous group of a chapter's synthesis chunks exported as one audio file.
 **Synthesis chunk**:
 A contiguous stretch of an included chapter spoken with one voice; its count is a real progress fact.
 
+**Chapter heading**:
+The leading chapter title spoken as its own chunk before the chapter body.
+
+**Scene break**:
+A standalone ornament line that is not spoken; the pause after the speech before it is a scene-break pause.
+
 **Screen**:
 One of the window's work areas: the four numbered screens (Book, Review, Casting, Conversion) and the unnumbered Carry-over, Settings, Help, and Voice screens.
 

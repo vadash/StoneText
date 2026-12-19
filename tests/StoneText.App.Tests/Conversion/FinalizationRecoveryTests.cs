@@ -53,7 +53,7 @@ public sealed class FinalizationRecoveryTests
         Assert.True(finalization["cleanup_pending"]!.GetValue<bool>());
         Assert.Null(RecoveryNode(ready)["failure"]);
         Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
-        Assert.Equal(8, Directory.GetFiles(ready.Tree.Native, "*.mp3").Length);
+        Assert.Equal(10, Directory.GetFiles(ready.Tree.Native, "*.mp3").Length);
 
         byte[] committedBytes = File.ReadAllBytes(committed);
         Dictionary<string, (string Hash, DateTime Written)> partsBefore = PartState(ready);
@@ -147,9 +147,9 @@ public sealed class FinalizationRecoveryTests
     public async Task A_missing_voice_blocks_only_new_synthesis_and_committed_audio_finalizes_offline()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("finalize-offline");
-        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 8);
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 10);
         Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(8, ready.Workflow.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(10, ready.Workflow.ReadSnapshot().Conversion.CompletedChunks);
         var provider = new ScriptedProvider(
             ConversionTestSupport.CatalogFor(ReadyBook.UnknownVoice, ReadyBook.TomVoice),
             (request, _, _) => throw new InvalidOperationException(
@@ -165,7 +165,7 @@ public sealed class FinalizationRecoveryTests
         Assert.Equal(0, provider.CatalogCalls);
         Assert.True(File.Exists(AudioCopy(ready)));
         Assert.True(File.Exists(ParentCopy(ready)));
-        Assert.Equal(8, Directory.GetFiles(ConversionWorkTree.Open(finalized.CopyRoot).Native, "*.mp3").Length);
+        Assert.Equal(10, Directory.GetFiles(ConversionWorkTree.Open(finalized.CopyRoot).Native, "*.mp3").Length);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }
 

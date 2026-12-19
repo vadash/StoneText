@@ -30,7 +30,7 @@ public sealed class OmniVoiceProviderTests
 
         Assert.Equal("omnivoice", description.ProviderId);
         Assert.False(description.OnlineRequired);
-        Assert.Equal(2000, description.ChunkLimitCharacters);
+        Assert.Equal(600, description.ChunkLimitCharacters);
         Assert.Equal("wav", description.NativeFormat.Container);
         Assert.Equal(24000, description.NativeFormat.SampleRateHz);
         Assert.Equal(1, description.NativeFormat.Channels);
@@ -504,7 +504,10 @@ public sealed class OmniVoiceProviderTests
             TtsSynthesisSettings.Default,
             CancellationToken.None));
         TtsFailedException oversized = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
-            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), new string('a', 2001), fixture.Destination("long")),
+            new TtsSynthesisRequest(
+                Voice(OmniVoiceFixture.Elowen),
+                new string('a', OmniVoiceProvider.ChunkLimitCharacters + 1),
+                fixture.Destination("long")),
             TtsSynthesisSettings.Default,
             CancellationToken.None));
 

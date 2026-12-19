@@ -53,7 +53,7 @@ public sealed class FinalizationWorkflowTests
         Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ReadSnapshot().Conversion.Phase);
         Assert.Empty(ConversionTestSupport.PartFiles(ready));
         string[] nativeBefore = NativeAudioHashes(ready.Tree);
-        Assert.Equal(8, nativeBefore.Length);
+        Assert.Equal(10, nativeBefore.Length);
 
         var provider = new FailingProvider();
         var resumeEncoder = new ScriptedOpusEncoder();

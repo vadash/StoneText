@@ -52,7 +52,8 @@ public sealed partial class FallbackRunTests
         await ready.Workflow.StartConversionAsync(CancellationToken.None);
 
         Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
-        Assert.Equal(9, omniVoice.Requests.Count);
-        Assert.Equal(2, omniVoice.Requests.Count(request => request.Text == omniVoice.Requests[0].Text));
+        Assert.Equal(11, omniVoice.Requests.Count);
+        // Both chapters share the heading title, so the retried heading text appears three times.
+        Assert.Equal(3, omniVoice.Requests.Count(request => request.Text == omniVoice.Requests[0].Text));
     }
 }

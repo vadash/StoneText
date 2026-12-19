@@ -48,11 +48,13 @@ public sealed class NativePopRunTests
         // The regeneration fixed the chunk, so nothing is reported as kept.
         Assert.Empty(status.PopKeptChunks);
 
-        // Eight chunks plus one regeneration: the popped chunk asked for its text twice.
-        Assert.Equal(9, provider.Requests.Count);
+        // Ten chunks plus one regeneration. Both chapters carry the same heading title, so the
+        // popped chunk's three requests with that text are its attempt pair plus the second
+        // chapter's heading.
+        Assert.Equal(11, provider.Requests.Count);
         string regenerated = provider.Requests[0].Text;
         TtsSynthesisRequest[] attempts = [.. provider.Requests.Where(request => request.Text == regenerated)];
-        Assert.Equal(2, attempts.Length);
+        Assert.Equal(3, attempts.Length);
         Assert.Equal(attempts[0].Voice, attempts[1].Voice);
         Assert.All(
             provider.Requests.Where(request => request.Text != regenerated),
@@ -86,9 +88,9 @@ public sealed class NativePopRunTests
         Assert.Equal(ConversionPhase.Completed, status.Phase);
 
         // One regeneration only: the second pop never triggers another attempt.
-        Assert.Equal(9, provider.Requests.Count);
+        Assert.Equal(11, provider.Requests.Count);
         string regenerated = provider.Requests[0].Text;
-        Assert.Equal(2, provider.Requests.Count(request => request.Text == regenerated));
+        Assert.Equal(3, provider.Requests.Count(request => request.Text == regenerated));
 
         string chunkId = capture.ChunkIdsByText[regenerated];
         Assert.Equal(ConversionTestSupport.Sha256Of(first), capture.HashesByChunkId[chunkId]);
@@ -131,7 +133,7 @@ public sealed class NativePopRunTests
 
         ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
-        Assert.Equal(9, provider.Requests.Count);
+        Assert.Equal(11, provider.Requests.Count);
         Assert.NotNull(regenerated);
         string chunkId = capture.ChunkIdsByText[regenerated];
         Assert.Equal("chunk-000001", chunkId);
@@ -157,7 +159,7 @@ public sealed class NativePopRunTests
 
         ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
-        Assert.Equal(8, provider.Requests.Count);
+        Assert.Equal(10, provider.Requests.Count);
         Assert.Empty(status.PopKeptChunks);
     }
 
@@ -212,8 +214,11 @@ public sealed class NativePopRunTests
             JsonNode snapshot = ConversionTestSupport.ReadNode(ready.Tree.Snapshot)!;
             foreach (JsonNode? chunk in snapshot["chunks"]!.AsArray())
             {
-                ChunkIdsByText[SpeechText.ForProvider(chunk!["text"]!.GetValue<string>())] =
-                    chunk["chunk_id"]!.GetValue<string>();
+                // Both fixture chapters share one heading title; the first chunk owns that text,
+                // which is the chunk the pop tests regenerate.
+                ChunkIdsByText.TryAdd(
+                    SpeechText.ForProvider(chunk!["text"]!.GetValue<string>()),
+                    chunk["chunk_id"]!.GetValue<string>());
             }
             foreach (string path in Directory.GetFiles(ready.Tree.Native, "chunk-*.json"))
             {

@@ -279,7 +279,7 @@ public sealed class ChunkPlannerTests
     {
         IReadOnlyList<SynthesisChunk> chunks = Plan("He said \"Stop!\" Next.", limit: 16);
 
-        Assert.Equal("He said \"Stop!\" ", chunks[0].Text);
+        Assert.Equal("He said \"Stop!\"", chunks[0].Text);
         Assert.Equal(SeamClass.Sentence, chunks[0].Seam);
     }
 
@@ -302,6 +302,185 @@ public sealed class ChunkPlannerTests
 
         SynthesisChunk chunk = Assert.Single(chunks);
         Assert.Equal(SeamClass.Chapter, chunk.Seam);
+    }
+
+    [Fact]
+    public void A_leading_chapter_heading_is_its_own_narrator_chunk_with_the_heading_seam()
+    {
+        const string title = "Chapter 1: The Arrival";
+        var chapter = new Chapter(0, title + "\n\nHe opened the door.", title);
+
+        IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan([chapter], Analysis("[]"), Limit);
+
+        Assert.Equal(2, chunks.Count);
+        Assert.Equal(SynthesisChunkPlanner.NarratorRole, chunks[0].Role);
+        Assert.Equal(title + "\n\n", chunks[0].Text);
+        Assert.Equal(SeamClass.Heading, chunks[0].Seam);
+        Assert.Equal("He opened the door.", chunks[1].Text);
+        Assert.Equal(SeamClass.Chapter, chunks[1].Seam);
+    }
+
+    [Fact]
+    public void A_chapter_heading_after_leading_blank_lines_is_still_isolated()
+    {
+        const string title = "Chapter 2";
+        var chapter = new Chapter(0, "\n\n" + title + "\n\nBody.", title);
+
+        IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan([chapter], Analysis("[]"), Limit);
+
+        Assert.Equal(2, chunks.Count);
+        Assert.Equal(title + "\n\n", chunks[0].Text);
+        Assert.Equal(SeamClass.Heading, chunks[0].Seam);
+        Assert.Equal("Body.", chunks[1].Text);
+    }
+
+    [Fact]
+    public void A_title_that_does_not_match_the_leading_text_leaves_it_to_the_body()
+    {
+        const string text = "Different title\n\nBody.";
+        var chapter = new Chapter(0, text, "Chapter 1");
+
+        SynthesisChunk chunk = Assert.Single(SynthesisChunkPlanner.Plan([chapter], Analysis("[]"), Limit));
+
+        Assert.Equal(text, chunk.Text);
+        Assert.Equal(SeamClass.Chapter, chunk.Seam);
+    }
+
+    [Fact]
+    public void A_standalone_ornament_is_omitted_and_marks_the_preceding_chunk_as_a_scene_break()
+    {
+        IReadOnlyList<SynthesisChunk> chunks = Plan("First paragraph.\n\n***\n\nSecond paragraph.");
+
+        Assert.Equal(2, chunks.Count);
+        Assert.Equal("First paragraph.", chunks[0].Text);
+        Assert.Equal(SeamClass.SceneBreak, chunks[0].Seam);
+        Assert.Equal("Second paragraph.", chunks[1].Text);
+        Assert.Equal(SeamClass.Chapter, chunks[1].Seam);
+    }
+
+    [Theory]
+    [InlineData("***")]
+    [InlineData("* * *")]
+    [InlineData("---")]
+    [InlineData("___")]
+    [InlineData("===")]
+    [InlineData("###")]
+    [InlineData("•••")]
+    public void Standalone_ornament_lines_are_omitted(string ornament)
+    {
+        IReadOnlyList<SynthesisChunk> chunks = Plan("First.\n\n" + ornament + "\n\nSecond.");
+
+        Assert.Equal(["First.", "Second."], chunks.Select(chunk => chunk.Text).ToArray());
+        Assert.Equal(SeamClass.SceneBreak, chunks[0].Seam);
+    }
+
+    [Fact]
+    public void An_ornament_before_any_spoken_chunk_or_repeated_is_omitted_without_empty_chunks()
+    {
+        SynthesisChunk only = Assert.Single(Plan("***\n\nFirst paragraph."));
+        Assert.Equal("First paragraph.", only.Text);
+        Assert.Equal(SeamClass.Chapter, only.Seam);
+
+        IReadOnlyList<SynthesisChunk> repeated = Plan("First.\n\n***\n\n---\n\n* * *\n\nSecond.");
+
+        Assert.Equal(["First.", "Second."], repeated.Select(chunk => chunk.Text).ToArray());
+        Assert.Equal(
+            [SeamClass.SceneBreak, SeamClass.Chapter],
+            repeated.Select(chunk => chunk.Seam).ToArray());
+    }
+
+    [Fact]
+    public void An_ornament_at_the_end_never_replaces_the_chapter_seam()
+    {
+        SynthesisChunk chunk = Assert.Single(Plan("First.\n\n***"));
+
+        Assert.Equal("First.", chunk.Text);
+        Assert.Equal(SeamClass.Chapter, chunk.Seam);
+    }
+
+    [Fact]
+    public void A_heading_before_an_ornament_keeps_the_heading_seam()
+    {
+        const string title = "Chapter 1";
+        var chapter = new Chapter(0, title + "\n\n***\n\nBody.", title);
+
+        IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan([chapter], Analysis("[]"), Limit);
+
+        Assert.Equal(["Chapter 1\n\n", "Body."], chunks.Select(chunk => chunk.Text).ToArray());
+        Assert.Equal(
+            [SeamClass.Heading, SeamClass.Chapter],
+            chunks.Select(chunk => chunk.Seam).ToArray());
+    }
+
+    [Fact]
+    public void A_long_multi_paragraph_narrator_run_splits_at_the_paragraph_boundary()
+    {
+        string first = new string('a', 300) + ".";
+        string second = new string('b', 300) + ".";
+        string text = first + "\n\n" + second;
+
+        IReadOnlyList<SynthesisChunk> chunks = Plan(text);
+
+        Assert.Equal(2, chunks.Count);
+        Assert.Equal(first + "\n\n", chunks[0].Text);
+        Assert.Equal(SeamClass.Paragraph, chunks[0].Seam);
+        Assert.Equal(second, chunks[1].Text);
+        Assert.Equal(SeamClass.Chapter, chunks[1].Seam);
+    }
+
+    [Fact]
+    public void A_short_multi_paragraph_narrator_run_stays_one_chunk()
+    {
+        const string text = "First.\n\nSecond.";
+
+        SynthesisChunk chunk = Assert.Single(Plan(text));
+
+        Assert.Equal(text, chunk.Text);
+        Assert.Equal(SeamClass.Chapter, chunk.Seam);
+    }
+
+    [Fact]
+    public void The_splitter_skips_abbreviations_decimals_and_initials()
+    {
+        IReadOnlyList<SynthesisChunk> abbreviation = Plan("Dr. Smith walked home. Later.", limit: 18);
+        Assert.Equal("Dr. Smith walked ", abbreviation[0].Text);
+
+        IReadOnlyList<SynthesisChunk> name = Plan("J.R. Smith arrived.", limit: 12);
+        Assert.Equal("J.R. Smith ", name[0].Text);
+
+        IReadOnlyList<SynthesisChunk> decimalNumber = Plan("Pi is 3.14 here", limit: 11);
+        Assert.Equal("Pi is 3.14 ", decimalNumber[0].Text);
+    }
+
+    [Fact]
+    public void A_multi_character_sentence_end_stays_with_its_punctuation()
+    {
+        IReadOnlyList<SynthesisChunk> chunks = Plan("What?! Next.", limit: 7);
+
+        Assert.Equal("What?!", chunks[0].Text);
+        Assert.Equal(SeamClass.Sentence, chunks[0].Seam);
+        Assert.Equal(" Next.", chunks[1].Text);
+    }
+
+    [Fact]
+    public void A_paragraph_break_outranks_a_later_sentence_end()
+    {
+        IReadOnlyList<SynthesisChunk> chunks = Plan("One.\n\nTwo.", limit: 7);
+
+        Assert.Equal("One.\n\n", chunks[0].Text);
+        Assert.Equal(SeamClass.Paragraph, chunks[0].Seam);
+        Assert.Equal("Two.", chunks[1].Text);
+    }
+
+    [Theory]
+    [InlineData("One; two", 6, "One;")]
+    [InlineData("One: two", 6, "One:")]
+    [InlineData("One—two", 6, "One—")]
+    public void Clause_boundaries_outrank_whitespace(string text, int limit, string expectedFirst)
+    {
+        IReadOnlyList<SynthesisChunk> chunks = Plan(text, limit: limit);
+
+        Assert.Equal(expectedFirst, chunks[0].Text);
     }
 
     private static string Hash(string text) =>
