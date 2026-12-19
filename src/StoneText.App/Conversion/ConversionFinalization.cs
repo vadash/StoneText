@@ -197,14 +197,7 @@ internal static class ConversionFinalization
         {
             packager.Package(request, CancellationToken.None);
         }
-        catch (Exception ex) when (ex is M4bPackagingException or FfmpegUnavailableException or OpusEncodingException)
-        {
-            throw new ConversionFailedException(
-                ConversionStage.Finalize,
-                $"The M4B book could not be packaged: {ex.Message} "
-                + "The conversion stays unfinished with finalization pending; Resume packages the book again.");
-        }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is M4bPackagingException or FfmpegUnavailableException or OpusEncodingException or IOException)
         {
             throw new ConversionFailedException(
                 ConversionStage.Finalize,

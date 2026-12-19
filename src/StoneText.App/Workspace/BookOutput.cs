@@ -45,10 +45,6 @@ internal static class BookOutput
     /// <summary>The single-file M4B book name inside the book folder, from the frozen book stem.</summary>
     public static string M4bFileName(string bookStem) => bookStem + ".m4b";
 
-    /// <summary>The single-file M4B book inside the book folder.</summary>
-    public static string M4bPath(string booksParent, string folderName, string bookStem) =>
-        Path.Combine(booksParent, folderName, M4bFileName(bookStem));
-
     /// <summary>The record-relative audio path, relative to the DATA root.</summary>
     public static string RelativeAudioPath(string folderName, string fileName) =>
         $"{RootFolderName}/{folderName}/{fileName}";
