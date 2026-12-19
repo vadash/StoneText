@@ -79,6 +79,15 @@ internal static partial class SpeechNormalizer
         return CleanSpacing(result);
     }
 
+    /// <summary>Whether the text holds a URL, email address, or bare domain path. SpeechText asks
+    /// this before dropping a dangling link-label line, so the link patterns live in one place.</summary>
+    internal static bool ContainsLink(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return FullUrl().IsMatch(text) || WwwUrl().IsMatch(text) || Email().IsMatch(text)
+            || BareDomainPath().IsMatch(text) || KnownDomain().IsMatch(text) || BrokenScheme().IsMatch(text);
+    }
+
     private static Regex WordStartRegex(string pattern) =>
         new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 

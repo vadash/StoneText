@@ -38,14 +38,9 @@ internal static class DividerClassifier
         {
             if (Rune.IsWhiteSpace(rune))
                 continue;
-            UnicodeCategory category = Rune.GetUnicodeCategory(rune);
-            if (category
-                is UnicodeCategory.Format
-                or UnicodeCategory.PrivateUse
-                or UnicodeCategory.Control)
-            {
+            if (UnicodeText.IsInvisible(rune))
                 continue;
-            }
+            UnicodeCategory category = Rune.GetUnicodeCategory(rune);
             visible = true;
             if (Rune.IsLetterOrDigit(rune))
                 return LineKind.Speech;

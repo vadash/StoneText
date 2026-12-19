@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoneText.App.BookProcessing;
@@ -209,6 +210,31 @@ public sealed class ConversionRecoveryTests
         File.WriteAllBytes(recoveryPath, goodRecovery);
         BookWorkflow restored = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
         Assert.NotNull(restored.ReadSnapshot().Unfinished);
+    }
+
+    [Fact]
+    public async Task A_pre_patch_url_only_chunk_is_dropped_on_recovery()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-url-only-chunk");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        const string urlOnly = "Discord: https://discord.gg/abc";
+
+        // A chunk frozen before the speech-form filter existed: its label and URL read as
+        // speakable source text, but its speech form is empty, so no provider may receive it.
+        JsonNode snapshot = ConversionTestSupport.ReadNode(ready.Tree.Snapshot);
+        JsonNode chunk = snapshot["chunks"]!.AsArray()[5]!;
+        chunk["text"] = urlOnly;
+        chunk["text_sha256"] = ConversionTestSupport.Sha256Of(Encoding.UTF8.GetBytes(urlOnly));
+        ConversionTestSupport.WriteJson(ready.Tree.Snapshot, snapshot);
+        JsonNode recovery = ConversionTestSupport.ReadNode(ready.Tree.Recovery);
+        recovery["snapshot_sha256"] = ConversionTestSupport.Sha256Of(File.ReadAllBytes(ready.Tree.Snapshot));
+        ConversionTestSupport.WriteJson(ready.Tree.Recovery, recovery);
+
+        ConversionRecoveryRecord? record = ConversionRecovery.TryLoad(ready.Tree);
+
+        Assert.NotNull(record);
+        Assert.DoesNotContain(record.Snapshot.Chunks, candidate => candidate.Text == urlOnly);
+        Assert.Equal(9, record.Snapshot.Chunks.Count);
     }
 
     [Fact]

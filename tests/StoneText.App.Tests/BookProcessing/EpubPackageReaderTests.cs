@@ -239,6 +239,15 @@ public sealed class EpubPackageReaderTests
     }
 
     [Fact]
+    public void Read_does_not_insert_space_before_punctuation_after_skipped_url_anchor_in_pre()
+    {
+        string text = ExtractText("epub-package-pre-url-anchor-punctuation",
+            "<pre>Kiymetl<a href=\"https://example.com/x.png\">https://example.com/x.png</a>.</pre>");
+
+        Assert.Equal("Chapter 1\n\nKiymetl.", text);
+    }
+
+    [Fact]
     public void Read_skips_an_illustration_only_chapter()
     {
         string root = WorkPaths.NewCaseDirectory("epub-package-illustration");

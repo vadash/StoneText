@@ -28,7 +28,11 @@ internal static partial class SpeechText
         ArgumentNullException.ThrowIfNull(text);
         string cleaned = RemoveInvisible(text);
         cleaned = DeZalgo(cleaned);
-        cleaned = StripLeakedHtml(cleaned);
+        // Decoding entities can introduce invisible scalars, so clean again when stripping changed the text.
+        string stripped = StripLeakedHtml(cleaned);
+        cleaned = string.Equals(stripped, cleaned, StringComparison.Ordinal)
+            ? stripped
+            : RemoveInvisible(stripped);
         cleaned = DropNonSpeechLines(cleaned);
         cleaned = NormalizeTypography(cleaned);
         cleaned = BacktickApostrophe().Replace(cleaned, "'");
@@ -67,14 +71,8 @@ internal static partial class SpeechText
         return builder.ToString();
     }
 
-    private static bool NeedsInvisibleCleanup(Rune rune)
-    {
-        if (rune.Value == 0x2011 || IsNonBreakingSpace(rune.Value))
-            return true;
-        UnicodeCategory category = Rune.GetUnicodeCategory(rune);
-        return category is UnicodeCategory.Format or UnicodeCategory.PrivateUse
-            || category == UnicodeCategory.Control && !Rune.IsWhiteSpace(rune);
-    }
+    private static bool NeedsInvisibleCleanup(Rune rune) =>
+        rune.Value == 0x2011 || IsNonBreakingSpace(rune.Value) || UnicodeText.IsInvisible(rune);
 
     private static bool IsNonBreakingSpace(int value) =>
         value == 0x00A0 || value is >= 0x2000 and <= 0x200A
@@ -197,7 +195,7 @@ internal static partial class SpeechText
 
     private static bool IsDanglingLinkLabel(string line)
     {
-        if (!LinkishToken().IsMatch(line))
+        if (!SpeechNormalizer.ContainsLink(line))
             return false;
         string stripped = SpeechNormalizer.Normalize(line).Trim();
         return stripped.Length == 0 || LinkLabel().IsMatch(stripped);
@@ -495,11 +493,6 @@ internal static partial class SpeechText
         @"&(?:(?<name>nbsp|amp|lt|gt|quot|apos|mdash|ndash|hellip)|#(?<dec>\d+)|#[xX](?<hex>[0-9A-Fa-f]+));",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HtmlEntity();
-
-    [GeneratedRegex(
-        @"(?:https?://|www\.|@|(?:[A-Za-z0-9-]+\.)+(?:com|org|net|gg|io|me|co|ee|ly|be|tv|info|sk)/|\b(?:discord\.gg|dsc\.gg|patreon\.com|royalroad\.com|scribblehub\.com|ko-fi\.com)\b)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex LinkishToken();
 
     [GeneratedRegex(@"^\p{L}[\p{L} \-']{0,60}:[.!?;:,]*$", RegexOptions.CultureInvariant)]
     private static partial Regex LinkLabel();

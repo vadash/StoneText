@@ -3,6 +3,7 @@ using System.Text.Json;
 using StoneText.App.BookProcessing;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
+using StoneText.App.Text;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 
@@ -142,12 +143,18 @@ internal static class ConversionRecovery
         }
 
         // A checkpoint written before the planner refused unspeakable chunks can carry one, and
-        // no provider synthesizes it. It never has committed audio, so removing it from the frozen
-        // view lets the resume finish; the part plan is rebuilt over the remaining chunks, and the
-        // snapshot file itself is never rewritten.
+        // no provider synthesizes it. A chunk whose speech form is empty, such as a label and URL
+        // only, is removed for the same reason. It never has committed audio, so removing it from
+        // the frozen view lets the resume finish; the part plan is rebuilt over the remaining
+        // chunks, and the snapshot file itself is never rewritten.
         snapshot = snapshot with
         {
-            Chunks = [.. snapshot.Chunks.Where(chunk => SynthesisChunkPlanner.IsSpeakable(chunk.Text))],
+            Chunks =
+            [
+                .. snapshot.Chunks.Where(chunk =>
+                    SynthesisChunkPlanner.IsSpeakable(chunk.Text)
+                    && SynthesisChunkPlanner.IsSpeakable(SpeechText.ForProvider(chunk.Text))),
+            ],
         };
         string snapshotSha256 = AtomicFile.Sha256Hex(snapshotBytes);
         if (recovery is not null)

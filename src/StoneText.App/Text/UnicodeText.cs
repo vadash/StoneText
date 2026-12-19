@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace StoneText.App.Text;
@@ -18,4 +19,14 @@ internal static class UnicodeText
     }
 
     public static int ScalarCount(string text) => ScalarCount(text.AsSpan());
+
+    /// <summary>Whether the rune is Format, PrivateUse, or a non-whitespace Control, so it is
+    /// invisible to readers and to speech: extraction, classification, and provider cleanup all
+    /// skip it.</summary>
+    public static bool IsInvisible(Rune rune)
+    {
+        UnicodeCategory category = Rune.GetUnicodeCategory(rune);
+        return category is UnicodeCategory.Format or UnicodeCategory.PrivateUse
+            || category == UnicodeCategory.Control && !Rune.IsWhiteSpace(rune);
+    }
 }

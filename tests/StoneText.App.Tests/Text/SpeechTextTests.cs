@@ -159,6 +159,10 @@ public sealed class SpeechTextTests
     [InlineData("Fish &AMP; chips", "Fish and chips")]
     [InlineData("A&NBSP;B", "A B")]
     [InlineData("A&#0;B&#xD800;C", "ABC")]
+    [InlineData("A&#8203;B", "AB")]
+    [InlineData("A&#xE000;B", "AB")]
+    [InlineData("A&#160;B", "A B")]
+    [InlineData("A&#8209;B", "A-B")]
     [InlineData("T\u00ADian Z\u200Bihao", "Tian Zihao")]
     public void ForProvider_strips_invisible_and_entity_artifacts(string text, string expected)
     {
