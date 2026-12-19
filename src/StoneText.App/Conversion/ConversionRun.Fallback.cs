@@ -32,14 +32,15 @@ internal sealed partial class ConversionRun
     /// and a refusal the provider would repeat are never retried and never fall back: those keep
     /// the single attempt and the recorded failure.
     /// </summary>
-    private async Task<SynthesisAttempt> SynthesizeWithFallbackAsync(SynthesisChunk chunk)
+    private async Task<SynthesisAttempt> SynthesizeWithFallbackAsync(SynthesisChunk chunk, int baseAttempt = 0)
     {
         VoiceReference voice = VoiceFor(chunk);
         SynthesisProviderIdentity section = SectionFor(voice, chunk);
         string destination = DestinationFor(chunk, section);
         try
         {
-            TtsSynthesisResult result = await SynthesizeAsync(voice, chunk, destination).ConfigureAwait(false);
+            TtsSynthesisResult result = await SynthesizeAsync(voice, chunk, destination, baseAttempt)
+                .ConfigureAwait(false);
             LogFallbackUse(chunk, voice);
             return new SynthesisAttempt(voice, section, destination, result);
         }
@@ -55,7 +56,8 @@ internal sealed partial class ConversionRun
         string retryDestination = DestinationFor(chunk, section);
         try
         {
-            TtsSynthesisResult result = await SynthesizeAsync(voice, chunk, retryDestination).ConfigureAwait(false);
+            TtsSynthesisResult result = await SynthesizeAsync(voice, chunk, retryDestination, baseAttempt + 1)
+                .ConfigureAwait(false);
             LogFallbackUse(chunk, voice);
             return new SynthesisAttempt(voice, section, retryDestination, result);
         }
@@ -137,7 +139,8 @@ internal sealed partial class ConversionRun
     /// Runs one provider request off the calling worker, so a provider's own blocking work never
     /// stalls the batch that dispatched it.
     /// </summary>
-    private Task<TtsSynthesisResult> SynthesizeAsync(VoiceReference voice, SynthesisChunk chunk, string destination)
+    private Task<TtsSynthesisResult> SynthesizeAsync(
+        VoiceReference voice, SynthesisChunk chunk, string destination, int attemptIndex = 0)
     {
         ITtsProvider provider = _providers.Resolve(voice.Provider)
             ?? throw new ConversionFailedException(
@@ -151,7 +154,10 @@ internal sealed partial class ConversionRun
             () =>
             {
                 using (requestCancellation)
-                    return provider.Synthesize(RequestFor(voice, chunk, destination), TtsSynthesisSettings.Default, requestCancellation.Token);
+                    return provider.Synthesize(
+                        RequestFor(voice, chunk, destination, attemptIndex),
+                        TtsSynthesisSettings.Default,
+                        requestCancellation.Token);
             },
             CancellationToken.None);
     }

@@ -7,15 +7,15 @@ namespace StoneText.App.Tests.Workspace;
 
 /// <summary>
 /// Layout contract of the conversion workspace: one import owns exactly one work tree under the
-/// DATA root, with exactly three areas, and the work tree answers every path its consumers use.
+/// DATA root, with exactly four areas, and the work tree answers every path its consumers use.
 /// Preview audio is derived data in the preview cache under the DATA root, not a work-tree area.
 /// </summary>
 public sealed class ConversionWorkspaceLayoutTests
 {
-    private static readonly string[] SortedWorkAreas = ["analysis", "native", "tmp"];
+    private static readonly string[] SortedWorkAreas = ["analysis", "anchors", "native", "tmp"];
 
     [Fact]
-    public void CreateConversionTree_creates_exactly_the_three_areas_under_data_work_id()
+    public void CreateConversionTree_creates_exactly_the_four_areas_under_data_work_id()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("workspace-layout");
         string dataRoot = Path.Combine(caseDirectory, "data");
@@ -61,6 +61,7 @@ public sealed class ConversionWorkspaceLayoutTests
 
         Assert.Equal(Path.Combine(tree.Root, "tmp"), tree.Temp);
         Assert.Equal(Path.Combine(tree.Root, "analysis"), tree.AnalysisDirectory);
+        Assert.Equal(Path.Combine(tree.Root, "anchors"), tree.Anchors);
         Assert.Equal(Path.Combine(tree.Root, "analysis", "calibre"), tree.CalibreDirectory);
         Assert.Equal(Path.Combine(tree.CalibreDirectory, "book.txt"), tree.CalibreText);
         Assert.Equal(Path.Combine(tree.CalibreDirectory, "chapters.json"), tree.CalibreChapterIndex);

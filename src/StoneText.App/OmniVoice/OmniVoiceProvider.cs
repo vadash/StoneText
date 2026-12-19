@@ -1,4 +1,7 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using StoneText.App.Conversion;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
@@ -43,6 +46,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     private readonly ResidentWorkerPool _pool;
     private readonly Voice.CustomVoicePool? _customPool;
     private readonly ConcurrentDictionary<string, string> _lastReferenceClip = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _anchorLocks = new(StringComparer.OrdinalIgnoreCase);
 
     public OmniVoiceProvider(OmniVoiceProviderOptions options)
     {
@@ -153,30 +157,59 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
                 candidate.VoiceId, request.Voice.VoiceId, StringComparison.Ordinal));
         string correlationId = Guid.NewGuid().ToString("D");
         string destination = request.DestinationPath;
+        int? seed = ComputeSeed(request.TextHash, request.AttemptIndex);
+        string language = string.IsNullOrWhiteSpace(request.Language) ? "en" : request.Language;
+        string? anchorPath = null;
         string requestLine;
         if (row is not null)
         {
+            anchorPath = AnchorPath(request.AnchorDirectory, row.VoiceId);
             requestLine = OmniVoiceProtocol.SynthesizeRequest(
-                correlationId, row.VoiceId, request.Text, row.Design, destination);
+                correlationId, row.VoiceId, request.Text, row.Design, destination, anchorPath, seed, language);
         }
         else
         {
-            if (!TryDrawReferenceClip(request.Voice, out string audioPath, out string transcript))
+            if (_customPool is null
+                || !_customPool.TrySelectForSynthesis(
+                    request.Voice, request.AttemptIndex, out Voice.CustomVoiceReferenceClip? clip)
+                || clip is null)
             {
                 throw new TtsFailedException(
                     $"The OmniVoice voice pool for '{request.Voice.VoiceId}' is unavailable: it has no readable reference clip.",
                     TtsFailureKind.WorkerReported, TtsFailureCategory.VoiceUnusable);
             }
             requestLine = OmniVoiceProtocol.CustomSynthesizeRequest(
-                correlationId, request.Voice.VoiceId, request.Text, audioPath, transcript, destination);
+                correlationId,
+                request.Voice.VoiceId,
+                request.Text,
+                clip.AudioPath,
+                clip.Transcript,
+                destination,
+                seed,
+                language);
         }
 
-        // Acquired before the try: a cancelled or disposed wait never owns a permit, so EndRequest
-        // releases only a successful acquisition while the provider is live.
-        _pool.WaitForRequestSlot(cancellation);
+        SemaphoreSlim? anchorLock = null;
+        bool anchorLockHeld = false;
         ResidentWorker? worker = null;
+        bool slotHeld = false;
         try
         {
+            // The anchor lock is taken before the worker slot so a request waiting to create an
+            // anchor never holds a worker slot another request needs to finish that creation.
+            if (anchorPath is not null && !File.Exists(anchorPath))
+            {
+                anchorLock = _anchorLocks.GetOrAdd(anchorPath, static _ => new SemaphoreSlim(1, 1));
+                anchorLock.Wait(cancellation);
+                anchorLockHeld = true;
+                if (File.Exists(anchorPath))
+                {
+                    anchorLock.Release();
+                    anchorLockHeld = false;
+                }
+            }
+            _pool.WaitForRequestSlot(cancellation);
+            slotHeld = true;
             worker = _pool.Rent();
             WorkerClientDone done;
             try
@@ -198,7 +231,10 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
         }
         finally
         {
-            _pool.EndRequest(worker);
+            if (slotHeld)
+                _pool.EndRequest(worker);
+            if (anchorLockHeld)
+                anchorLock!.Release();
         }
     }
 
@@ -243,6 +279,30 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
         transcript = clip.Transcript;
         _lastReferenceClip[voice.VoiceId] = clip.AudioPath;
         return true;
+    }
+
+    /// <summary>
+    /// The deterministic non-negative 31-bit seed of one synthesis attempt, derived from the
+    /// chunk's text hash and the attempt index so attempt 0 is reproducible and a retry explores a
+    /// new sample. Null when the request carries no text hash.
+    /// </summary>
+    internal static int? ComputeSeed(string? textHash, int attemptIndex)
+    {
+        if (string.IsNullOrWhiteSpace(textHash))
+            return null;
+        byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{textHash}:{attemptIndex}"));
+        return (int)(BinaryPrimitives.ReadUInt32BigEndian(digest) & 0x7FFF_FFFF);
+    }
+
+    private static string? AnchorPath(string? anchorDirectory, string voiceId)
+    {
+        if (string.IsNullOrWhiteSpace(anchorDirectory)
+            || string.IsNullOrWhiteSpace(voiceId)
+            || !string.Equals(Path.GetFileName(voiceId), voiceId, StringComparison.Ordinal)
+            || voiceId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || voiceId.Contains(':'))
+            return null;
+        return Path.Combine(Path.GetFullPath(anchorDirectory), voiceId + ".pt");
     }
 
     /// <summary>

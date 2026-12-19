@@ -1,6 +1,7 @@
 using StoneText.App.Conversion;
 using StoneText.App.OmniVoice;
 using StoneText.App.Tests.Conversion;
+using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
@@ -45,6 +46,24 @@ public sealed partial class OmniVoiceWorkflowTests
                 fixture.LogEntries().Where(entry => entry.Text == "Hello there.")
                     .Select(entry => entry.Event).ToArray());
             Assert.Single(fixture.LogEntries().Select(entry => entry.Pid).Distinct());
+            OmniVoiceFixtureLogEntry[] attemptRequests =
+                [.. requests.Where(entry => entry.Text == "Hello there.")];
+            Assert.Equal(2, attemptRequests.Length);
+            Assert.Equal(attemptRequests[0].Voice, attemptRequests[1].Voice);
+            Assert.All(attemptRequests, entry => Assert.Equal("en", entry.Language));
+            Assert.All(
+                attemptRequests,
+                entry => Assert.Equal(
+                    Path.Combine(ready.Tree.Root, "anchors", $"{entry.Voice}.pt"),
+                    entry.AnchorPath));
+            Assert.NotNull(attemptRequests[0].Seed);
+            Assert.NotEqual(attemptRequests[0].Seed, attemptRequests[1].Seed);
+            Assert.Equal(
+                [false, true],
+                attemptRequests.Select(entry => entry.AnchorExisted ?? false).ToArray());
+            Assert.True(
+                File.Exists(capture.PathOf("anchors", $"{attemptRequests[0].Voice}.pt")),
+                "The designed-voice anchor was not persisted in the work tree.");
 
             // Every committed chunk is the WAV the worker wrote, with no fallback audio.
             ConversionWorkTree captured = ConversionWorkTree.Open(capture.CopyRoot);
@@ -53,5 +72,59 @@ public sealed partial class OmniVoiceWorkflowTests
             Assert.Equal(status.TotalChunks, audio.Length);
             Assert.All(audio, path => Assert.Equal(".wav", Path.GetExtension(path)));
         }
+    }
+
+    [Fact]
+    public async Task Designed_voice_anchor_persists_across_a_conversion_resume()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-anchor-resume");
+        var firstProvider = new OmniVoiceProvider(fixture.Options() with { WorkerCount = 1 });
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("omnivoice-anchor-resume-ready"),
+            firstProvider,
+            requestedConcurrency: 1,
+            voiceProvider: OmniVoiceProvider.ProviderId,
+            voiceIds: RoleVoice,
+            extraProviders: [ScriptedProviderDescriptions.OfflineCastingProvider()]);
+        using (firstProvider)
+        {
+            using var cancellation = new CancellationTokenSource();
+            var progress = new InlineProgress(report =>
+            {
+                if (report.Stage == "synthesizing" && report.CompletedChunks >= 2)
+                    cancellation.Cancel();
+            });
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => ready.Workflow.StartConversionAsync(cancellation.Token, progress).WaitAsync(Wait));
+        }
+
+        string anchorPath = Path.Combine(ready.Tree.Root, "anchors", "stone-elowen.pt");
+        Assert.True(File.Exists(anchorPath), "The first run never created the designed-voice anchor.");
+        string anchorHash = ConversionTestSupport.Sha256OfFile(anchorPath);
+        int elowenRequestsBeforeResume = fixture.LogEntries().Count(
+            entry => entry.Event == "request" && entry.Voice == OmniVoiceFixture.Elowen);
+
+        using var resumedProvider = new OmniVoiceProvider(fixture.Options() with { WorkerCount = 1 });
+        BookWorkflow reopened = ReadyWorkflow.Open(
+            ready.DataRoot,
+            resumedProvider,
+            requestedConcurrency: 1,
+            extraProviders: [ScriptedProviderDescriptions.OfflineCastingProvider()]);
+        string? resumedAnchorHash = null;
+        var resumeProgress = new InlineProgress(report =>
+        {
+            if (report.Stage == "finalized" && File.Exists(anchorPath))
+                resumedAnchorHash = ConversionTestSupport.Sha256OfFile(anchorPath);
+        });
+        await reopened.ResumeConversionAsync(CancellationToken.None, resumeProgress).WaitAsync(Wait);
+
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
+        Assert.Equal(anchorHash, resumedAnchorHash);
+        OmniVoiceFixtureLogEntry[] resumedNarrator = [.. fixture.LogEntries()
+            .Where(entry => entry.Event == "request" && entry.Voice == OmniVoiceFixture.Elowen)
+            .Skip(elowenRequestsBeforeResume)];
+        Assert.NotEmpty(resumedNarrator);
+        Assert.All(resumedNarrator, entry => Assert.True(entry.AnchorExisted));
+        Assert.All(resumedNarrator, entry => Assert.Equal(anchorPath, entry.AnchorPath));
     }
 }

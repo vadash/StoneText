@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using StoneText.App.Speech;
 
 namespace StoneText.App.OmniVoice;
@@ -28,6 +29,11 @@ internal static class OmniVoiceProtocol
         PropertyNameCaseInsensitive = true,
     };
 
+    private static readonly JsonSerializerOptions RequestOptions = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
     internal sealed record OmniVoiceEvent(
         string? Id,
         string? Event,
@@ -39,10 +45,19 @@ internal static class OmniVoiceProtocol
     /// <summary>
     /// One synthesize request line. The design instruction is the provider's own instruct string
     /// for the chosen voice, which the catalog supplies; the provider never derives it from text
-    /// or from a generated name.
+    /// or from a generated name. The optional anchor path pins the voice identity, the seed makes
+    /// a normal attempt reproducible while a retry explores a new sample, and the language names
+    /// the spoken language. A null optional field is omitted from the line.
     /// </summary>
     public static string SynthesizeRequest(
-        string correlationId, string voice, string text, string instruct, string destinationPath) =>
+        string correlationId,
+        string voice,
+        string text,
+        string instruct,
+        string destinationPath,
+        string? anchorPath = null,
+        int? seed = null,
+        string? language = null) =>
         JsonSerializer.Serialize(new
         {
             protocol = Version,
@@ -51,15 +66,27 @@ internal static class OmniVoiceProtocol
             voice,
             text,
             instruct,
+            anchor_path = anchorPath,
+            seed,
+            language,
             dest = destinationPath,
-        });
+        }, RequestOptions);
 
     /// <summary>
-    /// One custom-voice synthesize request line. The reference clip is drawn from the voice's own
-    /// pool at draw time, so the request carries the absolute clip path and its exact transcript.
+    /// One custom-voice synthesize request line. The reference clip is selected from the voice's
+    /// own pool at synthesis time, so the request carries the absolute clip path and its exact
+    /// transcript, plus the optional deterministic seed and language. A null optional field is
+    /// omitted from the line.
     /// </summary>
     public static string CustomSynthesizeRequest(
-        string correlationId, string voice, string text, string refAudio, string refText, string destinationPath) =>
+        string correlationId,
+        string voice,
+        string text,
+        string refAudio,
+        string refText,
+        string destinationPath,
+        int? seed = null,
+        string? language = null) =>
         JsonSerializer.Serialize(new
         {
             protocol = Version,
@@ -69,8 +96,10 @@ internal static class OmniVoiceProtocol
             text,
             ref_audio = refAudio,
             ref_text = refText,
+            seed,
+            language,
             dest = destinationPath,
-        });
+        }, RequestOptions);
 
     /// <summary>The cancel control line naming the one request to cancel.</summary>
     public static string CancelRequest(string correlationId) =>

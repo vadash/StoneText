@@ -46,15 +46,21 @@ def log(event, request):
     path = os.environ.get(LOG_ENV)
     if not path:
         return
+    anchor_path = request.get("anchor_path")
     entry = (
         json.dumps(
             {
                 "event": event,
                 "pid": os.getpid(),
+                "voice": request.get("voice"),
                 "text": request.get("text"),
                 "instruct": request.get("instruct"),
                 "ref_audio": request.get("ref_audio"),
                 "ref_text": request.get("ref_text"),
+                "anchor_path": anchor_path,
+                "seed": request.get("seed"),
+                "language": request.get("language"),
+                "anchor_existed": os.path.exists(anchor_path) if anchor_path else None,
                 "hf_home": os.environ.get("HF_HOME"),
                 "hf_hub_offline": os.environ.get("HF_HUB_OFFLINE"),
                 "transformers_offline": os.environ.get("TRANSFORMERS_OFFLINE"),
@@ -78,6 +84,20 @@ def log(event, request):
             msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+def ensure_anchor(request):
+    """Writes a placeholder anchor atomically when the request names one that does not exist."""
+    anchor_path = request.get("anchor_path")
+    if not anchor_path or os.path.exists(anchor_path):
+        return
+    os.makedirs(os.path.dirname(anchor_path) or ".", exist_ok=True)
+    part_path = "%s.part.%d.%d" % (anchor_path, os.getpid(), threading.get_ident())
+    with open(part_path, "wb") as handle:
+        handle.write(b"fixture-voice-clone-prompt\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(part_path, anchor_path)
+
+
 def write_wav(dest):
     """Writes a complete PCM WAV: mono, 16-bit, 24 kHz, 0.1 seconds of silence."""
     os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
@@ -99,6 +119,7 @@ def synthesize(stream, request, cancel_event):
         log("cancelled", request)
         stream.send("cancelled", correlation_id)
         return
+    ensure_anchor(request)
     marker = os.environ.get(FAIL_MARKER_ENV, "")
     text = request["text"]
     if marker and marker in text and text not in _failed_texts:

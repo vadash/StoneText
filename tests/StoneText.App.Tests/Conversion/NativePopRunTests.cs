@@ -56,6 +56,15 @@ public sealed class NativePopRunTests
         TtsSynthesisRequest[] attempts = [.. provider.Requests.Where(request => request.Text == regenerated)];
         Assert.Equal(3, attempts.Length);
         Assert.Equal(attempts[0].Voice, attempts[1].Voice);
+        Assert.Equal([0, 1, 0], attempts.Select(request => request.AttemptIndex).ToArray());
+        string expectedAnchors = Path.Combine(ready.Tree.Root, "anchors");
+        Assert.All(
+            provider.Requests,
+            request =>
+            {
+                Assert.Equal(expectedAnchors, request.AnchorDirectory);
+                Assert.Equal(capture.TextHashesByText[request.Text], request.TextHash);
+            });
         Assert.All(
             provider.Requests.Where(request => request.Text != regenerated),
             request => Assert.Single(provider.Requests, other => other.Text == request.Text));
@@ -97,6 +106,91 @@ public sealed class NativePopRunTests
         Assert.NotEqual(ConversionTestSupport.Sha256Of(second), capture.HashesByChunkId[chunkId]);
         Assert.Equal([chunkId], status.PopKeptChunks);
         Assert.Contains(chunkId, status.StageText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_transient_retry_of_a_pop_regeneration_uses_the_next_attempt_index()
+    {
+        byte[] popping = PopWav();
+        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        ScriptedProvider provider = PopProvider(
+            (_, call) => call switch
+            {
+                1 => popping,
+                2 => throw new TtsFailedException(
+                    "The voice service was unavailable.",
+                    TtsFailureKind.WorkerReported,
+                    TtsFailureCategory.ProviderUnavailable),
+                _ => clean,
+            },
+            retryable: true);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("pop-regen-retry"),
+            provider,
+            requestedConcurrency: 1,
+            voiceProvider: ScriptedProviderDescriptions.WavProviderId,
+            sampleDecoder: new WavPcmSampleDecoder());
+        var capture = new RunCapture(ready);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None, capture.Progress);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(12, provider.Requests.Count);
+        string regenerated = provider.Requests[0].Text;
+        TtsSynthesisRequest[] firstThree = [.. provider.Requests.Take(3)];
+        Assert.All(firstThree, request => Assert.Equal(regenerated, request.Text));
+        Assert.Equal([0, 1, 2], firstThree.Select(request => request.AttemptIndex).ToArray());
+        Assert.All(firstThree, request => Assert.Equal(firstThree[0].TextHash, request.TextHash));
+        string chunkId = capture.ChunkIdsByText[regenerated];
+        Assert.Equal(ConversionTestSupport.Sha256Of(clean), capture.HashesByChunkId[chunkId]);
+        Assert.Empty(status.PopKeptChunks);
+    }
+
+    [Fact]
+    public async Task A_fallback_voice_after_a_failed_retry_starts_at_attempt_zero()
+    {
+        Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> writeMp3 =
+            ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2);
+        var edge = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (request, settings, cancellation) =>
+            {
+                if (request.Voice.VoiceId == ReadyBook.NarratorVoice)
+                {
+                    throw new TtsFailedException(
+                        "The Edge service closed the connection.",
+                        TtsFailureKind.WorkerReported,
+                        TtsFailureCategory.ProviderUnavailable);
+                }
+                return writeMp3(request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        var phonon = new ScriptedProvider(
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+            (request, _, _) =>
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+                File.WriteAllBytes(request.DestinationPath, ConversionTestSupport.WavFrames(PopFrames));
+                return ScriptedProvider.WavResult(request, PopFrames);
+            },
+            ScriptedProviderDescriptions.Wav);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("fallback-attempt-zero"),
+            edge,
+            requestedConcurrency: 1,
+            extraProviders: [phonon]);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None);
+
+        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
+        TtsSynthesisRequest[] narrator = [.. edge.Requests.Where(
+            request => request.Voice.VoiceId == ReadyBook.NarratorVoice)];
+        Assert.Equal([0, 1], narrator.Select(request => request.AttemptIndex).ToArray());
+        Assert.NotEmpty(phonon.Requests);
+        Assert.All(phonon.Requests, request => Assert.Equal(0, request.AttemptIndex));
     }
 
     [Fact]
@@ -180,8 +274,17 @@ public sealed class NativePopRunTests
     /// A WAV provider whose catalog names the fixture's voices, so the ready cast speaks through
     /// it and the pop gate decodes real WAV audio.
     /// </summary>
-    private static ScriptedProvider PopProvider(Func<TtsSynthesisRequest, int, byte[]> audioForCall)
+    private static ScriptedProvider PopProvider(
+        Func<TtsSynthesisRequest, int, byte[]> audioForCall,
+        bool retryable = false)
     {
+        TtsProviderDescription description = retryable
+            ? ScriptedProviderDescriptions.Wav with
+            {
+                Policy = new TtsProviderPolicy(
+                    FailureMayBeRetried: true, MayServeAsFallback: true, RequiresFallbackVoices: false),
+            }
+            : ScriptedProviderDescriptions.Wav;
         var calls = 0;
         return new ScriptedProvider(
             ScriptedProviderDescriptions.OfflineVoices(
@@ -197,7 +300,7 @@ public sealed class NativePopRunTests
                 File.WriteAllBytes(request.DestinationPath, audio);
                 return ScriptedProvider.WavResult(request, PopFrames);
             },
-            ScriptedProviderDescriptions.Wav);
+            description);
     }
 
     /// <summary>
@@ -216,9 +319,9 @@ public sealed class NativePopRunTests
             {
                 // Both fixture chapters share one heading title; the first chunk owns that text,
                 // which is the chunk the pop tests regenerate.
-                ChunkIdsByText.TryAdd(
-                    SpeechText.ForProvider(chunk!["text"]!.GetValue<string>()),
-                    chunk["chunk_id"]!.GetValue<string>());
+                string text = SpeechText.ForProvider(chunk!["text"]!.GetValue<string>());
+                ChunkIdsByText.TryAdd(text, chunk["chunk_id"]!.GetValue<string>());
+                TextHashesByText.TryAdd(text, chunk["text_sha256"]!.GetValue<string>());
             }
             foreach (string path in Directory.GetFiles(ready.Tree.Native, "chunk-*.json"))
             {
@@ -230,6 +333,8 @@ public sealed class NativePopRunTests
         });
 
         public Dictionary<string, string> ChunkIdsByText { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, string> TextHashesByText { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, string> HashesByChunkId { get; } = new(StringComparer.Ordinal);
 

@@ -240,8 +240,17 @@ public sealed record TtsSynthesisSettings
 }
 
 /// <summary>One synthesis request: a provider-qualified voice, one text chunk within the chunk
-/// limit, and the caller-owned temporary destination path.</summary>
-public sealed record TtsSynthesisRequest(VoiceReference Voice, string Text, string DestinationPath);
+/// limit, the caller-owned temporary destination path, and the optional per-attempt facts a
+/// provider uses to keep one voice consistent across chunks and to explore a new sample on a
+/// retry. Attempt 0 is the normal synthesis; a retry or regeneration names a later attempt.</summary>
+public sealed record TtsSynthesisRequest(
+    VoiceReference Voice,
+    string Text,
+    string DestinationPath,
+    int AttemptIndex = 0,
+    string? TextHash = null,
+    string? AnchorDirectory = null,
+    string? Language = null);
 
 /// <summary>
 /// A completed native synthesis: the actual provider-qualified voice, the native format of the

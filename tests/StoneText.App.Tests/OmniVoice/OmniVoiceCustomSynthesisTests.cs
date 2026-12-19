@@ -9,14 +9,19 @@ using Xunit;
 namespace StoneText.App.Tests.OmniVoice;
 
 /// <summary>
-/// Custom-voice synthesis at the provider seam: a saved pool converts with a per-chunk
-/// uniform-random reference draw, and an empty or unreadable pool rejects as unusable.
+/// Custom-voice synthesis at the provider seam: a saved pool converts against its pinned golden
+/// reference clip, a retry rotates to another clip, and an empty or unreadable pool rejects as
+/// unusable.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class OmniVoiceCustomSynthesisTests
 {
     internal static string WritePoolPackage(
-        string area, string folder, string id, (string File, string Transcript)[] clips)
+        string area,
+        string folder,
+        string id,
+        (string File, string Transcript)[] clips,
+        string? goldenClip = null)
     {
         string directory = Path.Combine(area, folder);
         Directory.CreateDirectory(directory);
@@ -30,11 +35,14 @@ public sealed class OmniVoiceCustomSynthesisTests
                 new UTF8Encoding(false));
         }
         File.WriteAllText(
-            Path.Combine(directory, "voice.json"), PoolPackageJson(id, clips), new UTF8Encoding(false));
+            Path.Combine(directory, "voice.json"),
+            PoolPackageJson(id, clips, goldenClip),
+            new UTF8Encoding(false));
         return directory;
     }
 
-    internal static string PoolPackageJson(string id, (string File, string Transcript)[] clips) =>
+    internal static string PoolPackageJson(
+        string id, (string File, string Transcript)[] clips, string? goldenClip = null) =>
         JsonSerializer.Serialize(new
         {
             schema_version = 1,
@@ -45,6 +53,7 @@ public sealed class OmniVoiceCustomSynthesisTests
             accent = "us",
             note = "",
             built_in = false,
+            golden_clip = goldenClip,
             clips = clips.Select((clip, index) => new
             {
                 index,
@@ -84,6 +93,41 @@ public sealed class OmniVoiceCustomSynthesisTests
         string drawn = Path.GetFileName(request.RefAudio);
         Assert.Equal(clips.Single(clip => clip.File == drawn).Transcript, request.RefText);
         Assert.Null(request.Instruct);
+    }
+
+    [Fact]
+    public void Synthesis_pins_the_golden_clip_and_rotates_reference_on_retry()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-custom-pinned");
+        string area = Path.Combine(WorkPaths.NewCaseDirectory("omnivoice-custom-pinned-area"), "voices", "omnivoice");
+        WritePoolPackage(
+            area,
+            "my-voice",
+            "my-voice",
+            [("clip-000000.wav", "The first pool clip."), ("clip-000001.wav", "The second pool clip.")],
+            goldenClip: "clip-000001.wav");
+        using var provider = new OmniVoiceProvider(fixture.Options() with { CustomVoiceAreaRoot = area });
+        var voice = new VoiceReference("omnivoice", "my-voice");
+
+        provider.Synthesize(
+            new TtsSynthesisRequest(voice, "First.", fixture.Destination("pinned-one"), AttemptIndex: 0),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+        provider.Synthesize(
+            new TtsSynthesisRequest(voice, "Second.", fixture.Destination("pinned-two"), AttemptIndex: 0),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+        provider.Synthesize(
+            new TtsSynthesisRequest(voice, "Third.", fixture.Destination("pinned-three"), AttemptIndex: 1),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+
+        string golden = Path.Combine(area, "my-voice", "clip-000001.wav");
+        string other = Path.Combine(area, "my-voice", "clip-000000.wav");
+        OmniVoiceFixtureLogEntry[] requests = [.. fixture.LogEntries().Where(entry => entry.Event == "request")];
+        Assert.Equal([golden, golden, other], requests.Select(entry => entry.RefAudio ?? "").ToArray());
+        Assert.All(requests, entry => Assert.Equal("en", entry.Language));
+        Assert.All(requests, entry => Assert.Null(entry.AnchorPath));
     }
 
     [Fact]

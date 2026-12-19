@@ -313,9 +313,18 @@ internal sealed partial class ConversionRun
 
     /// <summary>The one provider request shape: the frozen source text goes out in its cleaned,
     /// normalized, lexicon-applied speech form for this provider, so the chunk keeps its exact
-    /// source hash while the provider never reads a trailing dash, comma, or ellipsis aloud.</summary>
-    private TtsSynthesisRequest RequestFor(VoiceReference voice, SynthesisChunk chunk, string destination) =>
-        new(voice, SpeechText.ForProvider(chunk.Text, voice.Provider, _lexicon), destination);
+    /// source hash while the provider never reads a trailing dash, comma, or ellipsis aloud. The
+    /// request carries the attempt index and the work tree's anchors so a provider can pin voice
+    /// identity and seed a retry deterministically.</summary>
+    private TtsSynthesisRequest RequestFor(
+        VoiceReference voice, SynthesisChunk chunk, string destination, int attemptIndex = 0) =>
+        new(
+            voice,
+            SpeechText.ForProvider(chunk.Text, voice.Provider, _lexicon),
+            destination,
+            AttemptIndex: attemptIndex,
+            TextHash: chunk.TextSha256,
+            AnchorDirectory: _tree.Anchors);
 
     /// <summary>
     /// The frozen section of the provider that will synthesize this chunk. A chunk whose provider

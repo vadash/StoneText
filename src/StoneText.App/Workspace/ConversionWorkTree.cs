@@ -11,8 +11,8 @@ namespace StoneText.App.Workspace;
 /// </summary>
 internal sealed class ConversionWorkTree
 {
-    /// <summary>The three areas every conversion work tree contains.</summary>
-    internal static readonly IReadOnlyList<string> Areas = ["analysis", "native", "tmp"];
+    /// <summary>The four areas every conversion work tree contains.</summary>
+    internal static readonly IReadOnlyList<string> Areas = ["analysis", "native", "tmp", "anchors"];
 
     private ConversionWorkTree(string root)
     {
@@ -56,6 +56,9 @@ internal sealed class ConversionWorkTree
 
     /// <summary>Where canonical Calibre TXT, its chapter index, and analysis files live.</summary>
     public string AnalysisDirectory => Path.Combine(Root, "analysis");
+
+    /// <summary>Where persisted designed-voice anchors shared by workers and resumes live.</summary>
+    public string Anchors => Path.Combine(Root, "anchors");
 
     /// <summary>The conversion-owned Calibre work directory.</summary>
     public string CalibreDirectory => Path.Combine(AnalysisDirectory, "calibre");

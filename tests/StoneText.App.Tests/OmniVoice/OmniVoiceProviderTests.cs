@@ -633,7 +633,188 @@ public sealed class OmniVoiceProviderTests
         Assert.Equal("Edited.", editedTranscript);
     }
 
+    [Fact]
+    public void Protocol_requests_omit_absent_optional_fields_and_serialize_present_ones()
+    {
+        using JsonDocument designedAbsent = JsonDocument.Parse(
+            OmniVoiceProtocol.SynthesizeRequest("id", "stone-elowen", "Hello.", "instruct", "dest.wav"));
+        Assert.False(designedAbsent.RootElement.TryGetProperty("anchor_path", out _));
+        Assert.False(designedAbsent.RootElement.TryGetProperty("seed", out _));
+        Assert.False(designedAbsent.RootElement.TryGetProperty("language", out _));
+
+        using JsonDocument designedPresent = JsonDocument.Parse(
+            OmniVoiceProtocol.SynthesizeRequest(
+                "id", "stone-elowen", "Hello.", "instruct", "dest.wav", "anchors/stone-elowen.pt", 42, "en"));
+        Assert.Equal("anchors/stone-elowen.pt", designedPresent.RootElement.GetProperty("anchor_path").GetString());
+        Assert.Equal(42, designedPresent.RootElement.GetProperty("seed").GetInt32());
+        Assert.Equal("en", designedPresent.RootElement.GetProperty("language").GetString());
+
+        using JsonDocument customAbsent = JsonDocument.Parse(
+            OmniVoiceProtocol.CustomSynthesizeRequest("id", "my-voice", "Hello.", "ref.wav", "Ref.", "dest.wav"));
+        Assert.False(customAbsent.RootElement.TryGetProperty("seed", out _));
+        Assert.False(customAbsent.RootElement.TryGetProperty("language", out _));
+        Assert.False(customAbsent.RootElement.TryGetProperty("anchor_path", out _));
+
+        using JsonDocument customPresent = JsonDocument.Parse(
+            OmniVoiceProtocol.CustomSynthesizeRequest(
+                "id", "my-voice", "Hello.", "ref.wav", "Ref.", "dest.wav", 7, "fr"));
+        Assert.Equal(7, customPresent.RootElement.GetProperty("seed").GetInt32());
+        Assert.Equal("fr", customPresent.RootElement.GetProperty("language").GetString());
+        Assert.False(customPresent.RootElement.TryGetProperty("anchor_path", out _));
+    }
+
+    [Fact]
+    public void Designed_voice_sends_anchor_path_language_and_a_deterministic_seed_per_attempt()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-designed-anchor");
+        string anchorDirectory = Path.Combine(fixture.Root, "work", "anchors");
+        using var provider = new OmniVoiceProvider(fixture.Options());
+        VoiceReference voice = Voice(OmniVoiceFixture.Elowen);
+
+        provider.Synthesize(
+            new TtsSynthesisRequest(
+                voice,
+                "First.",
+                fixture.Destination("anchor-first"),
+                AttemptIndex: 0,
+                TextHash: "abc",
+                AnchorDirectory: anchorDirectory),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+        provider.Synthesize(
+            new TtsSynthesisRequest(
+                voice,
+                "Second.",
+                fixture.Destination("anchor-second"),
+                AttemptIndex: 0,
+                TextHash: "abc",
+                AnchorDirectory: anchorDirectory),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+        provider.ReleaseWorkers();
+        provider.Synthesize(
+            new TtsSynthesisRequest(
+                voice,
+                "Third.",
+                fixture.Destination("anchor-third"),
+                AttemptIndex: 1,
+                TextHash: "abc",
+                AnchorDirectory: anchorDirectory),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+        provider.Synthesize(
+            new TtsSynthesisRequest(
+                voice,
+                "Fourth.",
+                fixture.Destination("anchor-fourth"),
+                AttemptIndex: 0,
+                TextHash: "abc",
+                AnchorDirectory: anchorDirectory,
+                Language: "fr"),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+
+        string anchorPath = Path.Combine(Path.GetFullPath(anchorDirectory), "stone-elowen.pt");
+        OmniVoiceFixtureLogEntry[] requests = [.. fixture.LogEntries().Where(entry => entry.Event == "request")];
+        Assert.Equal(4, requests.Length);
+        Assert.All(requests, entry => Assert.Equal(anchorPath, entry.AnchorPath));
+        Assert.Equal(["en", "en", "en", "fr"], requests.Select(entry => entry.Language ?? "").ToArray());
+        Assert.True(File.Exists(anchorPath));
+        Assert.Equal([false, true, true, true], requests.Select(entry => entry.AnchorExisted!.Value).ToArray());
+        int? firstSeed = requests[0].Seed;
+        Assert.NotNull(firstSeed);
+        Assert.True(firstSeed >= 0);
+        Assert.Equal(firstSeed, requests[1].Seed);
+        Assert.Equal(firstSeed, requests[3].Seed);
+        Assert.NotEqual(firstSeed, requests[2].Seed);
+        Assert.NotEqual(
+            requests[0].Pid,
+            requests[2].Pid);
+    }
+
+    [Fact]
+    public async Task Concurrent_requests_for_a_missing_designed_voice_anchor_serialize_its_creation()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-anchor-concurrent", delayMs: 400);
+        string anchorDirectory = Path.Combine(fixture.Root, "work", "anchors");
+        using var provider = new OmniVoiceProvider(fixture.Options() with { WorkerCount = 2 });
+        using var start = new ManualResetEventSlim(initialState: false);
+        Task<TtsSynthesisResult> first = Task.Factory.StartNew(
+            () => SendWithAnchor(provider, fixture, anchorDirectory, "first", start),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        Task<TtsSynthesisResult> second = Task.Factory.StartNew(
+            () => SendWithAnchor(provider, fixture, anchorDirectory, "second", start),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        start.Set();
+
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
+
+        string anchorPath = Path.Combine(Path.GetFullPath(anchorDirectory), "stone-elowen.pt");
+        Assert.True(File.Exists(anchorPath));
+        OmniVoiceFixtureLogEntry[] entries = [.. fixture.LogEntries()];
+        Assert.Equal(
+            ["request", "done", "request", "done"],
+            entries.Select(entry => entry.Event).ToArray());
+        OmniVoiceFixtureLogEntry[] requests = [.. entries.Where(entry => entry.Event == "request")];
+        Assert.All(requests, entry => Assert.Equal(anchorPath, entry.AnchorPath));
+        Assert.All(requests, entry => Assert.Equal("en", entry.Language));
+        Assert.Equal([false, true], requests.Select(entry => entry.AnchorExisted!.Value).ToArray());
+        Assert.All(requests, entry => Assert.NotNull(entry.Seed));
+    }
+
+    [Fact]
+    public async Task Concurrent_anchor_requests_with_one_worker_do_not_deadlock()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-anchor-single", delayMs: 100);
+        string anchorDirectory = Path.Combine(fixture.Root, "work", "anchors");
+        using var provider = new OmniVoiceProvider(fixture.Options() with { WorkerCount = 1 });
+        using var start = new ManualResetEventSlim(initialState: false);
+        Task<TtsSynthesisResult> first = Task.Factory.StartNew(
+            () => SendWithAnchor(provider, fixture, anchorDirectory, "first", start),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        Task<TtsSynthesisResult> second = Task.Factory.StartNew(
+            () => SendWithAnchor(provider, fixture, anchorDirectory, "second", start),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        start.Set();
+
+        TtsSynthesisResult[] results = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.All(results, result => Assert.Equal(0.1, result.DurationSeconds, 9));
+        string anchorPath = Path.Combine(Path.GetFullPath(anchorDirectory), "stone-elowen.pt");
+        Assert.True(File.Exists(anchorPath));
+        OmniVoiceFixtureLogEntry[] requests = [.. fixture.LogEntries().Where(entry => entry.Event == "request")];
+        Assert.Equal([false, true], requests.Select(entry => entry.AnchorExisted!.Value).ToArray());
+    }
+
     private static VoiceReference Voice(string voiceId) => new("omnivoice", voiceId);
+
+    private static TtsSynthesisResult SendWithAnchor(
+        OmniVoiceProvider provider,
+        OmniVoiceFixture fixture,
+        string anchorDirectory,
+        string name,
+        ManualResetEventSlim start)
+    {
+        start.Wait();
+        return provider.Synthesize(
+            new TtsSynthesisRequest(
+                Voice(OmniVoiceFixture.Elowen),
+                "Hello there.",
+                fixture.Destination(name),
+                AttemptIndex: 0,
+                TextHash: "abc",
+                AnchorDirectory: anchorDirectory),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+    }
 
     private static TtsSynthesisResult Chunk(OmniVoiceProvider provider, OmniVoiceFixture fixture, string name) =>
         provider.Synthesize(
