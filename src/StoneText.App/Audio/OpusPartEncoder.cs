@@ -22,6 +22,9 @@ internal sealed record PartEncodingRequest(
     /// </summary>
     public IReadOnlyList<int> GapAfterSourceMs { get; init; } = [];
 
+    /// <summary>The linear gain in dB to apply to each source before its gap and concat, aligned with <see cref="SourceAudioPaths"/>. Empty means every source is encoded at its original level.</summary>
+    public IReadOnlyList<double> InputGainDb { get; init; } = [];
+
     /// <summary>
     /// The fixed-order audio chain to run on the concatenated stream inside the one encode, as a
     /// comma-joined FFmpeg filter chain. Empty means the graph ends at the concat.
@@ -131,8 +134,9 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     public void Dispose() => _process.Dispose();
 
     /// <summary>
-    /// Writes the one filter graph of a part. A non-empty chain filters the concatenated stream
-    /// at 24 kHz before libopus encodes it, so the chain adds no second encode and no file.
+    /// Writes the one filter graph of a part. Per-source leveling runs before the seam gap so the
+    /// padded silence is never amplified, and a non-empty chain filters the concatenated stream at
+    /// 24 kHz before libopus encodes it, so the encode stays one pass with one file.
     /// </summary>
     internal static void WriteFilterGraph(string graphPath, PartEncodingRequest request)
     {
@@ -142,10 +146,12 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         var lines = new List<string>(sourceCount + 1);
         for (int index = 0; index < sourceCount; index++)
         {
-            string chain = HasGap(request, index)
-                ? normalize + ",apad=pad_dur="
-                    + (request.GapAfterSourceMs[index] / 1000.0).ToString(CultureInfo.InvariantCulture)
-                : normalize;
+            string chain = normalize + VolumeFilter(request, index);
+            if (HasGap(request, index))
+            {
+                chain += ",apad=pad_dur="
+                    + (request.GapAfterSourceMs[index] / 1000.0).ToString(CultureInfo.InvariantCulture);
+            }
             lines.Add($"[{index}:a]{chain}[in{index}];");
             labels.Add($"[in{index}]");
         }
@@ -161,6 +167,16 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
 
     private static bool HasGap(PartEncodingRequest request, int index) =>
         index < request.GapAfterSourceMs.Count && request.GapAfterSourceMs[index] > 0;
+
+    private static string VolumeFilter(PartEncodingRequest request, int index)
+    {
+        if (index >= request.InputGainDb.Count)
+            return "";
+        double gainDb = request.InputGainDb[index];
+        if (!double.IsFinite(gainDb) || Math.Abs(gainDb) < 0.05)
+            return "";
+        return ",volume=" + gainDb.ToString("0.##", CultureInfo.InvariantCulture) + "dB";
+    }
 
     /// <summary>
     /// The filter-graph script path of one encode: the part stem keeps concurrent encodes of

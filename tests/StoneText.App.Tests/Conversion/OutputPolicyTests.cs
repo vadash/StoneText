@@ -85,6 +85,7 @@ public sealed class OutputPolicyTests
         Assert.Equal("numeric", policy.NamingScheme);
         Assert.Equal(6, policy.NamingWidth);
         Assert.Equal(100, policy.ChapterStep);
+        Assert.True(policy.PerChunkLevelingEnabled);
     }
 
     [Fact]
@@ -181,10 +182,24 @@ public sealed class OutputPolicyTests
     {
         OutputPolicy policy = OutputPolicy.Create(
             48000, 7, 200, 600, false, false, false, false, false, false,
-            headingGapMs: 0, sceneBreakGapMs: 0);
+            headingGapMs: 0, sceneBreakGapMs: 0, perChunkLevelingEnabled: false);
         Assert.Equal(
             "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000/numeric-6-100",
             OpusExportPolicy.Identity(policy));
+    }
+
+    [Fact]
+    public void Per_chunk_leveling_changes_the_identity_and_is_on_by_default()
+    {
+        OutputPolicy policy = OutputPolicy.Create(48000, 7, 200, 600);
+
+        Assert.True(policy.PerChunkLevelingEnabled);
+        Assert.Equal(
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000-heading-1200-scene-2000/numeric-6-100/chain-111111/level-chunk",
+            OpusExportPolicy.Identity(policy));
+        Assert.NotEqual(
+            OpusExportPolicy.Identity(policy),
+            OpusExportPolicy.Identity(policy with { PerChunkLevelingEnabled = false }));
     }
 
     [Fact]
@@ -218,8 +233,24 @@ public sealed class OutputPolicyTests
         Assert.False(frozen.SilenceRemovalEnabled);
         Assert.False(frozen.NormalizeEnabled);
         Assert.False(frozen.FadeInEnabled);
+        Assert.False(frozen.PerChunkLevelingEnabled);
         Assert.Equal(
             "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600/numeric-6-100",
+            OpusExportPolicy.Identity(frozen));
+    }
+
+    [Fact]
+    public void Policy_frozen_before_per_chunk_leveling_loads_it_off_and_keeps_historical_identity()
+    {
+        const string beforeLeveling = """{"container":"ogg_opus","rate_control":"vbr","channels":"mono","nominal_bitrate_bps":48000,"compression_level":7,"sentence_gap_ms":200,"paragraph_gap_ms":600,"naming_scheme":"numeric","naming_width":6,"chapter_step":100,"equalizer_enabled":true,"de_esser_enabled":true,"compressor_enabled":true,"silence_removal_enabled":true,"normalize_enabled":true,"fade_in_enabled":true,"chapter_gap_ms":5000,"heading_gap_ms":1200,"scene_break_gap_ms":2000}""";
+
+        OutputPolicy? frozen = System.Text.Json.JsonSerializer.Deserialize<OutputPolicy>(
+            beforeLeveling, ConversionJson.Options);
+        Assert.NotNull(frozen);
+
+        Assert.False(frozen.PerChunkLevelingEnabled);
+        Assert.Equal(
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000-heading-1200-scene-2000/numeric-6-100/chain-111111",
             OpusExportPolicy.Identity(frozen));
     }
 }

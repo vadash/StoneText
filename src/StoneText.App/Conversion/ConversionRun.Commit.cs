@@ -17,7 +17,8 @@ internal sealed partial class ConversionRun
     /// voice for a chunk the role switched over, so the recovery entry and its fingerprint describe
     /// the provider that wrote the file. The pop gate scans freshly committed audio; a retry that
     /// still carries a pop commits anyway with <paramref name="toleratePop"/>, because the first
-    /// attempt is what the run keeps and the defect was already reported. Returns false when a stop
+    /// attempt is what the run keeps and the defect was already reported; that kept attempt is
+    /// still decoded and measured so its loudness is not lost. Returns false when a stop
     /// signal arrived or a commit problem was recorded, so the worker stops without starting
     /// another chunk.
     /// </summary>
@@ -52,7 +53,8 @@ internal sealed partial class ConversionRun
             destination,
             expectation,
             claim,
-            toleratePop ? null : _sampleDecoder,
+            _sampleDecoder,
+            toleratePop,
             _cancellation.Token);
         if (verdict is not CommittedAudioVerdict.Accepted accepted)
             throw CommitFailure(verdict, chunk);
@@ -96,7 +98,10 @@ internal sealed partial class ConversionRun
                     facts.ContentSha256,
                     new RecoveryFormat(
                         info.Container, info.SampleRateHz, info.Channels, info.TargetBitrateBps),
-                    info.DurationSeconds);
+                    info.DurationSeconds,
+                    facts.ActiveRmsDbfs,
+                    facts.PeakDbfs,
+                    facts.ActiveDurationSeconds);
 
                 if (StopRequested)
                 {
@@ -110,7 +115,14 @@ internal sealed partial class ConversionRun
                     overwrite: false);
                 _recovery.CommitChunk(entry);
                 committed = new CommittedChunk(
-                    chunk, entry.RelativeNativePath, entry.ContentSha256, entry.DurationSeconds, voice);
+                    chunk,
+                    entry.RelativeNativePath,
+                    entry.ContentSha256,
+                    entry.DurationSeconds,
+                    voice,
+                    entry.ActiveRmsDbfs,
+                    entry.PeakDbfs,
+                    entry.ActiveDurationSeconds);
                 _committedChunks[chunk.Index] = committed;
             }
             catch

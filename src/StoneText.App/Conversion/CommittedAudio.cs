@@ -72,15 +72,19 @@ internal static class CommittedAudio
     /// else is repairable.
     /// A fresh commit supplies a <paramref name="sampleDecoder"/>, and the decoded audio is then
     /// the last check: an isolated full-scale transient is a native pop and a repair, because the
-    /// audio a listener would hear carries a defect the provider never reported. A recorded claim
-    /// is never scanned, because committed audio a resume finds is reused as it is; a file the
-    /// decoder cannot read is no evidence of a pop, so it stays accepted.
+    /// audio a listener would hear carries a defect the provider never reported, unless
+    /// <paramref name="tolerateNativePop"/> keeps a regenerated chunk's first attempt anyway. The
+    /// same decoded samples measure the chunk's speech loudness, so no second decode or process
+    /// runs. A recorded claim is never scanned, because committed audio a resume finds is reused as
+    /// it is and keeps its recorded loudness; a file the decoder cannot read is no evidence of a
+    /// pop, so it stays accepted without loudness.
     /// </summary>
     internal static CommittedAudioVerdict Verify(
         string audioPath,
         CommittedAudioExpectation expectation,
         CommittedAudioClaim claim,
         ISampleDecoder? sampleDecoder = null,
+        bool tolerateNativePop = false,
         CancellationToken cancellation = default)
     {
         if (ResolveSection(expectation, claim.Voice) is not { } section)
@@ -169,16 +173,29 @@ internal static class CommittedAudio
                 + $"but the provider declared {declared:0.###} s.");
         }
 
+        ChunkLoudnessResult? loudness = null;
         ISampleDecoder? decoder = claim.Recorded ? null : sampleDecoder;
-        if (decoder is not null && FirstNativePop(audioPath, decoder, cancellation) is { } popSeconds)
+        if (decoder is not null && TryDecode(audioPath, decoder, cancellation) is { } decoded)
         {
-            return new CommittedAudioVerdict.Repair(
-                $"The audio for {expectation.ChunkId} {NativePopMarker} {popSeconds:0.###} s; "
-                + "the chunk is synthesized once more with the same voice.");
+            if (!tolerateNativePop
+                && NativePopDetector.Scan(decoded.Samples, decoded.SampleRateHz) is [var popSeconds, ..])
+            {
+                return new CommittedAudioVerdict.Repair(
+                    $"The audio for {expectation.ChunkId} {NativePopMarker} {popSeconds:0.###} s; "
+                    + "the chunk is synthesized once more with the same voice.");
+            }
+            loudness = ChunkLoudness.Measure(decoded.Samples, decoded.SampleRateHz);
         }
 
         return new CommittedAudioVerdict.Accepted(
-            new CommittedAudioFacts(measured, relativePath, contentSha256, fingerprint));
+            new CommittedAudioFacts(
+                measured,
+                relativePath,
+                contentSha256,
+                fingerprint,
+                loudness?.ActiveRmsDbfs,
+                loudness?.PeakDbfs,
+                loudness?.ActiveDurationSeconds));
     }
 
     /// <summary>
@@ -245,26 +262,23 @@ internal static class CommittedAudio
     }
 
     /// <summary>
-    /// The first pop the decoded audio carries, in seconds, or null when it carries none. A decode
-    /// the gate cannot read, whether the file fails to decode or the decoder process cannot start,
-    /// is no evidence of a pop: the file already measured as the frozen format, so re-synthesizing
-    /// it would spend a request on intact audio. A cancellation is not a decode failure and
-    /// propagates.
+    /// Decodes one fresh chunk once, or returns null when the gate cannot read the audio. A decode
+    /// failure, whether the file fails to decode or the decoder process cannot start, is no
+    /// evidence of a pop or a usable measurement: the file already measured as the frozen format,
+    /// so re-synthesizing it would spend a request on intact audio. A cancellation is not a decode
+    /// failure and propagates.
     /// </summary>
-    private static double? FirstNativePop(
+    private static DecodedSamples? TryDecode(
         string audioPath, ISampleDecoder decoder, CancellationToken cancellation)
     {
-        DecodedSamples decoded;
         try
         {
-            decoded = decoder.Decode(audioPath, cancellation);
+            return decoder.Decode(audioPath, cancellation);
         }
         catch (Exception failure) when (failure is SampleDecodingException or OpusEncodingException)
         {
             return null;
         }
-        IReadOnlyList<double> hits = NativePopDetector.Scan(decoded.Samples, decoded.SampleRateHz);
-        return hits.Count == 0 ? null : hits[0];
     }
 
     private static string? MissingRecordedEvidence(CommittedAudioClaim claim) =>
@@ -324,7 +338,10 @@ internal sealed record CommittedAudioFacts(
     NativeAudioInfo Measured,
     string RelativeNativePath,
     string ContentSha256,
-    string InputFingerprint);
+    string InputFingerprint,
+    double? ActiveRmsDbfs = null,
+    double? PeakDbfs = null,
+    double? ActiveDurationSeconds = null);
 
 /// <summary>
 /// The outcome of one committed-audio decision: accepted with the facts its record needs,

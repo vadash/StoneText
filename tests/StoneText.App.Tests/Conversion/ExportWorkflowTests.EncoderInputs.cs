@@ -134,4 +134,60 @@ public sealed partial class ExportWorkflowTests
         Assert.Equal(request.SourceAudioPaths.Count, request.GapAfterSourceMs.Count);
         Assert.Equal(ChapterOneChunkGaps, request.GapAfterSourceMs);
     }
+
+    [Fact]
+    public async Task A_leveled_part_requests_one_linear_gain_per_source_from_measured_loudness()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-input-gain");
+        var encoder = new ScriptedOpusEncoder();
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            Scripted(),
+            encoder: encoder,
+            sampleDecoder: new ToneSampleDecoder());
+        foreach (ChapterInclusion chapter in ready.Workflow.ReadSnapshot().Chapters)
+            ready.Workflow.SetChapterIncluded(chapter, chapter.SpinePosition == 1);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        PartEncodingRequest request = Assert.Single(encoder.Requests);
+        Assert.Equal(request.SourceAudioPaths.Count, request.InputGainDb.Count);
+        Assert.All(request.InputGainDb, gain => Assert.InRange(gain, -5.1, -4.8));
+    }
+
+    [Fact]
+    public async Task A_part_with_leveling_disabled_requests_no_input_gains()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-input-gain-off");
+        var encoder = new ScriptedOpusEncoder();
+        OutputPolicy policy = ChapterPartPlannerTests.DefaultPolicy() with { PerChunkLevelingEnabled = false };
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            Scripted(),
+            outputPolicy: policy,
+            encoder: encoder,
+            sampleDecoder: new ToneSampleDecoder());
+        foreach (ChapterInclusion chapter in ready.Workflow.ReadSnapshot().Chapters)
+            ready.Workflow.SetChapterIncluded(chapter, chapter.SpinePosition == 1);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        PartEncodingRequest request = Assert.Single(encoder.Requests);
+        Assert.Empty(request.InputGainDb);
+    }
+
+    private sealed class ToneSampleDecoder : ISampleDecoder
+    {
+        public DecodedSamples Decode(string path, CancellationToken cancellation)
+        {
+            const int rate = 48000;
+            var samples = new short[rate];
+            for (int index = 0; index < samples.Length; index++)
+            {
+                samples[index] = (short)Math.Round(
+                    0.25 * 32767.0 * Math.Sin(2.0 * Math.PI * 1000.0 * index / rate));
+            }
+            return new DecodedSamples(samples, rate);
+        }
+    }
 }

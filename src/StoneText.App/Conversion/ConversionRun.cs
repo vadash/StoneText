@@ -8,13 +8,17 @@ using StoneText.App.Workspace;
 namespace StoneText.App.Conversion;
 
 /// <summary>One committed chunk: the planned text, the committed audio, and the facts the
-/// recovery record carries for it.</summary>
+/// recovery record carries for it, including the measured speech loudness used for pre-concat
+/// leveling.</summary>
 internal sealed record CommittedChunk(
     SynthesisChunk Chunk,
     string RelativeNativePath,
     string ContentSha256,
     double DurationSeconds,
-    VoiceReference? Voice = null);
+    VoiceReference? Voice = null,
+    double? ActiveRmsDbfs = null,
+    double? PeakDbfs = null,
+    double? ActiveDurationSeconds = null);
 
 /// <summary>
 /// The bounded synthesis run over the frozen checkpoint. Each participating provider's chunks
@@ -384,7 +388,10 @@ internal sealed record RecoveryChunk(
     string RelativeNativePath,
     string ContentSha256,
     RecoveryFormat Format,
-    double DurationSeconds);
+    double DurationSeconds,
+    double? ActiveRmsDbfs = null,
+    double? PeakDbfs = null,
+    double? ActiveDurationSeconds = null);
 
 internal sealed record RecoveryFormat(string Container, int SampleRateHz, int Channels, int? TargetBitrateBps);
 

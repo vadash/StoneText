@@ -70,13 +70,16 @@ internal static class OpusExportPolicy
 /// identity, so recorded parts from before the chain reuse byte-identically, and any toggle
 /// flip forces a re-encode. A zero chapter, heading, or scene-break gap likewise keeps the
 /// identity from before that gap existed, so recorded parts from an older checkpoint still
-/// match; any nonzero gap is part of the identity and forces a re-encode.
+/// match; any nonzero gap is part of the identity and forces a re-encode. Per-chunk leveling
+/// appends its own suffix when on, so leveled parts never mix with un-leveled ones while old
+/// checkpoints without the toggle keep their exact historical identity.
 /// </summary>
     public static string Identity(OutputPolicy policy) =>
         $"{policy.Container}/{policy.RateControl}/{policy.Channels}/{policy.NominalBitrateBps}bps"
         + $"/level-{policy.CompressionLevel}/gap-{policy.SentenceGapMs}-{policy.ParagraphGapMs}"
         + $"{ChapterGapSuffix(policy)}{HeadingGapSuffix(policy)}{SceneBreakGapSuffix(policy)}"
-        + $"/{policy.NamingScheme}-{policy.NamingWidth}-{policy.ChapterStep}{ChainSuffix(policy)}";
+        + $"/{policy.NamingScheme}-{policy.NamingWidth}-{policy.ChapterStep}{ChainSuffix(policy)}"
+        + $"{LevelingSuffix(policy)}";
 
     private static string ChapterGapSuffix(OutputPolicy policy) =>
         policy.ChapterGapMs == 0 ? "" : $"-{policy.ChapterGapMs}";
@@ -86,6 +89,9 @@ internal static class OpusExportPolicy
 
     private static string SceneBreakGapSuffix(OutputPolicy policy) =>
         policy.SceneBreakGapMs == 0 ? "" : $"-scene-{policy.SceneBreakGapMs}";
+
+    private static string LevelingSuffix(OutputPolicy policy) =>
+        policy.PerChunkLevelingEnabled ? "/level-chunk" : "";
 
     private static string ChainSuffix(OutputPolicy policy)
     {

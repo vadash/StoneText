@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using StoneText.App.Audio;
+using StoneText.App.Conversion;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
@@ -273,6 +274,109 @@ public sealed class OpusPartEncoderTests
         ProbePaths(destination, part, "000200", "2");
     }
 
+    [Fact]
+    public void Leveled_tones_at_different_levels_export_at_matching_loudness()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("opus-encoder-leveling");
+        const int rate = 24000;
+        short[] quietSamples = ToneSamples(rate, amplitude: 0.04);
+        short[] loudSamples = ToneSamples(rate, amplitude: 0.4);
+        string quietPath = WriteToneWav(caseDirectory, "quiet.wav", quietSamples, rate);
+        string loudPath = WriteToneWav(caseDirectory, "loud.wav", loudSamples, rate);
+        ChunkLoudnessResult quietMeasurement = ChunkLoudness.Measure(quietSamples, rate);
+        ChunkLoudnessResult loudMeasurement = ChunkLoudness.Measure(loudSamples, rate);
+        double quietGain = ChunkLoudness.ComputeGainDb(
+            quietMeasurement.ActiveRmsDbfs, quietMeasurement.PeakDbfs);
+        double loudGain = ChunkLoudness.ComputeGainDb(
+            loudMeasurement.ActiveRmsDbfs, loudMeasurement.PeakDbfs);
+        Assert.InRange(quietGain, 10.5, 11.5);
+        Assert.InRange(loudGain, -9.5, -8.5);
+
+        string destination = Path.Combine(caseDirectory, "000100.opus.working.tmp");
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+        EncodedPart part = encoder.Encode(
+            new PartEncodingRequest(
+                destination,
+                [quietPath, loudPath],
+                Path.Combine(caseDirectory, "work"),
+                NominalBitrateBps: 96000,
+                CompressionLevel: 7,
+                Title: "000100",
+                TrackNumber: 1)
+            {
+                InputGainDb = [quietGain, loudGain],
+            },
+            CancellationToken.None);
+
+        Assert.InRange(part.DurationSeconds, 1.95, 2.1);
+        short[] decoded = DecodePcm16(destination, 48000);
+        int half = decoded.Length / 2;
+        ChunkLoudnessResult first = ChunkLoudness.Measure(decoded[..half], 48000);
+        ChunkLoudnessResult second = ChunkLoudness.Measure(decoded[half..], 48000);
+        Assert.NotNull(first.ActiveRmsDbfs);
+        Assert.NotNull(second.ActiveRmsDbfs);
+        Assert.InRange(first.ActiveRmsDbfs.Value, -21.5, -18.5);
+        Assert.InRange(second.ActiveRmsDbfs.Value, -21.5, -18.5);
+        Assert.InRange(Math.Abs(first.ActiveRmsDbfs.Value - second.ActiveRmsDbfs.Value), 0.0, 1.5);
+    }
+
+    private static short[] ToneSamples(int sampleRateHz, double amplitude, double seconds = 1.0)
+    {
+        int count = (int)Math.Round(sampleRateHz * seconds);
+        var samples = new short[count];
+        for (int index = 0; index < count; index++)
+        {
+            samples[index] = (short)Math.Round(
+                amplitude * 32767.0 * Math.Sin(2.0 * Math.PI * 1000.0 * index / sampleRateHz));
+        }
+        return samples;
+    }
+
+    private static string WriteToneWav(string directory, string name, short[] samples, int sampleRateHz)
+    {
+        string path = Path.Combine(directory, name);
+        int dataBytes = samples.Length * sizeof(short);
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write);
+        using var writer = new BinaryWriter(stream);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + dataBytes);
+        writer.Write("WAVE"u8);
+        writer.Write("fmt "u8);
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)1);
+        writer.Write(sampleRateHz);
+        writer.Write(sampleRateHz * sizeof(short));
+        writer.Write((short)sizeof(short));
+        writer.Write((short)16);
+        writer.Write("data"u8);
+        writer.Write(dataBytes);
+        foreach (short sample in samples)
+            writer.Write(sample);
+        return path;
+    }
+
+    private static short[] DecodePcm16(string path, int sampleRateHz)
+    {
+        using var process = new ToolProcess();
+        ToolBytesResult result = process.RunBinary(
+            FfmpegFixture.Tools.FfmpegPath,
+            [
+                "-hide_banner", "-nostdin", "-v", "error",
+                "-i", path,
+                "-f", "s16le", "-ac", "1",
+                "-ar", sampleRateHz.ToString(CultureInfo.InvariantCulture),
+                "-",
+            ],
+            Path.GetDirectoryName(path)!,
+            TimeSpan.FromMinutes(1),
+            CancellationToken.None);
+        Assert.True(result.ExitCode == 0, result.StandardError);
+        short[] samples = new short[result.StandardOutput.Length / sizeof(short)];
+        Buffer.BlockCopy(result.StandardOutput, 0, samples, 0, samples.Length * sizeof(short));
+        return samples;
+    }
+
     private static string CreateNativeChunk(string directory, string name, string title, double? seconds = null)
     {
         string destination = Path.Combine(directory, name);
@@ -455,5 +559,39 @@ public sealed class BundledOpusPartEncoderGraphTests
 
         Assert.DoesNotContain("apad", graph, StringComparison.Ordinal);
         Assert.Contains("[in0][in1]concat=n=2:v=0:a=1[out]", graph, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Per_source_gain_inserts_volume_before_apad_and_omits_negligible_gain()
+    {
+        string directory = WorkPaths.NewCaseDirectory("opus-graph-volume");
+        string graphPath = Path.Combine(directory, "part.filtergraph");
+        var request = new PartEncodingRequest(
+            Path.Combine(directory, "000100.opus"),
+            [Sources[0], Sources[1], @"C:\work\native\chunk-000002.wav"],
+            directory,
+            48000,
+            7,
+            "000100",
+            1)
+        {
+            GapAfterSourceMs = [200, 0, 0],
+            InputGainDb = [3.5, -4.95, 0.04],
+        };
+
+        BundledOpusPartEncoder.WriteFilterGraph(graphPath, request);
+        string[] lines = File.ReadAllLines(graphPath);
+
+        Assert.Equal(4, lines.Length);
+        Assert.StartsWith("[0:a]", lines[0], StringComparison.Ordinal);
+        Assert.Contains(",volume=3.5dB,apad=pad_dur=0.2[in0];", lines[0], StringComparison.Ordinal);
+        Assert.True(
+            lines[0].IndexOf(",volume=", StringComparison.Ordinal)
+                < lines[0].IndexOf(",apad=", StringComparison.Ordinal));
+        Assert.StartsWith("[1:a]", lines[1], StringComparison.Ordinal);
+        Assert.Contains(",volume=-4.95dB[in1];", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("[2:a]", lines[2], StringComparison.Ordinal);
+        Assert.DoesNotContain("volume", lines[2], StringComparison.Ordinal);
+        Assert.Equal("[in0][in1][in2]concat=n=3:v=0:a=1[out]", lines[3]);
     }
 }

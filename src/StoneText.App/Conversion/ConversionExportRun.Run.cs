@@ -164,6 +164,14 @@ internal sealed partial class ConversionExportRun
         string temporary = AtomicFile.TemporarySibling(destination);
         double gapSeconds = gaps.Length == 0 ? 0 : gaps.Max() / 1000.0;
         string chain = AudioChainFilter.Build(_snapshot.OutputPolicy, gapSeconds);
+        IReadOnlyList<double> gains = [];
+        if (policy.PerChunkLevelingEnabled)
+        {
+            gains =
+            [
+                .. inputs.Select(chunk => ChunkLoudness.ComputeGainDb(chunk.ActiveRmsDbfs, chunk.PeakDbfs)),
+            ];
+        }
         var request = new PartEncodingRequest(
             temporary,
             [.. inputs.Select(chunk => _tree.RecordedNativeAudio(chunk.RelativeNativePath)
@@ -180,6 +188,7 @@ internal sealed partial class ConversionExportRun
             part.TrackNumber)
         {
             GapAfterSourceMs = gaps,
+            InputGainDb = gains,
             ChainFilter = chain,
         };
         try

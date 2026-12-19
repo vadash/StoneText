@@ -440,7 +440,10 @@ internal static class ConversionRecovery
                 accepted.Facts.RelativeNativePath,
                 accepted.Facts.ContentSha256,
                 plan.Entry.DurationSeconds,
-                claimedVoice));
+                claimedVoice,
+                plan.Entry.ActiveRmsDbfs,
+                plan.Entry.PeakDbfs,
+                plan.Entry.ActiveDurationSeconds));
             string recordPath = record.Tree.NativeRecord(snapshotChunk.ChunkId);
             byte[] recordBytes = ConversionJson.SerializeToUtf8(new ChunkRecordDocument(
                 RecoverySchemaVersion, snapshot.ConversionId, plan.Entry));

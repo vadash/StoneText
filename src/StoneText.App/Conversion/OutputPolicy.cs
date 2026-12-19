@@ -10,7 +10,9 @@ namespace StoneText.App.Conversion;
 /// identity; Create defaults them to on for new conversions. The chapter, heading, and scene-break
 /// gaps default to zero in this record shape, so checkpoints written before each gap existed keep
 /// their recorded silence and byte-identical part identity; Create defaults them to the chapter,
-/// heading, and scene-break pauses for new conversions.
+/// heading, and scene-break pauses for new conversions. Per-chunk leveling defaults to off in this
+/// record shape, so checkpoints written before it existed keep their historical part identity;
+/// Create defaults it to on for new conversions.
 /// </summary>
 public sealed record OutputPolicy(
     string Container,
@@ -31,7 +33,8 @@ public sealed record OutputPolicy(
     bool FadeInEnabled = false,
     int ChapterGapMs = 0,
     int HeadingGapMs = 0,
-    int SceneBreakGapMs = 0)
+    int SceneBreakGapMs = 0,
+    bool PerChunkLevelingEnabled = false)
 {
     public const string OpusContainer = "ogg_opus";
 
@@ -83,7 +86,8 @@ public sealed record OutputPolicy(
         bool fadeInEnabled = true,
         int chapterGapMs = DefaultChapterGapMs,
         int headingGapMs = DefaultHeadingGapMs,
-        int sceneBreakGapMs = DefaultSceneBreakGapMs)
+        int sceneBreakGapMs = DefaultSceneBreakGapMs,
+        bool perChunkLevelingEnabled = true)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(nominalBitrateBps, MinimumBitrateBps, nameof(nominalBitrateBps));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(nominalBitrateBps, MaximumBitrateBps, nameof(nominalBitrateBps));
@@ -118,7 +122,8 @@ public sealed record OutputPolicy(
             fadeInEnabled,
             chapterGapMs,
             headingGapMs,
-            sceneBreakGapMs);
+            sceneBreakGapMs,
+            perChunkLevelingEnabled);
     }
 
     /// <summary>The silence after a chunk with this seam: the chapter gap after a chapter's last chunk, the heading gap after a chapter heading, the scene-break gap after an ornament, the paragraph gap after a paragraph break, the sentence gap after a sentence end, and no gap after anything else.</summary>

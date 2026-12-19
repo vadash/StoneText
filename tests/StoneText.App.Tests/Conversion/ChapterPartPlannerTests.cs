@@ -258,7 +258,7 @@ public sealed class ChapterPartPlannerTests
         OutputPolicy valid = DefaultPolicy();
         OpusExportPolicy.RequireValid(valid);
         Assert.Equal(
-            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000-heading-1200-scene-2000/numeric-6-100/chain-111111",
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000-heading-1200-scene-2000/numeric-6-100/chain-111111/level-chunk",
             OpusExportPolicy.Identity(valid));
 
         AssertPolicyRejected(valid with { NominalBitrateBps = 499 }, "nominal bitrate");
