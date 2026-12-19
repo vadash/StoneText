@@ -2,7 +2,11 @@
 
 The active set is a current-state reading surface, not a history. One file per decision family; old per-decision records are removed, and git history holds them.
 
-- **Adding:** a feature may add zero records. Find the family that owns the decision and extend it; add a family only when no family owns it. Before adding, check `wc -c docs/adr/0*.md` (the README is excluded); if the active set is over 36k characters, combine or retire first.
+## Rules
+
+- **Default is zero edits.** Every new family and every new paragraph inside an existing family must clear three proofs (hard to reverse, surprising without context, real trade-off). A plan saying "update ADR X" checks this gate; leave the ADR untouched if nothing clears it.
+- **Rot test & 30-second lookup test.** Record only decisions, rejected alternatives, and invisible invariants — omit parameters, thresholds, defaults, CLI flags, filter strings, migration footnotes, and walkthroughs recoverable from code in 30 seconds.
+- **Hard caps & cross-family check.** ≤ 3,000 chars per family, ≤ 600 chars (≤ 3 sentences) per paragraph, ≤ 36,000 chars across `docs/adr/[0-9]*.md` (enforced by git hooks). Always `grep` sibling ADRs when changing a decision. Full format: `skill://domain-modeling/ADR-FORMAT.md`.
 
 | Record | Scope | Supersedes |
 | --- | --- | --- |

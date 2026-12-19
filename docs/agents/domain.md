@@ -28,8 +28,4 @@ Build vocabulary lives in `docs/agents/build.md`, not the glossary.
 
 Use glossary terms in issue titles, proposals, hypotheses, and test names; a needed concept that is missing is a term to reconsider or a gap to note for `/domain-modeling`.
 
-Surface a conflict with an existing ADR by naming the ADR and why its decision should be reopened. Offer an ADR only for a real trade-off that is hard to reverse and surprising without context; code moves alone belong in the commit message.
-
-An ADR is one file per decision family, not per decision. The title states the family; the body is a short intro plus bold lead-ins, with no `##` headings by default. Record an alternative only when a future reader would plausibly re-propose it, and a consequence only when the body does not already state it. Layout, sizes, steps, fields, enums, and test procedures are spec, not ADR content; they live in `DESIGN.md`, the issue or spec, code, or the lane doc. The active set is capped at 6–9k tokens (about 36k characters); combine or retire before adding past the cap. `docs/adr/README.md` owns the full format, map, and budget.
-
-A minor change edits the family record in place; git history is the old state. A major change, or a change to half the family, writes a new family record that restates the current family, deletes the old file, and updates the map. Split a family that is too broad; merge two that are one decision. Never keep a one-line stub in the active folder. Retired numbers are never reused; the next number is one past the highest in use.
+Surface a conflict with an existing ADR by naming it and why its decision should be reopened. ADR gating, hard caps, Rot test, and retirement rules live in [docs/adr/README.md](../adr/README.md) and `skill://domain-modeling/ADR-FORMAT.md` — do not restate them here.
