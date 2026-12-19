@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Text.Json;
+using StoneText.App.Analysis;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
 using StoneText.App.Speech;
@@ -259,6 +260,31 @@ public sealed class FinalizationWorkflowTests
             Assert.Equal(3, part.OutputPolicy.NamingWidth);
             Assert.Equal(3, part.FileName[..^".opus".Length].Length);
         });
+    }
+
+    [Fact]
+    public void Exported_metadata_carries_up_to_three_character_samples()
+    {
+        (ConversionSnapshot snapshot, PartPlan plan, RecoveryPart[] recorded) = TwoPartExport();
+        snapshot = snapshot with
+        {
+            Characters =
+            [
+                new SnapshotCharacter(
+                    "1",
+                    "Tom",
+                    [],
+                    ["1"],
+                    CastingPreference.Male,
+                    7,
+                    Samples: ["one", "two", "three", "four"]),
+            ],
+        };
+
+        ExportedBookMetadata metadata = ExportedBookMetadata.Build(snapshot, plan, recorded);
+
+        ExportedCharacter tom = Assert.Single(metadata.Characters);
+        Assert.Equal(["one", "two", "three"], tom.Samples);
     }
 
     [Fact]

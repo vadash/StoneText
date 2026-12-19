@@ -536,10 +536,65 @@ public static partial class ChapterBlockPlanner
 
     private static void AddItalic(List<TextSpan> spans, string text, string line, int start, int end)
     {
-        if (FirstPersonPronoun().IsMatch(text.AsSpan(start, end - start)) || ThoughtVerb().IsMatch(line))
+        if (FirstPersonPronoun().IsMatch(text.AsSpan(start, end - start))
+            || ThoughtVerb().IsMatch(line)
+            || IsStandaloneItalic(text, start, end))
         {
             spans.Add(new TextSpan(start, end));
         }
+    }
+
+    // A standalone italic span is keyed for Stage 1 to judge: it covers at least 70% of its
+    // sentence, or its inner text ends a sentence. Short mid-sentence emphasis stays unkeyed.
+    private static bool IsStandaloneItalic(string text, int start, int end)
+    {
+        ReadOnlySpan<char> inner = text.AsSpan(start + 1, Math.Max(0, end - start - 2));
+        int last = inner.Length - 1;
+        while (last >= 0 && char.IsWhiteSpace(inner[last]))
+        {
+            last--;
+        }
+
+        if (last >= 0 && inner[last] is '.' or '!' or '?' or '…')
+        {
+            return true;
+        }
+
+        int sentenceStart = start;
+        while (sentenceStart > 0 && text[sentenceStart - 1] is not ('.' or '!' or '?' or '…' or '\n'))
+        {
+            sentenceStart--;
+        }
+
+        while (sentenceStart < start
+            && (char.IsWhiteSpace(text[sentenceStart]) || text[sentenceStart] is '"' or '”' or '’' or ')' or ']'))
+        {
+            sentenceStart++;
+        }
+
+        int sentenceEnd = end;
+        while (sentenceEnd < text.Length && text[sentenceEnd] is not ('.' or '!' or '?' or '…' or '\n'))
+        {
+            sentenceEnd++;
+        }
+
+        if (sentenceEnd < text.Length && text[sentenceEnd] is '.' or '!' or '?' or '…')
+        {
+            sentenceEnd++;
+        }
+
+        int sentenceLength = sentenceEnd - sentenceStart;
+        if (sentenceStart == start)
+        {
+            sentenceLength--;
+        }
+
+        if (sentenceEnd == end)
+        {
+            sentenceLength--;
+        }
+
+        return sentenceLength > 0 && inner.Length * 10 >= sentenceLength * 7;
     }
 
     private static bool ContainsLetter(string text, int start, int end)

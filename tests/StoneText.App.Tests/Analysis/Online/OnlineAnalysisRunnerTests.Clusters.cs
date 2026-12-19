@@ -321,6 +321,42 @@ public sealed partial class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public void Consensus_gender_follows_the_passage_majority_and_a_tie_is_unknown()
+    {
+        var majority = new SpeakerCluster(0, "grant", isSystem: false, isFoldable: true);
+        majority.Add(
+            new StageOneOccurrence(
+                0, 0, "S1", "Grant", [], [], "male", false, [0], ["a"],
+                [new SourceSpan(0, 0, 1)], Proper: true),
+            0);
+        majority.Add(
+            new StageOneOccurrence(
+                1, 1, "S1", "Grant", [], [], "female", false, [0, 1, 2], ["a", "b", "c"],
+                [new SourceSpan(1, 0, 1), new SourceSpan(1, 2, 3), new SourceSpan(1, 4, 5)], Proper: true),
+            1);
+
+        AnalysisResult majorityResult = SpeakerClusters.Project([majority], []);
+        CharacterReview majorityRow = Assert.Single(majorityResult.Characters);
+        Assert.Equal("female", majorityRow.GenderTagByOriginalId[majorityRow.CharacterId]);
+
+        var tied = new SpeakerCluster(0, "grant", isSystem: false, isFoldable: true);
+        tied.Add(
+            new StageOneOccurrence(
+                0, 0, "S1", "Grant", [], [], "male", false, [0, 1], ["a", "b"],
+                [new SourceSpan(0, 0, 1), new SourceSpan(0, 2, 3)], Proper: true),
+            0);
+        tied.Add(
+            new StageOneOccurrence(
+                1, 1, "S1", "Grant", [], [], "female", false, [0, 1], ["a", "b"],
+                [new SourceSpan(1, 0, 1), new SourceSpan(1, 2, 3)], Proper: true),
+            1);
+
+        AnalysisResult tiedResult = SpeakerClusters.Project([tied], []);
+        CharacterReview tiedRow = Assert.Single(tiedResult.Characters);
+        Assert.Equal("unknown", tiedRow.GenderTagByOriginalId[tiedRow.CharacterId]);
+    }
+
+    [Fact]
     public void Bare_senior_rank_gets_a_chapter_suffix_even_when_flagged_proper()
     {
         var senior = new StageOneOccurrence(

@@ -47,7 +47,8 @@ internal sealed record CarryOverCandidate(
     IReadOnlyList<string>? SourceAliases = null,
     IReadOnlyList<string>? Samples = null,
     string? SemanticEvidence = null,
-    bool SemanticPromoted = false)
+    bool SemanticPromoted = false,
+    IReadOnlyList<string>? SourceSamples = null)
 {
     internal bool IsCertain =>
         Eligible
@@ -168,7 +169,8 @@ internal static class CarryOverReviewBuilder
                 reason,
                 Aliases: destination.Aliases,
                 SourceAliases: match.Previous.Aliases,
-                Samples: destination.Samples));
+                Samples: destination.Samples,
+                SourceSamples: match.Previous.Samples));
         }
 
         for (int index = 0; index < rankedSources.Length; index++)
@@ -199,7 +201,8 @@ internal static class CarryOverReviewBuilder
                 Provenance: null,
                 ConflictReason: "No destination character matches this important source character.",
                 ImportantUnmatched: true,
-                SourceAliases: previous.Aliases));
+                SourceAliases: previous.Aliases,
+                SourceSamples: previous.Samples));
         }
 
         return new CarryOverReview(

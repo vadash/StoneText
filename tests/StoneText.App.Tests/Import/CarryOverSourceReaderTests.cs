@@ -39,6 +39,7 @@ public sealed class CarryOverSourceReaderTests
                     ["original_ids"] = new JsonArray("1", "7"),
                     ["preference"] = "male",
                     ["passage_count"] = 12,
+                    ["samples"] = new JsonArray("Tom said hello."),
                     ["unknown_nested"] = new JsonObject { ["kept"] = false },
                 },
                 new JsonObject
@@ -96,6 +97,8 @@ public sealed class CarryOverSourceReaderTests
         Assert.Equal(["Thomas", "Tommy"], tom.Aliases);
         Assert.Equal("male", tom.Preference);
         Assert.Equal(12, tom.PassageCount);
+        Assert.Equal(["Tom said hello."], tom.Samples);
+        Assert.Null(source.Characters[1].Samples);
         Assert.Equal(2, source.Assignments.Count);
         CarriedAssignment narrator = source.Assignments[0];
         Assert.Equal("narrator", narrator.Role);

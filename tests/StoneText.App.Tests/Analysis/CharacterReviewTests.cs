@@ -292,21 +292,25 @@ public sealed class CharacterReviewTests
     }
 
     [Fact]
-    public void Both_pronoun_and_tag_evidence_conflict_and_an_override_wins()
+    public void Both_pronoun_and_tag_evidence_agreeing_on_a_family_are_consistent_and_an_override_wins()
     {
         CharacterReview conflicting = MixedEvidenceRow("both", "female", ("he", 2));
-        // Agreement between the kinds is still a conflict: the row reads only one evidence kind.
         CharacterReview agreeing = MixedEvidenceRow("agreeing", "male", ("he", 2));
         AnalysisResult analysis = AnalysisResult.FromJson("{\"characters\":[]}", "canned")
             .WithCharacters([conflicting, agreeing]);
         Dictionary<string, CharacterReview> rowsById = analysis.Characters.ToDictionary(row => row.CharacterId);
 
-        foreach (CharacterReview row in rowsById.Values)
-        {
-            Assert.Equal(EvidenceStatus.Conflicting, row.Evidence);
-            Assert.Equal(CastingPreference.Unrestricted, row.Suggestion);
-            Assert.Equal(PreferenceSource.None, row.PreferenceSource);
-        }
+        CharacterReview disagrees = rowsById["both"];
+        Assert.Equal(EvidenceStatus.Conflicting, disagrees.Evidence);
+        Assert.Equal(CastingPreference.Unrestricted, disagrees.Suggestion);
+        Assert.Equal(PreferenceSource.None, disagrees.PreferenceSource);
+
+        // Both kinds consistent on the same family merge into that family's suggestion.
+        CharacterReview agreed = rowsById["agreeing"];
+        Assert.Equal(EvidenceStatus.Consistent, agreed.Evidence);
+        Assert.Equal(CastingPreference.Male, agreed.Suggestion);
+        Assert.Equal(CastingPreference.Male, agreed.Preference);
+        Assert.Equal(PreferenceSource.Pronouns, agreed.PreferenceSource);
 
         // An explicit override is still the user's choice and wins over the conflict.
         CharacterReview overridden = conflicting with

@@ -337,7 +337,7 @@ public sealed class ChapterBlockPlannerTests
     }
 
     [Fact]
-    public void Plan_keys_italic_spans_only_with_a_pronoun_or_a_thought_verb()
+    public void Plan_keys_standalone_and_sentence_final_italic_spans_and_skips_mid_sentence_emphasis()
     {
         Chapter chapter = new(
             0,
@@ -347,13 +347,16 @@ public sealed class ChapterBlockPlannerTests
                 "*The door opened*",
                 "He thought, *The door stays shut.*",
                 "*My hands were cold*",
-                "*The first item (i) is done*"));
+                "*The first item (i) is done*",
+                "He was *very* angry.",
+                "Mara cried *lock the heavy gate behind them*",
+                "He whispered, *lock the gate now.*"));
 
         ChapterBlock block = Assert.Single(ChapterBlockPlanner.Plan([chapter]));
 
-        Assert.Equal(5, block.Sentences.Count);
+        Assert.Equal(8, block.Sentences.Count);
         Assert.Equal(
-            [true, false, true, true, false],
+            [true, true, true, true, true, false, true, true],
             block.Sentences.Select(sentence => sentence.Key is not null));
     }
 

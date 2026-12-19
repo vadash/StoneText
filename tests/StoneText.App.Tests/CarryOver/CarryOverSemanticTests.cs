@@ -24,7 +24,7 @@ public sealed class CarryOverSemanticTests
         using var http = new HttpClient(handler);
         using var client = Client(http);
         CarryOverReview review = Review(
-            Candidate("2", "Huck", "Finn", CarryOverBand.Alias, aliases: ["Huckleberry"], sourceAliases: ["Huck Finn"], samples: ["Huck said hello."]),
+            Candidate("2", "Huck", "Finn", CarryOverBand.Alias, aliases: ["Huckleberry"], sourceAliases: ["Huck Finn"], samples: ["Huck said hello."], sourceSamples: ["Finn one.", "Finn two.", "Finn three.", "Finn four."]),
             Candidate("3", "Tom", "Tom", CarryOverBand.Exact),
             Candidate("4", "Minor", "Minor", CarryOverBand.Alias) with { Eligible = false },
             Candidate("", "Drake", "Drake", CarryOverBand.None, importantUnmatched: true),
@@ -54,6 +54,9 @@ public sealed class CarryOverSemanticTests
         Assert.Equal("Huckleberry", candidate.GetProperty("destination_aliases")[0].GetString());
         Assert.Equal("Huck Finn", candidate.GetProperty("source_aliases")[0].GetString());
         Assert.Equal("Huck said hello.", candidate.GetProperty("destination_samples")[0].GetString());
+        Assert.Equal(3, candidate.GetProperty("source_samples").GetArrayLength());
+        Assert.Equal("Finn one.", candidate.GetProperty("source_samples")[0].GetString());
+        Assert.Equal("Finn three.", candidate.GetProperty("source_samples")[2].GetString());
         Assert.DoesNotContain("Tom", prompt.GetRawText(), StringComparison.Ordinal);
         Assert.DoesNotContain("Drake", prompt.GetRawText(), StringComparison.Ordinal);
     }
@@ -90,6 +93,7 @@ public sealed class CarryOverSemanticTests
         Assert.Equal(1, promoted);
         Assert.True(candidate.IsCertain);
         Assert.True(candidate.SemanticPromoted);
+        Assert.Equal(["Finn said hello."], candidate.SourceSamples);
         Assert.Equal("Same distinctive alias.", candidate.Evidence);
         Assert.False(candidate.Selected);
         Assert.False(candidate.Applied);
@@ -209,7 +213,7 @@ public sealed class CarryOverSemanticTests
             workflow.ReadSnapshot().Import!.ConversionId,
             new CarryOverSource(
                 "previous.json",
-                [new CarriedCharacter("source-2", "Finn", ["Huck"], "", 100)],
+                [new CarriedCharacter("source-2", "Finn", ["Huck"], "", 100, Samples: ["Finn said hello."])],
                 [new CarriedAssignment("source-2", "source-2", Voice.Provider, Voice.VoiceId, "manual")]));
         workflow.Analyze();
         return workflow;
@@ -226,6 +230,7 @@ public sealed class CarryOverSemanticTests
         IReadOnlyList<string>? aliases = null,
         IReadOnlyList<string>? sourceAliases = null,
         IReadOnlyList<string>? samples = null,
+        IReadOnlyList<string>? sourceSamples = null,
         bool importantUnmatched = false) =>
         new(
             importantUnmatched ? "" : id,
@@ -247,7 +252,8 @@ public sealed class CarryOverSemanticTests
             ImportantUnmatched: importantUnmatched,
             Aliases: aliases ?? [],
             SourceAliases: sourceAliases ?? [],
-            Samples: samples ?? []);
+            Samples: samples ?? [],
+            SourceSamples: sourceSamples ?? []);
 
     private static CarryOverSemanticMatch Match(string characterId, string sourceCharacterId) =>
         new(characterId, sourceCharacterId, CarryOverSemanticDecision.Match, CarryOverSemanticConfidence.High, "Same distinctive alias.");

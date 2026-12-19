@@ -156,41 +156,48 @@ public sealed record CharacterReview(
     private (EvidenceStatus Status, CastingPreference Family) GenderTagEvidence =>
         Merge(GenderTagByOriginalId.Values.Select(ClassifyGenderTag));
 
-    /// <summary>
-    /// The merged evidence: the one evidence class when every original's evidence agrees,
-    /// otherwise conflicting. The pronoun evidence and the gender tag are separate kinds, so a
-    /// row carrying both is conflicting even when they name the same family. Merged originals
-    /// disagree whenever any class differs, so a male-suggested and an evidence-absent original
-    /// are already conflicting.
-    /// </summary>
-    public EvidenceStatus Evidence
+    // Both kinds present merge only when each kind is consistent on the same family; any other
+    // pairing of the two kinds is conflicting, so a family is suggested only on agreement.
+    private (EvidenceStatus Status, CastingPreference Family) MergedEvidence
     {
         get
         {
             if (HasPronounEvidence && HasGenderTagEvidence)
-                return EvidenceStatus.Conflicting;
+            {
+                (EvidenceStatus Status, CastingPreference Family) pronouns = PronounEvidence;
+                (EvidenceStatus Status, CastingPreference Family) tag = GenderTagEvidence;
+                return pronouns.Status == EvidenceStatus.Consistent
+                    && tag.Status == EvidenceStatus.Consistent
+                    && pronouns.Family == tag.Family
+                    ? (EvidenceStatus.Consistent, pronouns.Family)
+                    : (EvidenceStatus.Conflicting, CastingPreference.Unrestricted);
+            }
+
             if (HasPronounEvidence)
-                return PronounEvidence.Status;
-            return HasGenderTagEvidence ? GenderTagEvidence.Status : EvidenceStatus.Absent;
+                return PronounEvidence;
+            return HasGenderTagEvidence
+                ? GenderTagEvidence
+                : (EvidenceStatus.Absent, CastingPreference.Unrestricted);
         }
     }
 
     /// <summary>
-    /// The evidence suggestion: a family only when every original's evidence of the one present
-    /// kind agrees on it. Both kinds present, neither present, or any disagreement suggest
-    /// unrestricted.
+    /// The merged evidence: the one evidence class when every original's evidence agrees,
+    /// otherwise conflicting. The pronoun evidence and the gender tag merge when both are
+    /// consistent on the same family; any other pairing of the two kinds is conflicting.
+    /// Merged originals disagree whenever any class differs, so a male-suggested and an
+    /// evidence-absent original are already conflicting.
     /// </summary>
-    public CastingPreference Suggestion
-    {
-        get
-        {
-            if (HasPronounEvidence == HasGenderTagEvidence)
-                return CastingPreference.Unrestricted;
-            (EvidenceStatus status, CastingPreference family) =
-                HasPronounEvidence ? PronounEvidence : GenderTagEvidence;
-            return status == EvidenceStatus.Consistent ? family : CastingPreference.Unrestricted;
-        }
-    }
+    public EvidenceStatus Evidence => MergedEvidence.Status;
+
+    /// <summary>
+    /// The evidence suggestion: a family only when the merged evidence is consistent on it,
+    /// whether the evidence came from one kind or from both kinds agreeing.
+    /// </summary>
+    public CastingPreference Suggestion =>
+        MergedEvidence.Status == EvidenceStatus.Consistent
+            ? MergedEvidence.Family
+            : CastingPreference.Unrestricted;
 
     /// <summary>
     /// The effective preference: the explicit override when the originals carry exactly one
@@ -215,7 +222,8 @@ public sealed record CharacterReview(
 
     /// <summary>
     /// Where the effective preference came from: an explicit override is the user's choice, a
-    /// suggested family is the one present evidence kind's, and neither leaves no source.
+    /// suggested family names the pronoun kind when pronoun evidence is present (including when
+    /// both kinds agree), otherwise the gender tag, and no suggestion leaves no source.
     /// </summary>
     public PreferenceSource PreferenceSource
     {

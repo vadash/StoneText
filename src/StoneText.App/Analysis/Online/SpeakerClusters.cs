@@ -14,7 +14,8 @@ internal sealed class SpeakerCluster
 {
     private readonly List<StageOneOccurrence> _occurrences = [];
     private readonly HashSet<int> _blockIndices = [];
-    private string? _knownGender;
+    private int _malePassages;
+    private int _femalePassages;
 
     internal SpeakerCluster(int ordinal, string key, bool isSystem, bool isFoldable)
     {
@@ -46,8 +47,14 @@ internal sealed class SpeakerCluster
     /// <summary>The reading-order position of the cluster's most recent occurrence.</summary>
     internal int LastReadingOrdinal { get; private set; } = -1;
 
-    /// <summary>The first known male or female tag in reading order, else unknown.</summary>
-    internal string ConsensusGender => _knownGender ?? "unknown";
+    /// <summary>
+    /// The male or female tag carrying more passages across the cluster, else unknown. Tags are
+    /// weighted by each occurrence's sentence count, and a strict tie is unknown.
+    /// </summary>
+    internal string ConsensusGender =>
+        _malePassages > _femalePassages ? "male"
+        : _femalePassages > _malePassages ? "female"
+        : "unknown";
 
     internal void Add(StageOneOccurrence occurrence, int readingOrdinal)
     {
@@ -56,9 +63,16 @@ internal sealed class SpeakerCluster
         FirstChapter = Math.Min(FirstChapter, occurrence.SpineIndex);
         LastChapter = Math.Max(LastChapter, occurrence.SpineIndex);
         LastReadingOrdinal = readingOrdinal;
-        if (_knownGender is null && TryKnownGender(occurrence.Gender, out string known))
+        if (TryKnownGender(occurrence.Gender, out string known))
         {
-            _knownGender = known;
+            if (known == "male")
+            {
+                _malePassages += occurrence.SentenceIndices.Count;
+            }
+            else
+            {
+                _femalePassages += occurrence.SentenceIndices.Count;
+            }
         }
     }
 

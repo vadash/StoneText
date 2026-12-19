@@ -121,7 +121,8 @@ internal sealed record ExportedBookMetadata(
                 character.Aliases,
                 character.OriginalIds,
                 character.Preference,
-                character.PassageCount))],
+                character.PassageCount,
+                [.. (character.Samples ?? []).Take(3)]))],
             [.. snapshot.Assignments.Select(assignment => new ExportedAssignment(
                 assignment.Role, assignment.CharacterId, assignment.Provider, assignment.VoiceId, assignment.Provenance))],
             new ExportedCasting(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other),
@@ -135,14 +136,19 @@ internal sealed record ExportedSource(string FileName, string BookStem, string S
 /// <summary>One imported chapter's identity and inclusion choice; the title is provenance only.</summary>
 internal sealed record ExportedChapter(int SpineIndex, string? Title, bool Included);
 
-/// <summary>One cast character with the merge membership the conversion was cast from.</summary>
+/// <summary>
+/// One cast character with the merge membership the conversion was cast from, plus up to three
+/// dialogue samples the carry-over judge reads. Samples are additive: documents written before
+/// they were recorded carry no samples member, and the carry-over reader loads those as null.
+/// </summary>
 internal sealed record ExportedCharacter(
     string CharacterId,
     string DisplayName,
     IReadOnlyList<string> Aliases,
     IReadOnlyList<string> OriginalIds,
     CastingPreference Preference,
-    int PassageCount);
+    int PassageCount,
+    IReadOnlyList<string>? Samples = null);
 
 /// <summary>One effective provider-qualified voice choice and how it was made.</summary>
 internal sealed record ExportedAssignment(

@@ -6,9 +6,8 @@ namespace StoneText.App.Workflow;
 internal enum CarryOverBand
 {
     None = 0,
-    Partial = 1,
-    Alias = 2,
-    Exact = 3,
+    Alias = 1,
+    Exact = 2,
 }
 
 /// <summary>One deterministic destination-to-source candidate selected from the name evidence.</summary>
@@ -67,15 +66,90 @@ internal static class CarryOverMatching
 
     /// <summary>
     /// Folds a raw name surface to its matching key: case, surrounding punctuation and whitespace,
-    /// a leading article, and a possessive suffix do not distinguish two spellings of one name.
+    /// a leading article, a possessive suffix, and a trailing chapter or occurrence suffix do not
+    /// distinguish two spellings of one name. The suffix strip runs before edge trimming, because
+    /// trimming would eat the suffix closing parenthesis first.
     /// </summary>
     internal static string NormalizeName(string value)
     {
-        string folded = TrimEdges(value.ToLowerInvariant());
+        string folded = RemoveChapterSuffixes(value.ToLowerInvariant());
+        folded = TrimEdges(folded);
         folded = RemoveLeadingArticle(folded);
         folded = RemovePossessive(folded);
         folded = TrimEdges(folded);
         return string.Join(' ', folded.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static string RemoveChapterSuffixes(string value)
+    {
+        string result = StripTrailingTag(value.TrimEnd(), IsHashTag);
+        result = StripTrailingTag(result.TrimEnd(), IsChapterTag);
+        return StripTrailingTag(result.TrimEnd(), IsHashTag);
+    }
+
+    private static string StripTrailingTag(string value, Func<string, bool> isTag)
+    {
+        if (!value.EndsWith(')'))
+        {
+            return value;
+        }
+
+        int open = value.LastIndexOf('(');
+        if (open < 0)
+        {
+            return value;
+        }
+
+        string inner = value[(open + 1)..^1].Trim();
+        return isTag(inner) ? value[..open].TrimEnd() : value;
+    }
+
+    private static bool IsHashTag(string inner) =>
+        inner.Length > 1 && inner[0] == '#' && IsAllDigits(inner.AsSpan(1));
+
+    private static bool IsChapterTag(string inner)
+    {
+        if (!inner.StartsWith("ch.", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> rest = inner.AsSpan(3).TrimStart();
+        int digits = 0;
+        while (digits < rest.Length && char.IsAsciiDigit(rest[digits]))
+        {
+            digits++;
+        }
+
+        if (digits == 0)
+        {
+            return false;
+        }
+
+        if (digits == rest.Length)
+        {
+            return true;
+        }
+
+        return rest[digits] == '-' && IsAllDigits(rest[(digits + 1)..]);
+    }
+
+    private static bool IsAllDigits(ReadOnlySpan<char> value)
+    {
+        if (value.IsEmpty)
+        {
+            return false;
+        }
+
+        foreach (char character in value)
+        {
+            if (!char.IsAsciiDigit(character))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

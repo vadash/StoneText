@@ -134,7 +134,8 @@ internal sealed record ConversionSnapshot(
                     character.Aliases.ToArray(),
                     character.OriginalIds.ToArray(),
                     character.Preference,
-                    character.PassageCount))
+                    character.PassageCount,
+                    character.Samples.ToArray()))
                 .ToArray(),
             assignments,
             castRound,
@@ -181,13 +182,19 @@ internal sealed record SnapshotRevisions(
 
 internal sealed record SnapshotChapter(int SpineIndex, string? Title, bool Included);
 
+/// <summary>
+/// One frozen cast character. Samples are additive like the cast round: a checkpoint written
+/// before they were recorded loads with null, and finalization then exports no samples for that
+/// character instead of failing the resume.
+/// </summary>
 internal sealed record SnapshotCharacter(
     string CharacterId,
     string DisplayName,
     IReadOnlyList<string> Aliases,
     IReadOnlyList<string> OriginalIds,
     CastingPreference Preference,
-    int PassageCount);
+    int PassageCount,
+    IReadOnlyList<string>? Samples = null);
 
 /// <summary>
 /// One frozen role: the voice it speaks with, and the reserved offline voice it switches to when

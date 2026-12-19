@@ -66,13 +66,13 @@ public sealed class CarriedCastProjectionTests
             "previous.json",
             [
                 Row("low", passages: 2, previousPassages: 1, voice: Lena),
-                Row("band-weak", passages: 4, previousPassages: 3, band: CarryOverBand.Partial, voice: Lena),
+                Row("band-weak", passages: 4, previousPassages: 3, band: CarryOverBand.Alias, voice: Lena),
                 Row("band-strong", passages: 4, previousPassages: 3, voice: Lena),
                 Row("ambiguous", passages: 3, previousPassages: 2, band: CarryOverBand.Alias, ambiguous: true, voice: Lena),
                 Row("plain", passages: 3, previousPassages: 2, band: CarryOverBand.Alias, voice: Lena),
                 Row("name-a", passages: 5, previousPassages: 3, band: CarryOverBand.Alias, displayName: "Amy", voice: Lena),
                 Row("name-z", passages: 5, previousPassages: 3, band: CarryOverBand.Alias, displayName: "Zed", voice: Lena),
-                Row("top", passages: 9, previousPassages: 4, band: CarryOverBand.Partial, voice: Lena),
+                Row("top", passages: 9, previousPassages: 4, band: CarryOverBand.Alias, voice: Lena),
             ]);
 
         CarriedCastProjection projection = layer.Project(Cast([]));

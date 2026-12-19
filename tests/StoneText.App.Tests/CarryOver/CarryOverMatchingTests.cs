@@ -12,6 +12,11 @@ public sealed class CarryOverMatchingTests
     [InlineData("Tom's", "tom")]
     [InlineData("Tom’s", "tom")]
     [InlineData("\"Tom Sawyer\"", "tom sawyer")]
+    [InlineData("Senior (ch. 3)", "senior")]
+    [InlineData("Dad (ch.1-12)", "dad")]
+    [InlineData("Tom (#2)", "tom")]
+    [InlineData("Tom (ch. 3) (#2)", "tom")]
+    [InlineData("Tom (ch. x)", "tom (ch. x")]
     [InlineData("..., Tom  Sawyer !", "tom sawyer")]
     [InlineData("...", "")]
     [InlineData("   ", "")]
@@ -29,6 +34,20 @@ public sealed class CarryOverMatchingTests
         Assert.Equal("1", match.Previous.CharacterId);
         Assert.Equal(CarryOverBand.Exact, match.Band);
         Assert.False(match.Ambiguous);
+    }
+
+    [Fact]
+    public void Chapter_suffixed_display_names_match_their_plain_names_exactly()
+    {
+        CarryOverMatch suffixed = Assert.Single(CarryOverMatching.Match(
+            Analysis(New("2", "Senior (ch. 3)", 100)),
+            Source([Previous("1", "Senior", 100)])));
+        Assert.Equal(CarryOverBand.Exact, suffixed.Band);
+
+        CarryOverMatch plain = Assert.Single(CarryOverMatching.Match(
+            Analysis(New("2", "Senior", 100)),
+            Source([Previous("1", "Senior (ch. 3) (#2)", 100)])));
+        Assert.Equal(CarryOverBand.Exact, plain.Band);
     }
 
     [Fact]

@@ -13,15 +13,17 @@ internal sealed record CarryOverSource(
 
 /// <summary>
 /// One carried character row: the identity the exported cast was built from, its display name and
-/// aliases, the preference it was cast with, and how many passages spoke. Only these values travel,
-/// because the live book re-derives samples and chapters from its own analysis.
+/// aliases, the preference it was cast with, how many passages spoke, and the exported dialogue
+/// samples when the source document recorded any. Older documents carry no samples member and
+/// load with null, which the semantic judge reads as no source samples.
 /// </summary>
 internal sealed record CarriedCharacter(
     string CharacterId,
     string DisplayName,
     IReadOnlyList<string> Aliases,
     string Preference,
-    int PassageCount);
+    int PassageCount,
+    IReadOnlyList<string>? Samples = null);
 
 /// <summary>
 /// One carried voice choice: the role key, the character it was made for when the role names one,

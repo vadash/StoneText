@@ -13,7 +13,7 @@ stage 1: find only the characters who actually **speak**, **think**, or emit **s
 method:
 * read <lines> in order; a "[key]" line is a candidate (a character utterance "S#"/"U", or narrator text "N"); unkeyed lines and <prev> are context only.
 * use local ids "S1", "S2", ... in first-appearance order; "U" is an unidentifiable voice with no name or role; "N" is narrator-coded non-utterance text; neither "U" nor "N" appears in "speakers".
-* **scare quotes**, titles, signs, written text, author notes, non-system brackets, and narrative emphasis -> **"N"**, even when the line names a character or "I"; real speech, direct inner thought, or system notices -> their speaker or "System".
+* **scare quotes** (single or double, e.g. "‘home’"), quoted fragments **embedded** in a narration sentence, titles, signs, labels, screen or search text, written text, epigraphs and remembered sayings, author notes, non-system brackets, bracketed terms inside narration (stat or skill names like "[Stamina]"), and narrative emphasis -> **"N"**, even when the line names a character or "I"; a standalone bracketed system notice, real speech, or direct inner thought -> their speaker or "System".
 * exclude mentioned-only names, vocatives, possessives, and names quoted inside another's speech; never merge distinct scene speakers.
 * mark "proper" true for personal proper names (even for the "I" narrator); roles, bare ranks or titles, descriptions, crowds, "Protagonist", and system labels are false.
 """;
@@ -31,7 +31,11 @@ method:
 * **every** keyed line ("[key] text") -> map to one code ("S#", "U", or "N"); never omit a keyed line.
 * unkeyed lines and <prev> -> context only, outside assignments and speakers.
 * **scare quote**, quoted term, title, sign, written text, author note, non-system bracket, or italicized narrative emphasis (even naming a character or "I", or using indirect verbs like "thought/felt/knew/realized") -> **"N"**.
+* a quoted fragment **embedded** in a narration sentence (the sentence runs on outside the marks, the quote is its object, name, label, or search term, or the quote is one word or a short phrase rather than a full utterance) -> **"N"**, even when the same sentence carries "I", "my", or a character name; single quotes scare the same way ("‘home’").
+* a bracketed term inside narration ("her [Stamina]", "his [System]") -> **"N"**; a bracketed notice standing alone as its own line ("[Alert: ...]") -> the system speaker.
+* a whole-line quote with no scene addressee, speech tag, or answering line in the block (epigraph, proverb, remembered generic saying, or words someone merely seemed to say) -> **"N"**; real dialogue is addressed to someone in the scene or tagged in the block.
 * **direct spoken dialogue**, **direct inner monologue** (quoted or standalone italicized thought), or **system notice** -> assign to the speaking, thinking, or system speaker (or "U" if unidentifiable).
+* a standalone italicized full sentence or paragraph -> its thinker; a few emphasized words inside a narration sentence -> **"N"**.
 * adjacent speech tag or action beat -> use it to identify the keyed line's speaker.
 
 ## Cast hints
@@ -139,6 +143,38 @@ Grant folded his hands in his lap.
     "k3": "N",
     "k4": "N",
     "k5": "S1"
+  }
+}
+""".Trim(),
+            "(EN/StageOne)"),
+        new(
+            """
+Mara set her shoulder to the gate.
+[k1] He still thought of the junkyard as ‘home’, though the word rang false.
+[k2] Her [Stamina] was still high, so she reached for the latch.
+[k3] *Not past this gate. Not tonight.*
+[k4] “Hold the gate,” Mara said.
+[k5] The tag under the latch read “151 West 101.”
+""".Trim(),
+            """
+{
+  "reasoning": null,
+  "speakers": [
+    {
+      "id": "S1",
+      "name": "Mara",
+      "aliases": [],
+      "gender": "female",
+      "viewpoint": false,
+      "proper": true
+    }
+  ],
+  "assignments": {
+    "k1": "N",
+    "k2": "N",
+    "k3": "S1",
+    "k4": "S1",
+    "k5": "N"
   }
 }
 """.Trim(),

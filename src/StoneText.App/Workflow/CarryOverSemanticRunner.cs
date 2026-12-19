@@ -97,6 +97,7 @@ goal: return **only** one valid JSON object matching <schema> now.
                 source_name = candidate.SourceDisplayName,
                 source_aliases = candidate.SourceAliases ?? [],
                 source_passages = candidate.SourcePassageCount,
+                source_samples = candidate.SourceSamples?.Take(3) ?? [],
                 shared_passages = candidate.SharedPassages,
             }),
         };
