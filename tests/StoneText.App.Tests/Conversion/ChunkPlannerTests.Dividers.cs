@@ -9,6 +9,7 @@ public sealed partial class ChunkPlannerTests
     [Theory]
     [InlineData("https://discord.gg/t2gPEt3")]
     [InlineData("Discord: https://discord.gg/t2gPEt3")]
+    [InlineData("Discord: https://discord.gg/abc.")]
     [InlineData("Patreon: https://patreon.com/someone")]
     public void A_url_only_paragraph_emits_no_chunk(string text)
     {

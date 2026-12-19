@@ -69,6 +69,9 @@ public sealed class SpeechNormalizerTests
     [InlineData("f***", "fuck")]
     [InlineData("f*cking", "fucking")]
     [InlineData("f***ing", "fucking")]
+    [InlineData("f*ckin", "fuckin")]
+    [InlineData("motherf*ckin", "motherfuckin")]
+    [InlineData("motherf*ck", "motherfuck")]
     [InlineData("motherf*cker", "motherfucker")]
     [InlineData("m*therf*cker", "motherfucker")]
     [InlineData("clusterf*ck", "clusterfuck")]
@@ -132,6 +135,9 @@ public sealed class SpeechNormalizerTests
     [InlineData("the \u2588\u2588\u2588 Plan", "the redacted Plan")]
     [InlineData("\u2588\u2588\u2588\u2588\u2588\u2588 Information Form", "redacted Information Form")]
     [InlineData("[Race: *****]", "[Race: redacted]")]
+    [InlineData("[****] is gone.", "[redacted] is gone.")]
+    [InlineData("(****) is gone.", "(redacted) is gone.")]
+    [InlineData("\"****\" is gone.", "\"redacted\" is gone.")]
     public void Redaction_blocks_read_as_redacted(string text, string expected)
     {
         Assert.Equal(expected, SpeechNormalizer.Normalize(text));
@@ -158,6 +164,8 @@ public sealed class SpeechNormalizerTests
     [InlineData("What\u203D", "What?!")]
     [InlineData("Snatch \u2192 Analyze \u2192 Build", "Snatch, Analyze, Build")]
     [InlineData("Lv. 1 -> Lv. 2", "Level 1 to Level 2")]
+    [InlineData("Lv. 1 \u2192 Lv. 2 \u2192 Lv. 3", "Level 1, Level 2, Level 3")]
+    [InlineData("1.5 \u2192 2.5 \u2192 3.5", "1.5, 2.5, 3.5")]
     [InlineData("Black Bone Valley -> Black Ghost Valley", "Black Bone Valley to Black Ghost Valley")]
     public void Semantic_shorthands_expand_to_spoken_words(string text, string expected)
     {

@@ -53,8 +53,7 @@ internal static partial class SpeechNormalizer
         string result = ProfanityUncensor.Uncensor(text);
         result = BlockRedaction().Replace(result, "redacted");
         result = ColonRedaction().Replace(result, ": redacted");
-        result = RedactionAtStart().Replace(result, "redacted");
-        result = RedactionAfterSpace().Replace(result, "redacted");
+        result = StandaloneRedaction().Replace(result, "redacted");
         result = FullUrl().Replace(result, RemoveUrlMatch);
         result = WwwUrl().Replace(result, RemoveUrlMatch);
         result = Email().Replace(result, "");
@@ -64,9 +63,9 @@ internal static partial class SpeechNormalizer
         result = result.Replace("\u203D", "?!", StringComparison.Ordinal);
         result = ItemMultiplier().Replace(result, " times ");
         result = TildeRange().Replace(result, " to ");
+        result = Level().Replace(result, "Level $1");
         result = ExpandArrows(result);
         result = RomanContext().Replace(result, RomanMatch);
-        result = Level().Replace(result, "Level $1");
         result = Degrees().Replace(result, "$1 degrees");
         result = SpacedEquals().Replace(result, " equals ");
         result = Percent().Replace(result, PercentMatch);
@@ -162,7 +161,7 @@ internal static partial class SpeechNormalizer
         int start = 0;
         for (int index = 0; index <= text.Length; index++)
         {
-            if (index < text.Length && text[index] is not ('.' or '!' or '?' or '\n'))
+            if (index < text.Length && !IsArrowSegmentBoundary(text, index))
                 continue;
             builder.Append(ExpandArrowsInSegment(text[start..index]));
             if (index < text.Length)
@@ -170,6 +169,23 @@ internal static partial class SpeechNormalizer
             start = index + 1;
         }
         return builder.ToString();
+    }
+
+    private static bool IsArrowSegmentBoundary(string text, int index)
+    {
+        char value = text[index];
+        if (value is not '.')
+            return value is '!' or '?' or '\n';
+        if (index == 0 || index + 1 >= text.Length)
+            return true;
+        if (char.IsDigit(text[index - 1]) && char.IsDigit(text[index + 1]))
+            return false;
+        if (!char.IsWhiteSpace(text[index + 1]))
+            return false;
+        int cursor = index + 1;
+        while (cursor < text.Length && char.IsWhiteSpace(text[cursor]))
+            cursor++;
+        return cursor >= text.Length || char.IsUpper(text[cursor]);
     }
 
     private static string ExpandArrowsInSegment(string segment)
@@ -292,14 +308,11 @@ internal static partial class SpeechNormalizer
     [GeneratedRegex(@"[\u2588\u2593\u2592]{2,}", RegexOptions.CultureInvariant)]
     private static partial Regex BlockRedaction();
 
-    [GeneratedRegex(@":\s*\*{3,}(?=[\s.,!?;:\]\)]|$)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@":\s*\*{3,}(?=[\s.,!?;:\]\)}""'’”]|$)", RegexOptions.CultureInvariant)]
     private static partial Regex ColonRedaction();
 
-    [GeneratedRegex(@"^\*{4,}(?=[\s.,!?;:\]\)]|$)", RegexOptions.CultureInvariant)]
-    private static partial Regex RedactionAtStart();
-
-    [GeneratedRegex(@"(?<=\s)\*{4,}(?=[\s.,!?;:\]\)]|$)", RegexOptions.CultureInvariant)]
-    private static partial Regex RedactionAfterSpace();
+    [GeneratedRegex(@"(?<=^|[\s\[({""'‘“])\*{4,}(?=[\s.,!?;:\]\)}""'’”]|$)", RegexOptions.CultureInvariant)]
+    private static partial Regex StandaloneRedaction();
 
     [GeneratedRegex(@"(?<=[\]\)\p{L}\p{N}])\s*\*\s*(?=\d+(?:\.\d+)?\b)", RegexOptions.CultureInvariant)]
     private static partial Regex ItemMultiplier();

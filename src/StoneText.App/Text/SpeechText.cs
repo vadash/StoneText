@@ -142,19 +142,32 @@ internal static partial class SpeechText
         return HtmlEntity().Replace(result, EntityMatch);
     }
 
-    private static string EntityMatch(Match match) => match.Groups[1].Value.ToLowerInvariant() switch
+    private static string EntityMatch(Match match)
     {
-        "nbsp" => " ",
-        "amp" => "&",
-        "lt" => "<",
-        "gt" => ">",
-        "quot" => "\"",
-        "apos" => "'",
-        "mdash" => "\u2014",
-        "ndash" => "\u2013",
-        "hellip" => "\u2026",
-        _ => match.Value,
-    };
+        if (match.Groups["name"].Success)
+        {
+            return match.Groups["name"].Value.ToLowerInvariant() switch
+            {
+                "nbsp" => " ",
+                "amp" => "&",
+                "lt" => "<",
+                "gt" => ">",
+                "quot" => "\"",
+                "apos" => "'",
+                "mdash" => "\u2014",
+                "ndash" => "\u2013",
+                "hellip" => "\u2026",
+                _ => match.Value,
+            };
+        }
+        bool hex = match.Groups["hex"].Success;
+        string digits = hex ? match.Groups["hex"].Value : match.Groups["dec"].Value;
+        if (!int.TryParse(digits, hex ? NumberStyles.HexNumber : NumberStyles.None, CultureInfo.InvariantCulture, out int scalar)
+            || scalar < 1 || scalar > 0x10FFFF || scalar is >= 0xD800 and <= 0xDFFF
+            || scalar <= 0x1F && scalar is not (0x09 or 0x0A or 0x0B or 0x0C or 0x0D))
+            return "";
+        return char.ConvertFromUtf32(scalar);
+    }
 
     private static string DropNonSpeechLines(string text)
     {
@@ -478,7 +491,9 @@ internal static partial class SpeechText
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex LeakedTag();
 
-    [GeneratedRegex(@"&(nbsp|amp|lt|gt|quot|apos|mdash|ndash|hellip);", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(
+        @"&(?:(?<name>nbsp|amp|lt|gt|quot|apos|mdash|ndash|hellip)|#(?<dec>\d+)|#[xX](?<hex>[0-9A-Fa-f]+));",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HtmlEntity();
 
     [GeneratedRegex(
@@ -486,13 +501,13 @@ internal static partial class SpeechText
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex LinkishToken();
 
-    [GeneratedRegex(@"^\p{L}[\p{L} \-']{0,60}:$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\p{L}[\p{L} \-']{0,60}:[.!?;:,]*$", RegexOptions.CultureInvariant)]
     private static partial Regex LinkLabel();
 
     [GeneratedRegex(@"(?<=\p{L})`(?=\p{L})", RegexOptions.CultureInvariant)]
     private static partial Regex BacktickApostrophe();
 
-    [GeneratedRegex(@"[!@#$%^&*+=~`|\\<>]{3,}", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?=[!@#$%^&*+=~`|\\<>]*[@#$%^&*+=~`|\\<>])[!@#$%^&*+=~`|\\<>]{3,}", RegexOptions.CultureInvariant)]
     private static partial Regex SymbolSmash();
 
     [GeneratedRegex(@"^\s*\|\|\s*", RegexOptions.CultureInvariant)]
