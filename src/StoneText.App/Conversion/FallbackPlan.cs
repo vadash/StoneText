@@ -4,12 +4,11 @@ namespace StoneText.App.Conversion;
 
 /// <summary>
 /// One role's fallback transition, reported so the run can warn about the switch and note the
-/// recovery. The assigned voice is the voice the role returns to when a probe succeeds.
+/// recovery.
 /// </summary>
 internal sealed record FallbackChange(
     string Role,
     VoiceReference Fallback,
-    VoiceReference Assigned,
     bool Recovered);
 
 /// <summary>
@@ -54,23 +53,9 @@ internal sealed class FallbackPlan
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
     }
 
-    /// <summary>The voice a role has already switched to, or null while it still speaks its assigned voice.</summary>
-    public VoiceReference? Switched(string role)
-    {
-        lock (_gate)
-            return _switched.TryGetValue(role, out RoleState? state) ? state.Voice : null;
-    }
-
     /// <summary>The voice a role may switch to, or null when its assigned voice needs no fallback.</summary>
     public VoiceReference? Reserved(string role) =>
         _reserved.TryGetValue(role, out VoiceReference? reserved) ? reserved : null;
-
-    /// <summary>
-    /// Switches a role to its reserved voice and answers that voice. The first caller records the
-    /// switch and every later caller reads the same one, so a role never switches twice and two
-    /// workers can never pick different voices for it.
-    /// </summary>
-    public VoiceReference? SwitchTo(string role) => Switch(role).Voice;
 
     /// <summary>
     /// Switches a role to its reserved voice, answering the voice and whether this call made the

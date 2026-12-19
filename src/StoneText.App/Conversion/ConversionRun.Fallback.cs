@@ -120,7 +120,7 @@ internal sealed partial class ConversionRun
                 chunk.Role,
                 fallback.VoiceId,
                 fallback.Provider);
-            ReportFallbackChange(new FallbackChange(chunk.Role, fallback, assigned, Recovered: false));
+            ReportFallbackChange(new FallbackChange(chunk.Role, fallback, Recovered: false));
         }
         else
         {
@@ -151,7 +151,7 @@ internal sealed partial class ConversionRun
                 chunk.ChunkId,
                 assigned.VoiceId,
                 assigned.Provider);
-            ReportFallbackChange(new FallbackChange(chunk.Role, fallback, assigned, Recovered: true));
+            ReportFallbackChange(new FallbackChange(chunk.Role, fallback, Recovered: true));
             return new SynthesisAttempt(assigned, section, destination, result, baseAttempt);
         }
         catch (Exception probeFailure)
