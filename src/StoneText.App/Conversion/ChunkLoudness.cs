@@ -70,8 +70,8 @@ internal static class ChunkLoudness
             ? null
             : (lastActive - firstActive + 1) / (double)sampleRateHz;
 
-        int frameSamples = Math.Max(1, sampleRateHz * 50 / 1000);
-        var gatedMs = new List<double>();
+        int frameSamples = Math.Max(1, (int)Math.Round(sampleRateHz * FrameSeconds));
+        var gatedMeanSquares = new List<double>();
         for (int start = 0; start < samples.Length; start += frameSamples)
         {
             int count = Math.Min(frameSamples, samples.Length - start);
@@ -84,27 +84,27 @@ internal static class ChunkLoudness
             double meanSquare = sum / count;
             double frameDbfs = meanSquare > 0.0 ? 10.0 * Math.Log10(meanSquare) : double.NegativeInfinity;
             if (frameDbfs >= GateFloorDbfs)
-                gatedMs.Add(meanSquare);
+                gatedMeanSquares.Add(meanSquare);
         }
 
         double? activeRmsDbfs = null;
-        if (gatedMs.Count > 0)
+        if (gatedMeanSquares.Count > 0)
         {
-            double ungatedMeanMs = gatedMs.Sum() / gatedMs.Count;
-            double ungatedMeanDbfs = 10.0 * Math.Log10(ungatedMeanMs);
-            double activeSumMs = 0.0;
+            double ungatedMeanSquare = gatedMeanSquares.Sum() / gatedMeanSquares.Count;
+            double ungatedMeanDbfs = 10.0 * Math.Log10(ungatedMeanSquare);
+            double activeMeanSquareSum = 0.0;
             int activeFrames = 0;
-            foreach (double meanSquare in gatedMs)
+            foreach (double meanSquare in gatedMeanSquares)
             {
                 double frameDbfs = 10.0 * Math.Log10(meanSquare);
                 if (frameDbfs >= ungatedMeanDbfs - GateWindowDb)
                 {
-                    activeSumMs += meanSquare;
+                    activeMeanSquareSum += meanSquare;
                     activeFrames++;
                 }
             }
             if (activeFrames > 0)
-                activeRmsDbfs = 10.0 * Math.Log10(activeSumMs / activeFrames);
+                activeRmsDbfs = 10.0 * Math.Log10(activeMeanSquareSum / activeFrames);
         }
 
         return new ChunkLoudnessResult(activeRmsDbfs, peakDbfs, activeDurationSeconds);
