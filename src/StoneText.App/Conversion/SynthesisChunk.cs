@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Persistence;
@@ -45,14 +44,15 @@ internal sealed record SynthesisChunk(
 /// <summary>
 /// Plans the lossless speech chunk stream of a conversion: included chapters in spine order,
 /// narration and dialogue as ordered source-role segments that never cross a chapter, speaker,
-/// or role boundary, a leading chapter heading as its own narration chunk, ornament lines omitted
-/// with a scene break on the preceding speech, and oversized segments split at a paragraph,
-/// sentence, clause, or word boundary. Narrator runs also split at paragraph breaks once they
+/// or role boundary, a leading chapter heading as its own narration chunk, standalone divider
+/// lines omitted with a scene break on the preceding speech and standalone silent punctuation
+/// lines omitted without one, in narration and dialogue alike, and oversized segments split
+/// at a paragraph, sentence, clause, or word boundary. Narrator runs also split at paragraph breaks once they
 /// exceed a soft paragraph budget so providers receive consistent paragraph pauses. A segment
 /// with no speakable character emits no chunk, because every provider normalizes such text to
 /// nothing: BookNLP quote records that span only quotation marks never reach synthesis.
 /// </summary>
-internal static partial class SynthesisChunkPlanner
+internal static class SynthesisChunkPlanner
 {
     public const string NarratorRole = "narrator";
 
@@ -110,23 +110,15 @@ internal static partial class SynthesisChunkPlanner
             int contentStart = AddHeading(chapter, chunkLimitCharacters, planned, measure);
             foreach (Segment segment in OrderedSegments(chapter, passages, contentStart))
             {
-                if (segment.Role == NarratorRole)
-                {
-                    AddNarratorSegment(
-                        chapterText, segment, chunkLimitCharacters, planned, measure);
-                }
-                else
-                {
-                    AddSplitPieces(
-                        chapterText,
-                        segment.Start,
-                        segment.End,
-                        segment.Role,
-                        chunkLimitCharacters,
-                        splitParagraphsByBudget: false,
-                        planned,
-                        measure);
-                }
+                AddSegment(
+                    chapterText,
+                    segment.Start,
+                    segment.End,
+                    segment.Role,
+                    chunkLimitCharacters,
+                    splitParagraphsByBudget: segment.Role == NarratorRole,
+                    planned,
+                    measure);
             }
 
             for (int position = 0; position < planned.Count; position++)
@@ -171,61 +163,77 @@ internal static partial class SynthesisChunkPlanner
 
         int bodyStart = SkipWhitespace(text, headingEnd, text.Length);
         int firstPiece = planned.Count;
-        foreach ((int start, int end) in
-            Split(text, headingStart, bodyStart, limit, splitParagraphsByBudget: false, measure))
-        {
-            if (IsSpeakable(text[start..end]))
-                planned.Add(new PlannedPiece(NarratorRole, start, end));
-        }
+        AddSegment(
+            text,
+            headingStart,
+            bodyStart,
+            NarratorRole,
+            limit,
+            splitParagraphsByBudget: false,
+            planned,
+            measure);
         if (planned.Count > firstPiece)
             planned[^1] = planned[^1] with { ForcedSeam = SeamClass.Heading };
         return bodyStart;
     }
 
-    private static void AddNarratorSegment(
-        string text, Segment segment, int limit, List<PlannedPiece> planned, ChunkMeasure measure)
+    private static void AddSegment(
+        string text,
+        int start,
+        int end,
+        string role,
+        int limit,
+        bool splitParagraphsByBudget,
+        List<PlannedPiece> planned,
+        ChunkMeasure measure)
     {
-        int cursor = segment.Start;
-        int lineStart = segment.Start;
-        while (lineStart < segment.End)
+        int cursor = start;
+        int lineStart = start;
+        while (lineStart < end)
         {
-            int newline = text.IndexOf('\n', lineStart, segment.End - lineStart);
-            int lineEnd = newline < 0 ? segment.End : newline;
-            int afterLine = newline < 0 ? segment.End : newline + 1;
+            int newline = text.IndexOf('\n', lineStart, end - lineStart);
+            int lineEnd = newline < 0 ? end : newline;
+            int afterLine = newline < 0 ? end : newline + 1;
             bool standalone = IsLineStart(text, lineStart)
                 && IsLineEnd(text, lineEnd)
-                && OrnamentLineRegex().IsMatch(text.AsSpan(lineStart, lineEnd - lineStart));
+                && !text.AsSpan(lineStart, lineEnd - lineStart).IsWhiteSpace();
             if (standalone)
             {
-                int regionEnd = TrimEndWhitespace(text, cursor, lineStart);
-                if (regionEnd > cursor)
+                LineKind kind = DividerClassifier.Classify(
+                    text.AsSpan(lineStart, lineEnd - lineStart));
+                if (kind != LineKind.Speech)
                 {
-                    AddSplitPieces(
-                        text,
-                        cursor,
-                        regionEnd,
-                        segment.Role,
-                        limit,
-                        splitParagraphsByBudget: true,
-                        planned,
-                        measure);
+                    int regionEnd = TrimEndWhitespace(text, cursor, lineStart);
+                    if (regionEnd > cursor)
+                    {
+                        AddSplitPieces(
+                            text,
+                            cursor,
+                            regionEnd,
+                            role,
+                            limit,
+                            splitParagraphsByBudget,
+                            planned,
+                            measure);
+                    }
+                    if (kind == LineKind.SceneBreak)
+                        MarkSceneBreak(planned);
+                    cursor = SkipWhitespace(text, afterLine, end);
+                    lineStart = cursor;
+                    continue;
                 }
-                MarkSceneBreak(planned);
-                cursor = SkipWhitespace(text, afterLine, segment.End);
-                lineStart = cursor;
-                continue;
             }
             lineStart = afterLine;
         }
-        if (cursor < segment.End)
+        if (cursor < end)
         {
             AddSplitPieces(
                 text,
                 cursor,
-                segment.End,
-                segment.Role,
+                end,
+                role,
                 limit,
-                splitParagraphsByBudget: true,
+                splitParagraphsByBudget,
                 planned,
                 measure);
         }
@@ -679,9 +687,4 @@ internal static partial class SynthesisChunkPlanner
             return worst;
         }
     }
-
-    [GeneratedRegex(
-        @"^\s*(?:[*•·—–\-=~_#]{3,}|(?:\*\s+){2,}\*)\s*$",
-        RegexOptions.CultureInvariant)]
-    private static partial Regex OrnamentLineRegex();
 }
