@@ -6,10 +6,11 @@ using StoneText.App.Speech;
 namespace StoneText.App.Analysis.Online;
 
 /// <summary>
-/// One logical speaker cluster: deterministic exact-name folding collects the local occurrences
-/// that share a normalized proper name, while a bare role, the protagonist, and each distant
-/// exact name keep their own cluster. The occurrence list stays in reading order, and the
-/// block/chapter metadata is what grounded linking will need before the final election.
+/// One logical speaker cluster. Deterministic folding collects occurrences that share a
+/// normalized proper name, and identical bare roles within one chapter across sub-blocks.
+/// The protagonist and each distant exact name keep their own cluster. The occurrence list
+/// stays in reading order, and the block/chapter metadata is what grounded linking will
+/// need before the final election.
 /// </summary>
 internal sealed class SpeakerCluster
 {
@@ -35,7 +36,11 @@ internal sealed class SpeakerCluster
 
     internal bool IsSystem { get; }
 
-    /// <summary>True only for proper-name clusters, the only clusters exact folding may extend.</summary>
+    /// <summary>
+    /// True only for proper-name clusters, the only clusters the proper-name path may extend.
+    /// Bare-role clusters stay false even when identical bare roles in one chapter fold
+    /// together, so they never take the proper-name path and never fold across chapters.
+    /// </summary>
     internal bool IsFoldable { get; }
 
     internal IReadOnlyList<StageOneOccurrence> Occurrences => _occurrences;
@@ -149,7 +154,10 @@ internal static class SpeakerClusters
     /// Folds local occurrences in reading order. Proper names join the nearest preceding
     /// compatible cluster with the same normalized identity when no block is shared, the genders
     /// are compatible, and the chapter gap is at most two. Proper here means both Stage 1 and
-    /// the closed-class name check agree; the protagonist and every bare role stay separate.
+    /// the closed-class name check agree. Identical bare roles in one chapter also join the
+    /// nearest preceding compatible bare-role cluster with the same normalized identity when
+    /// no block is shared and the genders are compatible. The protagonist stays separate, and
+    /// bare roles never fold across chapters.
     /// </summary>
     internal static IReadOnlyList<SpeakerCluster> Fold(IReadOnlyList<StageOneOccurrence> occurrences)
     {
@@ -160,6 +168,7 @@ internal static class SpeakerClusters
 
         List<SpeakerCluster> clusters = new(ordered.Count);
         Dictionary<string, List<SpeakerCluster>> foldableByName = new(StringComparer.Ordinal);
+        Dictionary<(int SpineIndex, string Key), List<SpeakerCluster>> bareByChapterAndName = [];
         SpeakerCluster? system = null;
         for (int position = 0; position < ordered.Count; position++)
         {
@@ -176,10 +185,51 @@ internal static class SpeakerClusters
             bool protagonist = StageOneProjection.IsProtagonist(occurrence.Name);
             if (!properName || protagonist)
             {
-                var fixedCluster = new SpeakerCluster(
-                    position, key, isSystem: false, isFoldable: false);
-                fixedCluster.Add(occurrence, position);
-                clusters.Add(fixedCluster);
+                SpeakerCluster? fixedTarget = null;
+                if (!protagonist
+                    && bareByChapterAndName.TryGetValue(
+                        (occurrence.SpineIndex, key),
+                        out List<SpeakerCluster>? bareCandidates))
+                {
+                    foreach (SpeakerCluster cluster in bareCandidates)
+                    {
+                        if (cluster.BlockIndices.Contains(occurrence.BlockIndex)
+                            || !GendersCompatible(cluster.ConsensusGender, occurrence.Gender))
+                        {
+                            continue;
+                        }
+
+                        if (fixedTarget is null
+                            || cluster.LastReadingOrdinal > fixedTarget.LastReadingOrdinal
+                            || (cluster.LastReadingOrdinal == fixedTarget.LastReadingOrdinal
+                                && cluster.Ordinal < fixedTarget.Ordinal))
+                        {
+                            fixedTarget = cluster;
+                        }
+                    }
+                }
+
+                if (fixedTarget is null)
+                {
+                    fixedTarget = new SpeakerCluster(
+                        position, key, isSystem: false, isFoldable: false);
+                    clusters.Add(fixedTarget);
+                    if (!protagonist)
+                    {
+                        (int SpineIndex, string Key) bareKey = (occurrence.SpineIndex, key);
+                        if (!bareByChapterAndName.TryGetValue(
+                            bareKey,
+                            out List<SpeakerCluster>? newBareCandidates))
+                        {
+                            newBareCandidates = [];
+                            bareByChapterAndName[bareKey] = newBareCandidates;
+                        }
+
+                        newBareCandidates.Add(fixedTarget);
+                    }
+                }
+
+                fixedTarget.Add(occurrence, position);
                 continue;
             }
 

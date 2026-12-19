@@ -124,6 +124,44 @@ public sealed class GroundedLinkerTests
     }
 
     [Fact]
+    public void Stage_two_pair_json_emits_age_and_viewpoint()
+    {
+        GroundedCandidate candidate = Assert.Single(GroundedLinker.BuildCandidates(
+        [
+            Cluster(0, "Fan", 0, viewpoint: true, age: "young"),
+            Cluster(1, "Brother Fan", 1, viewpoint: false, age: "adult"),
+        ]));
+
+        string json = StageTwoPrompt.BuildPairsJson([candidate]);
+
+        Assert.Contains("\"age\":\"young\"", json);
+        Assert.Contains("\"age\":\"adult\"", json);
+        Assert.Contains("\"viewpoint\":true", json);
+        Assert.Contains("\"viewpoint\":false", json);
+        Assert.True(json.IndexOf("\"name\":\"Fan\"", StringComparison.Ordinal)
+            < json.IndexOf("\"age\":\"young\"", StringComparison.Ordinal));
+        Assert.True(json.IndexOf("\"age\":\"young\"", StringComparison.Ordinal)
+            < json.IndexOf("\"viewpoint\":true", json.IndexOf("\"age\":\"young\"", StringComparison.Ordinal), StringComparison.Ordinal));
+        Assert.True(json.IndexOf("\"viewpoint\":true", StringComparison.Ordinal)
+            < json.IndexOf("\"passages\":", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Stage_two_example_one_carries_age_and_viewpoint_without_a_self_alias()
+    {
+        OnlinePromptExample example = Assert.Single(StageTwoPrompt.GetExamples());
+
+        Assert.Contains(
+            "every side lists the elected name, gender, age, viewpoint, passage count, chapters, aliases, and samples.",
+            StageTwoPrompt.Role);
+        Assert.Contains("\"age\":\"young\"", example.Input);
+        Assert.Contains("\"viewpoint\":false", example.Input);
+        Assert.Contains("\"aliases\":[]", example.Input);
+        Assert.DoesNotContain("\"aliases\":[\"Kora\"]", example.Input);
+        Assert.Contains("\"aliases\":[\"Princess Sykora\",\"Kora\"]", example.Input);
+    }
+
+    [Fact]
     public void Shared_block_and_gender_conflict_exclude_candidates()
     {
         Assert.Empty(GroundedLinker.BuildCandidates(
@@ -145,7 +183,8 @@ public sealed class GroundedLinkerTests
         bool proper = true,
         string gender = "female",
         string[]? aliases = null,
-        bool viewpoint = false)
+        bool viewpoint = false,
+        string age = "unknown")
     {
         string[] aliasList = aliases ?? [];
         var cluster = new SpeakerCluster(ordinal, name.ToLowerInvariant(), isSystem: false, isFoldable: true);
@@ -162,7 +201,8 @@ public sealed class GroundedLinkerTests
                 [0],
                 ["sample"],
                 [new SourceSpan(ordinal, 0, 1)],
-                Proper: proper),
+                Proper: proper,
+                Age: age),
             ordinal);
         return cluster;
     }

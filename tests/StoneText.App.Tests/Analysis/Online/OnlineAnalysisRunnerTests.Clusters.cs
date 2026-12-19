@@ -173,6 +173,91 @@ public sealed partial class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public void Same_chapter_bare_role_across_sub_blocks_folds_into_one_cluster()
+    {
+        StageOneOccurrence first = BareRoleOccurrence(1, 0, "Ava's father", "male");
+        StageOneOccurrence second = BareRoleOccurrence(1, 1, "Ava's father", "male");
+
+        IReadOnlyList<SpeakerCluster> clusters = SpeakerClusters.Fold([first, second]);
+
+        SpeakerCluster cluster = Assert.Single(clusters);
+        Assert.False(cluster.IsFoldable);
+        Assert.Equal(2, cluster.Occurrences.Count);
+        Assert.Equal(2, cluster.Occurrences.Sum(occurrence => occurrence.SentenceIndices.Count));
+        AnalysisResult result = SpeakerClusters.Project(clusters, []);
+        CharacterReview row = Assert.Single(result.Characters);
+        Assert.Equal("Ava's father (ch. 2)", row.DisplayName);
+        Assert.Equal(2, row.PassageCount);
+        Assert.Equal(2, row.Spans.Count);
+    }
+
+    [Fact]
+    public void Same_chapter_bare_role_in_the_same_block_stays_separate()
+    {
+        StageOneOccurrence first = BareRoleOccurrence(1, 0, "Ava's father", "male");
+        StageOneOccurrence second = BareRoleOccurrence(1, 0, "Ava's father", "male");
+
+        IReadOnlyList<SpeakerCluster> clusters = SpeakerClusters.Fold([first, second]);
+
+        Assert.Equal(2, clusters.Count);
+        Assert.All(clusters, cluster => Assert.False(cluster.IsFoldable));
+    }
+
+    [Fact]
+    public void Same_chapter_bare_role_with_conflicting_gender_stays_separate()
+    {
+        StageOneOccurrence first = BareRoleOccurrence(1, 0, "Ava's father", "male");
+        StageOneOccurrence second = BareRoleOccurrence(1, 1, "Ava's father", "female");
+
+        IReadOnlyList<SpeakerCluster> clusters = SpeakerClusters.Fold([first, second]);
+
+        Assert.Equal(2, clusters.Count);
+        Assert.All(clusters, cluster => Assert.False(cluster.IsFoldable));
+    }
+
+    [Fact]
+    public void Cross_chapter_bare_role_stays_separate()
+    {
+        StageOneOccurrence first = BareRoleOccurrence(0, 0, "Guard", "female");
+        StageOneOccurrence second = BareRoleOccurrence(1, 1, "Guard", "female");
+
+        IReadOnlyList<SpeakerCluster> clusters = SpeakerClusters.Fold([first, second]);
+
+        Assert.Equal(2, clusters.Count);
+        Assert.All(clusters, cluster => Assert.False(cluster.IsFoldable));
+    }
+
+    [Fact]
+    public void Protagonist_across_sub_blocks_in_one_chapter_stays_separate()
+    {
+        StageOneOccurrence first = BareRoleOccurrence(1, 0, "Protagonist", "unknown");
+        StageOneOccurrence second = BareRoleOccurrence(1, 1, "Protagonist", "unknown");
+
+        IReadOnlyList<SpeakerCluster> clusters = SpeakerClusters.Fold([first, second]);
+
+        Assert.Equal(2, clusters.Count);
+        Assert.All(clusters, cluster => Assert.False(cluster.IsFoldable));
+    }
+
+    private static StageOneOccurrence BareRoleOccurrence(
+        int spineIndex,
+        int blockIndex,
+        string name,
+        string gender) => new(
+            blockIndex,
+            spineIndex,
+            "S1",
+            name,
+            [],
+            [],
+            gender,
+            false,
+            [0],
+            [$"\"Line,\" {name} said."],
+            [new SourceSpan(spineIndex, blockIndex * 100, blockIndex * 100 + 10)],
+            Proper: false);
+
+    [Fact]
     public async Task Canonical_name_wins_by_passage_count_over_a_digits_variant()
     {
         string[] firstLines =

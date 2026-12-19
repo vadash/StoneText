@@ -14,7 +14,7 @@ public static class StageTwoPrompt
 stage 2: decide whether the two speaker clusters in each <pairs> entry are the **same person**.
 
 method:
-* read each pair as left and right; every side lists the elected name, gender, passage count, chapters, aliases, and samples.
+* read each pair as left and right; every side lists the elected name, gender, age, viewpoint, passage count, chapters, aliases, and samples.
 * a shared name or alias is evidence, not proof; use samples to confirm voice, address, and context.
 * answer every pair id in <pairs>; the rules below define "match" and "no_match".
 """;
@@ -54,7 +54,7 @@ decisions:
     [
         new(
             """
-{"pairs":[{"pair_id":"P1","trigger":"alias","left":{"name":"Kora","gender":"female","passages":42,"chapters":"12-13, 45","aliases":["Kora"],"samples":["\"Watch your step, Grant,\" Kora said."]},"right":{"name":"Sykora","gender":"female","passages":4120,"chapters":"1-2, 12-13, 190","aliases":["Princess Sykora","Kora"],"samples":["\"Stay behind me,\" Sykora ordered."]}}]}
+{"pairs":[{"pair_id":"P1","trigger":"alias","left":{"name":"Kora","gender":"female","age":"young","viewpoint":false,"passages":42,"chapters":"12-13, 45","aliases":[],"samples":["\"Watch your step, Grant,\" Kora said."]},"right":{"name":"Sykora","gender":"female","age":"young","viewpoint":false,"passages":4120,"chapters":"1-2, 12-13, 190","aliases":["Princess Sykora","Kora"],"samples":["\"Stay behind me,\" Sykora ordered."]}}]}
 """.Trim(),
             """
 {"results":[{"pair_id":"P1","decision":"match","confidence":"high","evidence":"Kora is Sykora's short name speaking to Grant"}]}
@@ -104,6 +104,8 @@ decisions:
         {
             name,
             gender = cluster.ConsensusGender,
+            age = cluster.ConsensusAge,
+            viewpoint = cluster.Occurrences.Any(occurrence => occurrence.Viewpoint),
             passages = cluster.Occurrences.Sum(occurrence => occurrence.SentenceIndices.Count),
             chapters = ChapterRanges(cluster),
             aliases = DistinctAliases(cluster, name, 12),
