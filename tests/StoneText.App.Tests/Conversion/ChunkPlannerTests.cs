@@ -429,6 +429,22 @@ public sealed class ChunkPlannerTests
     }
 
     [Fact]
+    public void A_multi_paragraph_narrator_run_over_the_limit_splits_at_the_soft_budget_from_the_start()
+    {
+        string paragraph = new string('a', 249) + ".";
+        string text = string.Join("\n\n", Enumerable.Repeat(paragraph, 10));
+
+        IReadOnlyList<SynthesisChunk> chunks = Plan(text);
+
+        string firstTwo = paragraph + "\n\n" + paragraph + "\n\n";
+        Assert.Equal(firstTwo, chunks[0].Text);
+        Assert.Equal(SeamClass.Paragraph, chunks[0].Seam);
+        Assert.Equal(text, string.Concat(chunks.Select(chunk => chunk.Text)));
+        Assert.All(chunks, chunk =>
+            Assert.True(ConversionTestSupport.ScalarCount(chunk.Text) <= Limit));
+    }
+
+    [Fact]
     public void A_short_multi_paragraph_narrator_run_stays_one_chunk()
     {
         const string text = "First.\n\nSecond.";
@@ -437,6 +453,22 @@ public sealed class ChunkPlannerTests
 
         Assert.Equal(text, chunk.Text);
         Assert.Equal(SeamClass.Chapter, chunk.Seam);
+    }
+
+    [Fact]
+    public void An_oversized_heading_puts_the_heading_seam_only_on_its_last_fragment()
+    {
+        string title = new('H', 25);
+        var chapter = new Chapter(0, title + "\n\nBody.", title);
+
+        IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan([chapter], Analysis("[]"), 10);
+
+        string head = new string('H', 10);
+        string tail = new string('H', 5) + "\n\n";
+        Assert.Equal([head, head, tail, "Body."], chunks.Select(chunk => chunk.Text).ToArray());
+        Assert.Equal(
+            [SeamClass.None, SeamClass.None, SeamClass.Heading, SeamClass.Chapter],
+            chunks.Select(chunk => chunk.Seam).ToArray());
     }
 
     [Fact]

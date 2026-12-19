@@ -156,12 +156,15 @@ internal static partial class SynthesisChunkPlanner
             headingStart++;
 
         int bodyStart = SkipWhitespace(text, headingEnd, text.Length);
+        int firstPiece = planned.Count;
         foreach ((int start, int end) in
             Split(text, headingStart, bodyStart, limit, splitParagraphsByBudget: false))
         {
             if (IsSpeakable(text[start..end]))
-                planned.Add(new PlannedPiece(NarratorRole, start, end, SeamClass.Heading));
+                planned.Add(new PlannedPiece(NarratorRole, start, end));
         }
+        if (planned.Count > firstPiece)
+            planned[^1] = planned[^1] with { ForcedSeam = SeamClass.Heading };
         return bodyStart;
     }
 
@@ -380,24 +383,28 @@ internal static partial class SynthesisChunkPlanner
         while (start < end)
         {
             int remaining = UnicodeText.ScalarCount(text.AsSpan(start, end - start));
+            int limitEnd = remaining <= limit
+                ? end
+                : Utf16OffsetAfterScalars(text, start, limit);
+            if (splitParagraphsByBudget && remaining > SoftParagraphBudget)
+            {
+                int paragraphSplit = SoftParagraphSplit(text, start, end);
+                if (paragraphSplit > start
+                    && paragraphSplit < end
+                    && paragraphSplit <= limitEnd)
+                {
+                    yield return (start, paragraphSplit);
+                    start = paragraphSplit;
+                    continue;
+                }
+            }
             if (remaining <= limit)
             {
-                if (splitParagraphsByBudget && remaining > SoftParagraphBudget)
-                {
-                    int paragraphSplit = SoftParagraphSplit(text, start, end);
-                    if (paragraphSplit > start && paragraphSplit < end)
-                    {
-                        yield return (start, paragraphSplit);
-                        start = paragraphSplit;
-                        continue;
-                    }
-                }
                 yield return (start, end);
                 yield break;
             }
 
-            int boundary = Utf16OffsetAfterScalars(text, start, limit);
-            int split = SplitBoundary(text, start, boundary);
+            int split = SplitBoundary(text, start, limitEnd);
             yield return (start, split);
             start = split;
         }
