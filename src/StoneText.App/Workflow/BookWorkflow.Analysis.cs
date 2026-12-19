@@ -181,7 +181,7 @@ public sealed partial class BookWorkflow
                     description is not null
                         ? SynthesisGroups.Of(description)
                         : SynthesisGroups.OfDevice(section.Device));
-            })]);
+            })], snapshot.Synthesis.PronunciationLexiconSha256 ?? "");
 
     public ImportResult Import(string epubPath)
     {

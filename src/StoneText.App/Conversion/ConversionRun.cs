@@ -1,4 +1,5 @@
 using StoneText.App.Audio;
+using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Text;
 using StoneText.App.Workflow;
@@ -39,6 +40,7 @@ internal sealed partial class ConversionRun
     private readonly Action<CommittedChunk>? _committed;
     private readonly ISampleDecoder? _sampleDecoder;
     private readonly Action<string>? _popKept;
+    private readonly PronunciationLexicon _lexicon;
 
     private readonly object _commitLock = new();
     private readonly object _committedCallbackLock = new();
@@ -60,7 +62,8 @@ internal sealed partial class ConversionRun
         CancellationTokenSource cancellation,
         Action<CommittedChunk>? committed = null,
         ISampleDecoder? sampleDecoder = null,
-        Action<string>? popKept = null)
+        Action<string>? popKept = null,
+        PronunciationLexicon? lexicon = null)
     {
         _providers = providers;
         _chunks = chunks;
@@ -75,6 +78,7 @@ internal sealed partial class ConversionRun
         _committed = committed;
         _sampleDecoder = sampleDecoder;
         _popKept = popKept;
+        _lexicon = lexicon ?? PronunciationLexicon.Empty;
         // The validation materialized these chunks, so every one already matches its snapshot
         // chunk. A committed index is never dispatched again, and the returned and reported
         // commit counts include it, so the run covers the whole snapshot even though it only
@@ -307,11 +311,11 @@ internal sealed partial class ConversionRun
         return _fallbacks.Switched(chunk.Role) ?? assigned;
     }
 
-    /// <summary>The one provider request shape: the frozen source text goes out in its speech
-    /// form, so the chunk keeps its exact source hash while the provider never reads a trailing
-    /// dash, comma, or ellipsis aloud.</summary>
-    private static TtsSynthesisRequest RequestFor(VoiceReference voice, SynthesisChunk chunk, string destination) =>
-        new(voice, SpeechText.ForProvider(chunk.Text), destination);
+    /// <summary>The one provider request shape: the frozen source text goes out in its cleaned,
+    /// normalized, lexicon-applied speech form for this provider, so the chunk keeps its exact
+    /// source hash while the provider never reads a trailing dash, comma, or ellipsis aloud.</summary>
+    private TtsSynthesisRequest RequestFor(VoiceReference voice, SynthesisChunk chunk, string destination) =>
+        new(voice, SpeechText.ForProvider(chunk.Text, voice.Provider, _lexicon), destination);
 
     /// <summary>
     /// The frozen section of the provider that will synthesize this chunk. A chunk whose provider

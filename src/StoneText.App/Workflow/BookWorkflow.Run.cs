@@ -85,9 +85,13 @@ public sealed partial class BookWorkflow
                     using (CancellationTokenSource runCancellation =
                         CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token))
                     {
+                        string lexiconSha256 = run.Attempt.Identity.PronunciationLexiconSha256 ?? "";
                         var context = new FrozenRunContext(
                             Providers: _providers,
-                            IdentitySource: _identitySource,
+                            IdentitySource: participating => _identitySource(participating) with
+                            {
+                                PronunciationLexiconSha256 = lexiconSha256,
+                            },
                             CreateEncoder: _exportEncoderFactory,
                             CreateSampleDecoder: _createSampleDecoder,
                             DataRoot: DataRoot,

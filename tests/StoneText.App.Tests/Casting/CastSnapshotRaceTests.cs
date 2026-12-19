@@ -171,8 +171,8 @@ public sealed class CastSnapshotRaceTests
         // cleared state reads as consistently as the live one did throughout.
         ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
-        Assert.Equal(8, status.CompletedChunks);
-        Assert.Equal(8, status.TotalChunks);
+        Assert.Equal(10, status.CompletedChunks);
+        Assert.Equal(10, status.TotalChunks);
         Assert.Empty(failures);
 
         CastSnapshot after = ready.Workflow.ReadSnapshot().Cast;

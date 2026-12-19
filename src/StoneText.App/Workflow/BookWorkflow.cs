@@ -103,6 +103,7 @@ public sealed partial class BookWorkflow
     private readonly Func<IOpusPartEncoder> _exportEncoderFactory;
     private readonly Func<ISampleDecoder>? _createSampleDecoder;
     private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _identitySource;
+    private readonly Func<string, PronunciationLexicon> _lexiconSource;
     private readonly Func<IReadOnlySet<VoiceReference>> _excludedVoices;
     private readonly Func<IReadOnlyList<RememberedVoice>> _rememberedVoices;
     private readonly BookState _state;
@@ -153,6 +154,8 @@ public sealed partial class BookWorkflow
         _createSampleDecoder = dependencies.CreateSampleDecoder;
         _identitySource = dependencies.IdentitySource
             ?? (participating => SynthesisIdentity.Capture(CatalogRevisions(), _providers, participating));
+        _lexiconSource = dependencies.PronunciationLexiconSource
+            ?? (bookStem => PronunciationLexicon.LoadForBook(DataRoot, bookStem));
         _excludedVoices = dependencies.ExcludedVoices ?? (() => NoExcludedVoices);
         _rememberedVoices = dependencies.RememberedVoices ?? (() => NoRememberedVoices);
         _state = new BookState(IdleStatus(), ReadCastCore);

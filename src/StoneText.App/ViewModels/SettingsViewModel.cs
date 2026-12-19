@@ -60,6 +60,9 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     private Func<CancellationToken, Task<string>>? _probeRunner;
     private bool _isProbing;
     private string _statusText = "";
+    private string _pronunciationStatusText = "";
+    private int _pronunciationEntryCount;
+    private Func<string, bool>? _openFolder;
 
     /// <summary>
     /// <paramref name="document"/> owns the already-loaded record and the writes, and
@@ -101,6 +104,11 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         TestLlmCommand = new RelayCommand(
             () => _ = TestLlmAsync(),
             () => _probeRunner is not null && !_isProbing);
+        ReloadPronunciationCommand = new RelayCommand(() => ReloadPronunciation(publishFailure: true));
+        OpenPronunciationFolderCommand = new RelayCommand(
+            OpenPronunciationFolder,
+            () => _openFolder is not null);
+        ReloadPronunciation(publishFailure: false);
     }
 
     public string EdgeSockets
@@ -298,6 +306,38 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         private set => Set(ref _statusText, value);
     }
 
+    /// <summary>The global pronunciation lexicon file for the running DATA root.</summary>
+    public string PronunciationPath => PronunciationLexicon.GlobalPath(_document.Current.DataRoot);
+
+    /// <summary>The number of entries the last load read from the global pronunciation lexicon.</summary>
+    public int PronunciationEntryCount
+    {
+        get => _pronunciationEntryCount;
+        private set
+        {
+            if (Set(ref _pronunciationEntryCount, value))
+                Raise(nameof(PronunciationEntryCount));
+        }
+    }
+
+    /// <summary>The last load's entry count or its clear failure message.</summary>
+    public string PronunciationStatusText
+    {
+        get => _pronunciationStatusText;
+        private set => Set(ref _pronunciationStatusText, value);
+    }
+
+    /// <summary>Opens a folder through the view's shell; null keeps the Open folder button disabled.</summary>
+    public Func<string, bool>? OpenFolder
+    {
+        get => _openFolder;
+        set
+        {
+            _openFolder = value;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
     /// <summary>Picks the file to import; set by the view and never called by tests directly.</summary>
     public Func<string?>? PickConfigImportPath { get; set; }
 
@@ -307,6 +347,12 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     public ICommand ImportConfigCommand { get; }
 
     public ICommand ExportConfigCommand { get; }
+
+    /// <summary>Re-reads the global pronunciation lexicon from disk and reports its count or error.</summary>
+    public ICommand ReloadPronunciationCommand { get; }
+
+    /// <summary>Opens the DATA root folder that holds the pronunciation lexicon files.</summary>
+    public ICommand OpenPronunciationFolderCommand { get; }
 
     /// <summary>
     /// Runs the fixed preview sentence through the current chain with the gap forced to zero.
@@ -489,6 +535,46 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         ConfigWritten?.Invoke();
     }
 
+    /// <summary>
+    /// Re-reads the global pronunciation lexicon. A successful load reports the entry count; a
+    /// refusal leaves the previous count untouched and puts the clear file or regex error on the
+    /// pronunciation line, and the Settings line when <paramref name="publishFailure"/> is true.
+    /// </summary>
+    public void ReloadPronunciation(bool publishFailure = true)
+    {
+        try
+        {
+            PronunciationLexicon lexicon = PronunciationLexicon.Load(_document.Current.DataRoot);
+            PronunciationEntryCount = lexicon.Count;
+            PronunciationStatusText = lexicon.Count == 0
+                ? "No pronunciation entries loaded."
+                : $"{lexicon.Count} pronunciation entries loaded.";
+        }
+        catch (BootstrapFailedException failure)
+        {
+            PronunciationEntryCount = 0;
+            PronunciationStatusText = $"Pronunciation lexicon failed to load: {failure.Message}";
+            if (publishFailure)
+                Fail(new BootstrapFailedException(PronunciationStatusText));
+        }
+    }
+
+    private void OpenPronunciationFolder()
+    {
+        string folder = Path.GetDirectoryName(PronunciationPath) ?? _document.Current.DataRoot;
+        try
+        {
+            Directory.CreateDirectory(folder);
+            if (_openFolder is not null && _openFolder(folder))
+                return;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            Log.Error(failure, "Opening the pronunciation folder failed: {Message}", failure.Message);
+        }
+        Fail(new BootstrapFailedException("The pronunciation folder could not be opened."));
+    }
+
     private void ExportConfig()
     {
         string? path = PickConfigExportPath?.Invoke();
@@ -566,6 +652,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         Raise(nameof(SilenceRemovalEnabled));
         Raise(nameof(NormalizeEnabled));
         Raise(nameof(FadeInEnabled));
+        Raise(nameof(PronunciationPath));
+        ReloadPronunciation(publishFailure: false);
     }
 
     private bool TryBuildDraft(out AppConfig draft)

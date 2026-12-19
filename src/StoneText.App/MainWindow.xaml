@@ -1251,6 +1251,29 @@
                                 Background="{DynamicResource ThemeDividerBrush}" />
 
                         <StackPanel Margin="0,12,0,0">
+                            <TextBlock Text="Pronunciation" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Spell names your way with a file-backed lexicon. Reload after editing the file; conversions read it when they start."
+                                       Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Settings.PronunciationPath}" Style="{StaticResource MetaText}"
+                                       Margin="0,4,0,0" TextWrapping="Wrap"
+                                       AutomationProperties.AutomationId="SettingsPronunciationPath" />
+                            <TextBlock Text="{Binding Settings.PronunciationStatusText}" Style="{StaticResource MetaText}"
+                                       Margin="0,4,0,0" TextWrapping="Wrap"
+                                       AutomationProperties.AutomationId="SettingsPronunciationStatus" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Content="Reload pronunciations" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding Settings.ReloadPronunciationCommand}"
+                                        AutomationProperties.AutomationId="SettingsReloadPronunciation" />
+                                <Button Content="Open folder" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
+                                        Command="{Binding Settings.OpenPronunciationFolderCommand}"
+                                        AutomationProperties.AutomationId="SettingsOpenPronunciationFolder" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Border Height="1" Margin="0,20,0,0"
+                                Background="{DynamicResource ThemeDividerBrush}" />
+
+                        <StackPanel Margin="0,12,0,0">
                             <TextBlock Text="Files and configuration" Style="{StaticResource SectionTitle}" />
                             <TextBlock Text="Export a portable copy, or import values from another copy. Import keeps every value the file leaves out."
                                        Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />

@@ -12,7 +12,8 @@ namespace StoneText.App.Conversion;
 /// never compares equal. A book may use several providers, so the identity holds one of these per
 /// provider that will actually synthesize, never one book-wide profile. The usable concurrency
 /// and the dispatch group are scheduling only, so they never take part in the audio identity
-/// comparison.
+/// comparison. The pronunciation lexicon hash is empty when no lexicon is active, so a snapshot
+/// written before the field existed compares equal to a run with no lexicon.
 /// </summary>
 internal sealed record SynthesisProviderIdentity(
     string ProviderId,
@@ -30,7 +31,9 @@ internal sealed record SynthesisProviderIdentity(
 /// does not describe, so the run stops with a mismatch instead of committing it. A provider that
 /// synthesizes no chunk of this book has no section and so never decides anything about it.
 /// </summary>
-internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity> Providers)
+internal sealed record SynthesisIdentity(
+    IReadOnlyList<SynthesisProviderIdentity> Providers,
+    string PronunciationLexiconSha256 = "")
 {
     public const string UnpublishedRevision = "unpublished";
 
@@ -48,7 +51,8 @@ internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity
     public static SynthesisIdentity Capture(
         IReadOnlyDictionary<string, string> providerRevisions,
         TtsProviderRegistry providers,
-        IReadOnlyCollection<string> participatingProviderIds)
+        IReadOnlyCollection<string> participatingProviderIds,
+        string pronunciationLexiconSha256 = "")
     {
         var sections = new List<SynthesisProviderIdentity>(participatingProviderIds.Count);
         foreach (string providerId in participatingProviderIds.Order(StringComparer.Ordinal))
@@ -68,7 +72,7 @@ internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity
                 description.UsableConcurrency,
                 SynthesisGroups.Of(description)));
         }
-        return new SynthesisIdentity(sections);
+        return new SynthesisIdentity(sections, pronunciationLexiconSha256);
     }
 
     /// <summary>
@@ -119,6 +123,11 @@ internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity
         string actualProviders = Join(Providers.Select(section => section.ProviderId));
         if (!string.Equals(expectedProviders, actualProviders, StringComparison.Ordinal))
             return ("provider_id", expectedProviders, actualProviders);
+
+        string expectedLexicon = frozen.PronunciationLexiconSha256 ?? "";
+        string actualLexicon = PronunciationLexiconSha256 ?? "";
+        if (!string.Equals(actualLexicon, expectedLexicon, StringComparison.Ordinal))
+            return ("pronunciation_lexicon_sha256", expectedLexicon, actualLexicon);
 
         foreach (SynthesisProviderIdentity expected in frozen.Providers)
         {

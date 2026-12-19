@@ -321,7 +321,7 @@ public sealed class VoiceSettingsLoggingTests
             logEvent => IsEvent(logEvent, "Configuration imported"));
         Assert.Equal(importPath, Text(summary, "Path"));
         Assert.Equal(1, Number(summary, "Applied"));
-        Assert.Equal(26, Number(summary, "Kept"));
+        Assert.Equal(28, Number(summary, "Kept"));
         Assert.Equal(1, Number(summary, "Ignored"));
     }
 

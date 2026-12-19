@@ -74,6 +74,13 @@ internal sealed record BookWorkflowDependencies
     public Func<IReadOnlyCollection<string>, SynthesisIdentity>? IdentitySource { get; init; }
 
     /// <summary>
+    /// Loads the pronunciation lexicon for one book stem. Null means the default, which reads the
+    /// global file plus the book's override under <see cref="DataRoot"/>; a test supplies a fixed
+    /// lexicon instead of writing files.
+    /// </summary>
+    public Func<string, PronunciationLexicon>? PronunciationLexiconSource { get; init; }
+
+    /// <summary>
     /// The voices automatic casting must never choose: every banned voice, read when analysis
     /// applies a carry-over. Null means none. A casting press and the repair that moves a displaced
     /// automatic holder read the banned set from the caller's <see cref="CastingChoices"/> instead,

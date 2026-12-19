@@ -27,9 +27,9 @@ public enum SeamClass
 }
 
 /// <summary>One planned speech unit: the exact source text, its role, the chapter it came from,
-/// and the seam class of the boundary after it. The provider receives the text's speech form
-/// (trailing punctuation trimmed) through <see cref="SpeechText.ForProvider"/>. Index and id are
-/// the book-wide streaming order.</summary>
+/// and the seam class of the boundary after it. The provider receives the text's cleaned,
+/// normalized, lexicon-applied speech form through <see cref="SpeechText.ForProvider"/>. Index
+/// and id are the book-wide streaming order.</summary>
 internal sealed record SynthesisChunk(
     int Index,
     string ChunkId,

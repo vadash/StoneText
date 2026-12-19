@@ -24,8 +24,14 @@ internal sealed class PreviewUnavailableException(string message) : Exception(me
 /// in the provider's own folder. The recording is always the same fixed sentence, so nothing here
 /// is book text and nothing depends on an imported book.
 /// </summary>
-internal sealed class PreviewStore(PreviewCache cache, TtsProviderRegistry providers, string sentence)
+internal sealed class PreviewStore(
+    PreviewCache cache,
+    TtsProviderRegistry providers,
+    string sentence,
+    PronunciationLexicon? lexicon = null)
 {
+    private PronunciationLexicon ActiveLexicon() =>
+        lexicon ?? PronunciationLexicon.Load(Path.GetDirectoryName(cache.Root) ?? cache.Root);
     /// <summary>
     /// The preview identity of one voice, or <see cref="PreviewUnavailableException"/> when the
     /// registry holds no usable description of its provider. The key carries the provider's
@@ -71,8 +77,12 @@ internal sealed class PreviewStore(PreviewCache cache, TtsProviderRegistry provi
         string temporary = cache.NewTemporaryPath(voice.Key, voice.Container);
         try
         {
+            PronunciationLexicon active = ActiveLexicon();
             provider.Synthesize(
-                new TtsSynthesisRequest(voice.Voice, SpeechText.ForProvider(sentence), temporary),
+                new TtsSynthesisRequest(
+                    voice.Voice,
+                    SpeechText.ForProvider(sentence, voice.Voice.Provider, active),
+                    temporary),
                 TtsSynthesisSettings.Default,
                 cancellation);
             cancellation.ThrowIfCancellationRequested();
@@ -105,8 +115,12 @@ internal sealed class PreviewStore(PreviewCache cache, TtsProviderRegistry provi
         string temporary = cache.NewTemporaryPath(voice.Key, voice.Container);
         try
         {
+            PronunciationLexicon active = ActiveLexicon();
             provider.Synthesize(
-                new TtsSynthesisRequest(voice.Voice, SpeechText.ForProvider(sentence), temporary),
+                new TtsSynthesisRequest(
+                    voice.Voice,
+                    SpeechText.ForProvider(sentence, voice.Voice.Provider, active),
+                    temporary),
                 TtsSynthesisSettings.Default,
                 CancellationToken.None);
             string chain = StoneText.App.Conversion.AudioChainFilter.Build(policy, 0);

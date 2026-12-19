@@ -19,7 +19,7 @@ public sealed partial class OmniVoiceWorkflowTests
     public async Task A_worker_synthesis_failure_is_retried_exactly_once_and_the_chunk_commits()
     {
         (OmniVoiceFixture fixture, OmniVoiceProvider provider, ReadyWorkflow ready) =
-            CreateReadyConversion("omnivoice-retry", failMarker: "Hello there");
+            CreateReadyConversion("omnivoice-retry", failMarker: "Hello there.");
         using (provider)
         using (var capture = new WorkTreeCapture(
             ready.Tree.Root, Path.Combine(ready.DataRoot, "completed-work")))
@@ -38,11 +38,11 @@ public sealed partial class OmniVoiceWorkflowTests
                 .Where(entry => entry.Event == "request")];
             Assert.Equal(status.TotalChunks + 1, requests.Length);
             Assert.Equal(
-                ["Hello there", "Hello there"],
-                requests.Where(entry => entry.Text == "Hello there").Select(entry => entry.Text!).ToArray());
+                ["Hello there.", "Hello there."],
+                requests.Where(entry => entry.Text == "Hello there.").Select(entry => entry.Text!).ToArray());
             Assert.Equal(
                 ["request", "failed", "request", "done"],
-                fixture.LogEntries().Where(entry => entry.Text == "Hello there")
+                fixture.LogEntries().Where(entry => entry.Text == "Hello there.")
                     .Select(entry => entry.Event).ToArray());
             Assert.Single(fixture.LogEntries().Select(entry => entry.Pid).Distinct());
 

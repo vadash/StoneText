@@ -37,12 +37,12 @@ public sealed class PhononWorkflowTests
         Assert.True(capture.Captured, "The run never reported finalized, so its work tree was not captured.");
         string native = ConversionWorkTree.Open(capture.CopyRoot).Native;
         string[] audio = Directory.GetFiles(native).Where(path => Path.GetExtension(path) != ".json").ToArray();
-        Assert.Equal(8, audio.Length);
+        Assert.Equal(10, audio.Length);
         Assert.DoesNotContain(audio, path => Path.GetExtension(path) == ".mp3");
         Assert.All(audio, path => Assert.Equal(".wav", Path.GetExtension(path)));
 
         string[] records = Directory.GetFiles(native, "*.json");
-        Assert.Equal(8, records.Length);
+        Assert.Equal(10, records.Length);
         foreach (string record in records)
         {
             using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(record));
@@ -69,7 +69,7 @@ public sealed class PhononWorkflowTests
 
         ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
-        Assert.Equal(8, status.CompletedChunks);
+        Assert.Equal(10, status.CompletedChunks);
         Assert.Equal(2, ConversionTestSupport.PartFiles(ready).Length);
     }
 

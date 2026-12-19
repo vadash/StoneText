@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -109,6 +110,7 @@ public partial class MainWindow : Window
         _model.PickVoiceAudioPath = PickVoiceAudioPath;
         _model.Settings.PickConfigImportPath = PickConfigImportPath;
         _model.Settings.PickConfigExportPath = PickConfigExportPath;
+        _model.Settings.OpenFolder = OpenFolder;
         FfmpegTools ffmpeg = folder.ResolveFfmpeg();
         _model.Settings.PreviewRunner = (policy, process) =>
             _model.Casting.PreviewProcessedAsync(policy, (source, chain) => RunPreviewChain(ffmpeg, source, chain));
@@ -824,5 +826,19 @@ public partial class MainWindow : Window
             InitialDirectory = Environment.CurrentDirectory,
         };
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    private static bool OpenFolder(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(path);
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 }

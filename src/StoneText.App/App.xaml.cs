@@ -138,6 +138,8 @@ public partial class App : Application
             CreateSampleDecoder = () => new BundledSampleDecoder(_bootstrap.Folder.ResolveFfmpeg()),
             ExcludedVoices = () => document.BannedReferences,
             RememberedVoices = () => document.RememberedVoices,
+            PronunciationLexiconSource =
+                bookStem => PronunciationLexicon.LoadForBook(_bootstrap.Config.DataRoot, bookStem),
         });
         var window = new MainWindow(
             workflow, providers, document, _bootstrap.Topology, _bootstrap.Folder);

@@ -141,7 +141,8 @@ internal sealed record ConversionSnapshot(
                 requestedConcurrency,
                 effectiveConcurrency,
                 concurrencyCapped,
-                ProviderDefaultsSettings),
+                ProviderDefaultsSettings,
+                identity.PronunciationLexiconSha256 ?? ""),
             outputPolicy);
     }
 
@@ -203,7 +204,8 @@ internal sealed record SnapshotSynthesis(
     int RequestedConcurrency,
     int EffectiveConcurrency,
     bool ConcurrencyCapped,
-    string Settings)
+    string Settings,
+    string PronunciationLexiconSha256 = "")
 {
     /// <summary>The frozen section of the provider with this id, or null when it participates in nothing.</summary>
     public SnapshotSynthesisProvider? Section(string providerId) =>

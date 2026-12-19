@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Serilog;
 using StoneText.App.Audio;
+using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
@@ -65,7 +66,8 @@ internal sealed record FrozenAttempt(
     SynthesisIdentity Identity,
     IReadOnlyList<SynthesisChunk> Chunks,
     ConversionWorkTree Tree,
-    ResumeBaseline Baseline);
+    ResumeBaseline Baseline,
+    PronunciationLexicon? Lexicon = null);
 
 /// <summary>
 /// The collaborators and paths one frozen conversion run executes with: the provider registry and
@@ -244,7 +246,8 @@ internal sealed class FrozenConversionRunner
                     _context.RunCancellation,
                     committed => OnChunkCommitted(committed, channel.Writer),
                     sampleDecoder: CreateSampleDecoder(),
-                    popKept: OnChunkPopKept);
+                    popKept: OnChunkPopKept,
+                    lexicon: _attempt.Lexicon ?? PronunciationLexicon.Empty);
             }
 
             if (run is null)

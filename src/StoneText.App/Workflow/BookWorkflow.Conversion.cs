@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
+using StoneText.App.Bootstrap;
 using StoneText.App.Conversion;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
@@ -50,6 +51,18 @@ public sealed partial class BookWorkflow
             .OfType<string>()
             .Distinct(StringComparer.Ordinal)
             .OrderBy(providerId => providerId, StringComparer.Ordinal)];
+
+    private PronunciationLexicon LoadLexicon(string bookStem, ConversionStage stage)
+    {
+        try
+        {
+            return _lexiconSource(bookStem);
+        }
+        catch (BootstrapFailedException failure)
+        {
+            throw new ConversionFailedException(stage, failure.Message);
+        }
+    }
 
     /// <summary>
     /// The one decision that a conversion attempt may start, read by the workflow's start and the
@@ -142,7 +155,11 @@ public sealed partial class BookWorkflow
             // The identity is captured before the chunk stream because it names the providers that
             // will actually synthesize this book, and their narrowest chunk limit is the one every
             // chunk must fit: the stream is planned once, for all of them.
-            SynthesisIdentity identity = _identitySource(ParticipatingProviders(cast));
+            PronunciationLexicon lexicon = LoadLexicon(import.BookStem, ConversionStage.Checkpoint);
+            SynthesisIdentity identity = _identitySource(ParticipatingProviders(cast)) with
+            {
+                PronunciationLexiconSha256 = lexicon.ContentSha256,
+            };
             if (identity.Providers.Count == 0)
                 throw new InvalidOperationException("Nothing to convert: the cast holds no voice to synthesize with.");
             IReadOnlyList<Chapter> included = import.IncludedChapters;
@@ -210,7 +227,8 @@ public sealed partial class BookWorkflow
                 Identity: identity,
                 Chunks: chunks,
                 Tree: import.Tree,
-                Baseline: ResumeBaseline.Empty));
+                Baseline: ResumeBaseline.Empty,
+                Lexicon: lexicon));
         }
     }
 
@@ -294,6 +312,7 @@ public sealed partial class BookWorkflow
             });
 
             SynthesisGroupWidths widths;
+            PronunciationLexicon lexicon = PronunciationLexicon.Empty;
             if (baseline.Synthesize)
             {
                 // The catalog is a blocking worker round-trip; keep it off the caller's thread so
@@ -302,9 +321,13 @@ public sealed partial class BookWorkflow
                 // previous catalog in place, and the voice check below is the only gate, because a
                 // stale catalog still names the voices that exist.
                 await Task.Run(() => RefreshCatalogCore(cancellation), cancellation).ConfigureAwait(false);
+                lexicon = LoadLexicon(record.Snapshot.Book.BookStem, ConversionStage.Synthesis);
 
                 SynthesisIdentity current = _identitySource(
-                    [.. frozen.Providers.Select(section => section.ProviderId)]);
+                    [.. frozen.Providers.Select(section => section.ProviderId)]) with
+                {
+                    PronunciationLexiconSha256 = lexicon.ContentSha256,
+                };
                 if (current.AudioDifference(frozen) is { } difference)
                 {
                     throw new ConversionFailedException(
@@ -344,7 +367,8 @@ public sealed partial class BookWorkflow
                 Identity: frozen,
                 Chunks: chunks,
                 Tree: record.Tree,
-                Baseline: baseline));
+                Baseline: baseline,
+                Lexicon: lexicon));
         }
 
         ConversionAttempt PrepareCleanup()
