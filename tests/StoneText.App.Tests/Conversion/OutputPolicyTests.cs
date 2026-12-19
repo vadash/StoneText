@@ -392,4 +392,15 @@ public sealed class OutputPolicyTests
             "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000-heading-1200-scene-2000-role-180/numeric-6-100",
             OpusExportPolicy.Identity(frozen));
     }
+
+    [Fact]
+    public void Target_loudness_identity_preserves_three_decimal_precision()
+    {
+        OutputPolicy defaultTarget = OutputPolicy.Create(48000, 7, 280, 650, targetLoudnessLufs: -17.0);
+        OutputPolicy fineTarget = OutputPolicy.Create(48000, 7, 280, 650, targetLoudnessLufs: -17.04);
+
+        Assert.NotEqual(
+            OpusExportPolicy.Identity(defaultTarget),
+            OpusExportPolicy.Identity(fineTarget));
+    }
 }

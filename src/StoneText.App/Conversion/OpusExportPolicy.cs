@@ -114,7 +114,7 @@ internal static class OpusExportPolicy
     private static string TargetLoudnessSuffix(OutputPolicy policy) =>
         policy.TargetLoudnessLufs == OutputPolicy.LegacyTargetLoudnessLufs
             ? ""
-            : $"/lufs-{policy.TargetLoudnessLufs.ToString("0.#", CultureInfo.InvariantCulture)}";
+            : $"/lufs-{policy.TargetLoudnessLufs.ToString("0.###", CultureInfo.InvariantCulture)}";
 
     private static string ChainSuffix(OutputPolicy policy)
     {
