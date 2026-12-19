@@ -117,6 +117,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                     && ownChoice != record.Reference
                     && !row.IsBanned
                     && !row.IsMultilingual
+                    && record.Age != VoiceAge.Child
                     && row.MarkKind is not VoiceMarkKind.Reserved and not VoiceMarkKind.Unavailable)
                     continue;
                 row.IsCurrentChoice = ownChoice == record.Reference;
@@ -183,7 +184,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// screen edits, the document's bans, and the fallback voices the snapshot's assignments
     /// reserve, joined across the per-preference pools. The pass carries no excluded providers,
     /// so the picker keeps them listed and hand-assignable while a plan filters them. The pools
-    /// are the planner's own answer, so the picker never re-derives eligibility.
+    /// are the planner's own answer, so the picker never re-derives eligibility. Child voices
+    /// leave every pool, because the pools answer automatic casting; the picker still lists them
+    /// for hand assignment, since manual assignment is never eligibility.
     /// </summary>
     private HashSet<VoiceReference> EligibleOffer(TtsCatalogResult catalog, CastSnapshot snapshot)
     {

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using StoneText.App.Speech;
 
 namespace StoneText.App.Analysis.Online;
 
@@ -93,28 +94,11 @@ internal sealed record StageOneResult(
                     }
                 }
 
-                string age = "unknown";
-                if (speaker.TryGetProperty("age", out JsonElement rawAge)
-                    && rawAge.ValueKind == JsonValueKind.String)
-                {
-                    string? value = rawAge.GetString()?.Trim();
-                    if (string.Equals(value, "child", StringComparison.OrdinalIgnoreCase))
-                    {
-                        age = "child";
-                    }
-                    else if (string.Equals(value, "young", StringComparison.OrdinalIgnoreCase))
-                    {
-                        age = "young";
-                    }
-                    else if (string.Equals(value, "adult", StringComparison.OrdinalIgnoreCase))
-                    {
-                        age = "adult";
-                    }
-                    else if (string.Equals(value, "elderly", StringComparison.OrdinalIgnoreCase))
-                    {
-                        age = "elderly";
-                    }
-                }
+                string? rawAgeValue = speaker.TryGetProperty("age", out JsonElement rawAge)
+                    && rawAge.ValueKind == JsonValueKind.String
+                        ? rawAge.GetString()
+                        : null;
+                string age = VoiceAgeText.Word(VoiceAgeText.Parse(rawAgeValue));
 
                 bool viewpoint = speaker.TryGetProperty("viewpoint", out JsonElement rawViewpoint)
                     && rawViewpoint.ValueKind == JsonValueKind.True;

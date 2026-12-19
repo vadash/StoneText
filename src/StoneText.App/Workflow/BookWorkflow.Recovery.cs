@@ -135,7 +135,8 @@ public sealed partial class BookWorkflow
                     new VoiceReference(assignment.Provider, assignment.VoiceId),
                     string.Equals(assignment.Provenance, "manual", StringComparison.Ordinal)
                         ? VoiceProvenance.Manual
-                        : VoiceProvenance.Automatic);
+                        : VoiceProvenance.Automatic,
+                    assignment.Speed);
             }
             facts.CastingNotes.Clear();
             facts.AccentSelection = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);

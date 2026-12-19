@@ -14,6 +14,7 @@ public sealed class CarryOverReviewTests
     private static readonly VoiceReference UnknownAccent = new("edge", "de-DE-OtherNeural");
     private static readonly VoiceReference Female = new("edge", "en-US-FemaleNeural");
     private static readonly VoiceReference Held = new("edge", "en-US-HeldNeural");
+    private static readonly VoiceReference ChildVoice = new("edge", "en-US-AnaNeural");
 
     [Fact]
     public void Exact_safe_voice_is_certain_and_alias_safe_voice_is_selectable_uncertain()
@@ -105,6 +106,27 @@ public sealed class CarryOverReviewTests
 
         Assert.False(review.Candidates.Single().CanSelect);
         Assert.Contains("banned", review.Candidates.Single().ConflictReason);
+    }
+
+    [Fact]
+    public void An_automatic_child_voice_stays_eligible_for_a_child_role_but_not_an_adult_role()
+    {
+        AnalysisResult analysis = Analysis(
+            Character("1", "Kid", 100, age: VoiceAge.Child),
+            Character("2", "Adult", 90));
+        CarryOverSource source = Source(
+            [Previous("1", "Kid", 100), Previous("2", "Adult", 100)],
+            [Assignment("1", ChildVoice, "automatic"), Assignment("2", ChildVoice, "automatic")]);
+        TtsCatalogResult catalog = Catalog(Record(ChildVoice, age: VoiceAge.Child));
+
+        CarryOverReview review = Build(analysis, source, catalog);
+
+        CarryOverCandidate kid = review.Candidates.Single(row => row.CharacterId == "1");
+        CarryOverCandidate adult = review.Candidates.Single(row => row.CharacterId == "2");
+        Assert.True(kid.CanSelect);
+        Assert.Null(kid.ConflictReason);
+        Assert.False(adult.CanSelect);
+        Assert.Contains("child voice", adult.ConflictReason);
     }
 
     [Fact]
@@ -279,7 +301,7 @@ public sealed class CarryOverReviewTests
             new(CastRoleKind.FallbackMale, null, "Fallback male", 0, null),
             new(CastRoleKind.UnknownSpeaker, null, "Unknown speaker", 0, null),
             .. analysis.Characters.Select(row => new CastRole(
-                CastRoleKind.Character, row.CharacterId, row.DisplayName, row.PassageCount, row.Preference)),
+                CastRoleKind.Character, row.CharacterId, row.DisplayName, row.PassageCount, row.Preference, Age: row.Age)),
         ];
         CastRoleState[] states = roles.Select(role => new CastRoleState(
             role,
@@ -299,7 +321,7 @@ public sealed class CarryOverReviewTests
         AnalysisResult.FromJson("""{"characters":[]}""", "inline").WithCharacters(characters);
 
     private static CharacterReview Character(
-        string id, string name, int passages, string pronouns = "{}", params string[] aliases) =>
+        string id, string name, int passages, string pronouns = "{}", VoiceAge age = VoiceAge.Unknown, params string[] aliases) =>
         new(
             id,
             name,
@@ -310,7 +332,10 @@ public sealed class CarryOverReviewTests
             [id],
             new Dictionary<string, IReadOnlyDictionary<string, int>> { [id] = ParsePronouns(pronouns) },
             new Dictionary<string, string>(),
-            new Dictionary<string, CastingPreference>());
+            new Dictionary<string, CastingPreference>(),
+            AgeTagsByOriginalId: age == VoiceAge.Unknown
+                ? null
+                : new Dictionary<string, string> { [id] = VoiceAgeText.Word(age) });
 
     private static Dictionary<string, int> ParsePronouns(string json) =>
         System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(json)!;
@@ -330,7 +355,8 @@ public sealed class CarryOverReviewTests
     private static VoiceCatalogRecord Record(
         VoiceReference voice,
         VoiceAccent accent = VoiceAccent.Us,
-        VoiceGender gender = VoiceGender.Male) =>
+        VoiceGender gender = VoiceGender.Male,
+        VoiceAge age = VoiceAge.Unknown) =>
         new(
             voice,
             BuiltIn: true,
@@ -340,5 +366,6 @@ public sealed class CarryOverReviewTests
             accent,
             SourceRevision: "revision",
             Available: true,
-            ProblemReason: null);
+            ProblemReason: null,
+            Age: age);
 }

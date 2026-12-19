@@ -304,7 +304,8 @@ internal static class CarryOverReviewBuilder
                 facts.Record,
                 role.Preference ?? CastingPreference.Unrestricted,
                 cast.Accents,
-                banned);
+                banned,
+                role.Age);
         }
         return null;
     }

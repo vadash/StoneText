@@ -306,8 +306,8 @@ internal static class VoicePackageMetadataJson
 
     private static string? AgeValue(string? age)
     {
-        string? word = age?.Trim().ToLowerInvariant();
-        return word is "child" or "young" or "adult" or "elderly" ? word : null;
+        VoiceAge parsed = VoiceAgeText.Parse(age);
+        return parsed == VoiceAge.Unknown ? null : VoiceAgeText.Word(parsed);
     }
 
     private static string? GoldenClipValue(JsonElement root)

@@ -249,6 +249,34 @@ public sealed class CastingPickerFixedTableTests
     }
 
     [Fact]
+    public async Task A_child_voice_stays_in_the_picker_and_is_manually_assignable_to_an_adult_role()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-child-voice");
+        var childCatalog = new TtsCatalogResult(
+            [CustomRow("custom-kid", VoiceGender.Female, null, "A child voice.", VoiceAge.Child)],
+            "fixture-child-catalog",
+            DateTimeOffset.UnixEpoch);
+        var phonon = ScriptedProviderDescriptions.OfflineCastingProvider(childCatalog);
+        var providers = new TtsProviderRegistry(
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")), phonon);
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
+        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
+
+        // The narrator is no child role, yet the child-tagged custom voice stays offered and
+        // hand-assignable: the age rule binds automatic casting only.
+        CastingRowViewModel kid = Row(casting, "custom-kid");
+        Assert.True(kid.IsSelectable);
+        casting.SelectedRow = kid;
+
+        Assert.Equal(
+            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, "custom-kid"),
+            workflow.ReadSnapshot().Cast.StateOf(RoleRow(casting, CastRoleKind.Narrator).Role)?.Assignment!.Voice);
+    }
+
+    [Fact]
     public async Task A_custom_row_labels_its_raw_accent_code_and_falls_back_to_the_description()
     {
         CastingViewModel casting = (await ReadyCustomScreen("picker-custom-label")).Casting;
@@ -309,7 +337,7 @@ public sealed class CastingPickerFixedTableTests
         DateTimeOffset.UnixEpoch);
 
     private static VoiceCatalogRecord CustomRow(
-        string voiceId, VoiceGender gender, string? accentCode, string? description) => new(
+        string voiceId, VoiceGender gender, string? accentCode, string? description, VoiceAge age = VoiceAge.Unknown) => new(
             new VoiceReference(ScriptedProviderDescriptions.WavProviderId, voiceId),
             BuiltIn: false,
             voiceId,
@@ -319,7 +347,8 @@ public sealed class CastingPickerFixedTableTests
             SourceRevision: "fixture-custom-catalog",
             Available: true,
             ProblemReason: null,
-            AccentCode: accentCode);
+            AccentCode: accentCode,
+            Age: age);
 
     private static VoiceCatalogRecord BuiltinRow(string voiceId, VoiceGender gender) => new(
         new VoiceReference(ScriptedProviderDescriptions.WavProviderId, voiceId),

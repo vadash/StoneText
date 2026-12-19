@@ -71,7 +71,7 @@ A voice the user chose explicitly.
 A voice automatic casting chose.
 
 **Remembered voice**:
-A manual voice assignment the configuration keeps for one static role.
+A manual voice assignment the configuration keeps for one static role or for the System character row.
 
 **Automatic casting**:
 Choosing voices for character roles that hold no manual assignment, one distinct voice per role while eligible voices last.
@@ -93,7 +93,7 @@ A provider automatic casting skips; its voices stay manually assignable.
 _Avoid_: disabled provider
 
 **Eligible voice**:
-A voice automatic casting may choose for a role under the accent selection, casting preference, multilingual mark, banned voices, reserved voices, and excluded providers in force; manual assignment is never eligibility.
+A voice automatic casting may choose for a role under the accent selection, casting preference, multilingual mark, banned voices, reserved voices, and excluded providers in force; a child voice never enters a non-child role's pool while a child role's pool keeps every age; manual assignment is never eligibility.
 _Avoid_: available voice
 
 **Casting preference**:
