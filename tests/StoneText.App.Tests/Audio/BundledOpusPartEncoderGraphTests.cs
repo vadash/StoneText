@@ -224,4 +224,112 @@ public sealed class BundledOpusPartEncoderGraphTests
                 > string.Join(' ', analysisArguments.Select(ToolProcess.QuoteArgument)).Length,
             "The pass-2 encode command line must stay longer than the pass-1 analysis command line.");
     }
+
+    [Fact]
+    public void An_extended_tags_request_travels_in_an_ffmetadata_file_not_the_command_line()
+    {
+        string directory = WorkPaths.NewCaseDirectory("opus-graph-tags");
+        string graphPath = Path.Combine(directory, "part.filtergraph");
+        var request = new PartEncodingRequest(
+            Path.Combine(directory, "000100.opus"),
+            Sources,
+            directory,
+            48000,
+            7,
+            "000100",
+            1)
+        {
+            Album = "The Test Book",
+            Artist = "Jane Author",
+            ChapterTitle = "Chapter One (Part 1/2)",
+            TrackTotal = 12,
+            CoverImagePath = Path.Combine(directory, "cover.png"),
+            CoverMediaType = "image/png",
+        };
+
+        List<string> arguments = BundledOpusPartEncoder.EncodeArguments(request, graphPath);
+
+        Assert.Contains("ffmetadata", arguments);
+        Assert.Equal(3, arguments.Count(argument => argument == "-i"));
+        int metadataIndex = arguments.IndexOf("-map_metadata");
+        Assert.True(metadataIndex >= 0, "The encode carries no mapped metadata input.");
+        Assert.Equal("2", arguments[metadataIndex + 1]);
+        Assert.DoesNotContain(arguments, argument => argument.Length > 1000);
+        Assert.DoesNotContain(arguments, argument => argument.Contains("metadata_block_picture", StringComparison.Ordinal));
+        Assert.EndsWith(".opus", arguments[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void VorbisPicture_builds_a_flac_picture_block_from_png_bytes()
+    {
+        byte[] png = PngBytes(width: 4, height: 3);
+
+        byte[] block = VorbisPicture.Build(png, "image/png");
+
+        Assert.Equal(3, ReadBe32(block, 0));
+        int mimeLength = ReadBe32(block, 4);
+        Assert.Equal("image/png", System.Text.Encoding.ASCII.GetString(block, 8, mimeLength));
+        int cursor = 8 + mimeLength;
+        Assert.Equal(0, ReadBe32(block, cursor));
+        cursor += 4;
+        Assert.Equal(4, ReadBe32(block, cursor));
+        Assert.Equal(3, ReadBe32(block, cursor + 4));
+        Assert.Equal(24, ReadBe32(block, cursor + 8));
+        Assert.Equal(0, ReadBe32(block, cursor + 12));
+        Assert.Equal(png.Length, ReadBe32(block, cursor + 16));
+        Assert.Equal(png, block[(cursor + 20)..]);
+    }
+
+    [Fact]
+    public void VorbisPicture_reads_jpeg_dimensions_and_falls_back_when_unknown()
+    {
+        byte[] jpeg = JpegBytes(width: 4, height: 3);
+
+        byte[] block = VorbisPicture.Build(jpeg, "image/jpeg");
+
+        int mimeLength = ReadBe32(block, 4);
+        Assert.Equal("image/jpeg", System.Text.Encoding.ASCII.GetString(block, 8, mimeLength));
+        int cursor = 8 + mimeLength + 4;
+        Assert.Equal(4, ReadBe32(block, cursor));
+        Assert.Equal(3, ReadBe32(block, cursor + 4));
+
+        byte[] unknown = VorbisPicture.Build([1, 2, 3], "image/png");
+        int unknownMimeLength = ReadBe32(unknown, 4);
+        int unknownCursor = 8 + unknownMimeLength + 4;
+        Assert.Equal(0, ReadBe32(unknown, unknownCursor));
+        Assert.Equal(0, ReadBe32(unknown, unknownCursor + 4));
+    }
+
+    private static int ReadBe32(byte[] bytes, int offset) =>
+        System.Net.IPAddress.NetworkToHostOrder(BitConverter.ToInt32(bytes, offset));
+
+    private static byte[] PngBytes(int width, int height)
+    {
+        byte[] bytes = new byte[33];
+        new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }.CopyTo(bytes, 0);
+        WriteBe32(bytes, 16, width);
+        WriteBe32(bytes, 20, height);
+        return bytes;
+    }
+
+    private static byte[] JpegBytes(int width, int height)
+    {
+        var bytes = new List<byte> { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10 };
+        bytes.AddRange(new byte[14]);
+        bytes.AddRange([0xFF, 0xC0, 0x00, 0x11, 0x08]);
+        bytes.Add((byte)(height >> 8));
+        bytes.Add((byte)height);
+        bytes.Add((byte)(width >> 8));
+        bytes.Add((byte)width);
+        bytes.AddRange(new byte[10]);
+        return [.. bytes];
+    }
+
+    private static void WriteBe32(byte[] bytes, int offset, int value)
+    {
+        bytes[offset] = (byte)(value >> 24);
+        bytes[offset + 1] = (byte)(value >> 16);
+        bytes[offset + 2] = (byte)(value >> 8);
+        bytes[offset + 3] = (byte)value;
+    }
 }

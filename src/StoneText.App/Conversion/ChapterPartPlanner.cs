@@ -140,7 +140,11 @@ internal static class ChapterPartPlanner
                 baseStem,
                 trackNumber + draft.Chunks.Length,
                 snapshot.OutputPolicy,
-                paths);
+                paths,
+                AlbumOf(snapshot),
+                ArtistOf(snapshot),
+                draft.Title,
+                CoverOf(snapshot, paths.TempDirectory));
             List<SynthesisChunk[]> runs = FitCommandLineBudget(draft.Chunks, draft.PartCount, budget);
             var parts = new List<PlannedPart>(runs.Count);
             for (int partIndex = 0; partIndex < runs.Count; partIndex++)
@@ -212,7 +216,11 @@ internal static class ChapterPartPlanner
                 part.FileStem,
                 part.TrackNumber,
                 snapshot.OutputPolicy,
-                PathsFor(snapshot, PlanningFallbackDataRoot)));
+                PathsFor(snapshot, PlanningFallbackDataRoot),
+                AlbumOf(snapshot),
+                ArtistOf(snapshot),
+                snapshot.Chapters.FirstOrDefault(chapter => chapter.SpineIndex == part.SpineIndex)?.Title,
+                CoverOf(snapshot, PathsFor(snapshot, PlanningFallbackDataRoot).TempDirectory)));
 
     /// <summary>
     /// The chapter's chunk runs after the spawn budget is applied. The length groups start the
@@ -282,6 +290,11 @@ internal static class ChapterPartPlanner
             budget.TrackNumber)
         {
             GapAfterSourceMs = gaps,
+            Album = budget.Album,
+            Artist = budget.Artist,
+            ChapterTitle = budget.ChapterTitle,
+            TrackTotal = budget.TrackNumber,
+            CoverImagePath = budget.CoverImagePath,
         };
         string graphPath = BundledOpusPartEncoder.FilterGraphPath(
             budget.Paths.TempDirectory, temporary, PlanningGuid);
@@ -306,6 +319,19 @@ internal static class ChapterPartPlanner
                 : snapshot.Synthesis.Providers.Max(provider => provider.NativeFormat.Container.Length + 1));
     }
 
+    private static string AlbumOf(ConversionSnapshot snapshot) =>
+        string.IsNullOrWhiteSpace(snapshot.Book.BookTitle)
+            ? snapshot.Book.BookStem
+            : snapshot.Book.BookTitle.Trim();
+
+    private static string? ArtistOf(ConversionSnapshot snapshot) =>
+        string.IsNullOrWhiteSpace(snapshot.Book.Author) ? null : snapshot.Book.Author.Trim();
+
+    private static string? CoverOf(ConversionSnapshot snapshot, string tempDirectory) =>
+        string.IsNullOrEmpty(snapshot.Book.CoverImagePath)
+            ? null
+            : Path.Combine(tempDirectory, Path.GetFileName(snapshot.Book.CoverImagePath));
+
     private static string Number(int fileNumber, int width) =>
         fileNumber.ToString("D" + width.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
 
@@ -318,12 +344,18 @@ internal static class ChapterPartPlanner
         SynthesisChunk[] Chunks,
         int PartCount);
 
-    /// <summary>What one part's estimate needs beyond its own chunks: its name, track, and the real layout.</summary>
+    /// <summary>What one part's estimate needs beyond its own chunks: its name, track, its player
+    /// tags, and the real layout. The tag values travel in the ffmetadata file, so only their
+    /// presence changes the measured vector, by the one fixed metadata input.</summary>
     private sealed record PartBudget(
         string Stem,
         int TrackNumber,
         OutputPolicy Policy,
-        EstimatePaths Paths);
+        EstimatePaths Paths,
+        string? Album,
+        string? Artist,
+        string? ChapterTitle,
+        string? CoverImagePath);
 
     /// <summary>The absolute export layout one DATA root implies, and the longest native extension.</summary>
     private sealed record EstimatePaths(

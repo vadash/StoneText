@@ -195,6 +195,12 @@ internal sealed partial class ConversionExportRun
             LoudnormPostChainFilter = twoPass ? AudioChainFilter.BuildAfterNormalize(policy) : "",
             TargetLoudnessLufs = policy.TargetLoudnessLufs,
             TrimChunkEdges = policy.SilenceRemovalEnabled,
+            Album = AlbumFor(),
+            Artist = ArtistFor(),
+            ChapterTitle = ChapterTitleFor(chapter, part),
+            TrackTotal = _plan.TotalParts,
+            CoverImagePath = CoverPathFor(),
+            CoverMediaType = _snapshot.Book.CoverMediaType,
         };
         try
         {
@@ -261,6 +267,38 @@ internal sealed partial class ConversionExportRun
             AtomicFile.DeleteQuietly(temporary);
         }
     }
+
+    /// <summary>The frozen book title the encoder writes as the album tag; a book with no declared
+    /// title albums under its file stem.</summary>
+    private string AlbumFor() =>
+        string.IsNullOrWhiteSpace(_snapshot.Book.BookTitle)
+            ? _snapshot.Book.BookStem
+            : _snapshot.Book.BookTitle.Trim();
+
+    private string? ArtistFor() =>
+        string.IsNullOrWhiteSpace(_snapshot.Book.Author) ? null : _snapshot.Book.Author.Trim();
+
+    /// <summary>The human chapter title for one part, naming its part when the chapter split.</summary>
+    private static string? ChapterTitleFor(PlannedChapter chapter, PlannedPart part)
+    {
+        if (string.IsNullOrWhiteSpace(chapter.Title))
+            return null;
+        string title = chapter.Title.Trim();
+        return part.PartCount > 1
+            ? $"{title} (Part {part.PartIndex + 1}/{part.PartCount})"
+            : title;
+    }
+
+    private string? CoverPathFor() => _tree.RecordedCover(_snapshot.Book.CoverImagePath);
+
+    /// <summary>The player tags a recorded part of this chapter must declare to be reused.</summary>
+    private PartTagExpectation TagExpectationFor(PlannedChapter chapter, PlannedPart part) => new(
+        ChapterTitleFor(chapter, part) ?? part.FileStem,
+        part.TrackNumber,
+        AlbumFor(),
+        ArtistFor(),
+        _plan.TotalParts,
+        CoverPathFor() is not null);
 
     private void RecordFailure(PlannedChapter? chapter, PlannedPart? part, Exception failure)
     {

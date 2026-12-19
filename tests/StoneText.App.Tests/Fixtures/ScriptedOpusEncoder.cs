@@ -73,7 +73,7 @@ internal sealed class ScriptedOpusEncoder : IOpusPartEncoder
         }
     }
 
-    public EncodedPart Inspect(string path, string expectedTitle, int expectedTrack, CancellationToken cancellation)
+    public EncodedPart Inspect(string path, PartTagExpectation expected, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         return InspectHandler?.Invoke(path, cancellation) ?? DefaultInspect(path);
@@ -103,13 +103,20 @@ internal sealed class ScriptedOpusEncoder : IOpusPartEncoder
         byte[] payload = [.. Encoding.ASCII.GetBytes(Magic), .. BitConverter.GetBytes(duration)];
         Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
         File.WriteAllBytes(request.DestinationPath, payload);
-        return new EncodedPart(
-            "ogg", "opus", 48000, 1, duration, payload.Length,
-            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["title"] = request.Title,
-                ["track"] = request.TrackNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            });
+        var tags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["title"] = request.EffectiveTitle,
+            ["track"] = request.TrackNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+        if (!string.IsNullOrWhiteSpace(request.Album))
+            tags["album"] = request.Album.Trim();
+        if (!string.IsNullOrWhiteSpace(request.Artist))
+            tags["artist"] = request.Artist.Trim();
+        if (request.TrackTotal is { } trackTotal)
+            tags["tracktotal"] = trackTotal.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (!string.IsNullOrWhiteSpace(request.CoverImagePath))
+            tags["metadata_block_picture"] = Path.GetExtension(request.CoverImagePath);
+        return new EncodedPart("ogg", "opus", 48000, 1, duration, payload.Length, tags);
     }
 
     private static EncodedPart DefaultInspect(string path)

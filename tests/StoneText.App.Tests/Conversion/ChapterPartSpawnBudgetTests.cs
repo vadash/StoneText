@@ -81,6 +81,9 @@ public sealed class ChapterPartSpawnBudgetTests
             GapAfterSourceMs = gaps,
             ChainFilter = AudioChainFilter.Build(policy),
             TrimChunkEdges = policy.SilenceRemovalEnabled,
+            Album = "book",
+            ChapterTitle = "Chapter 65",
+            TrackTotal = 2,
         };
         string graphPath = BundledOpusPartEncoder.FilterGraphPath(tempDirectory, temporary, FixedGuid);
         List<string> arguments = BundledOpusPartEncoder.EncodeArguments(request, graphPath);

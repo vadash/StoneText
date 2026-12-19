@@ -347,6 +347,56 @@ public sealed class FinalizationWorkflowTests
             1.5))];
     }
 
+    [Fact]
+    public async Task A_cover_interrupted_during_export_is_in_the_book_folder_after_resume()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("finalize-cover-resume");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var encoder = new ScriptedOpusEncoder
+        {
+            Handler = (request, cancellation) =>
+            {
+                entered.TrySetResult();
+                release.Task.Wait(Wait, CancellationToken.None);
+                cancellation.ThrowIfCancellationRequested();
+                return ScriptedOpusEncoder.WritePart(request, 0.25);
+            },
+        };
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            Scripted(),
+            encoder: encoder,
+            bookBuilder: builder => builder
+                .WithMetadata("Cover Book", "urn:uuid:cover-finalize", author: "Cover Author")
+                .AddCover("Images/cover.png", "image/png", "finalize-cover-bytes")
+                .AddChapter("Text/ch01.xhtml", ReadyBook.ChapterOne)
+                .AddChapter("Text/ch02.xhtml", ReadyBook.ChapterTwo)
+                .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml"));
+        var allChunks = new CollectingProgress(report =>
+            report.Stage == "synthesizing" && report.TotalChunks > 0
+            && report.CompletedChunks == report.TotalChunks);
+
+        Task run = ready.Workflow.StartConversionAsync(CancellationToken.None, allChunks);
+        await Task.WhenAll(allChunks.Signalled, entered.Task).WaitAsync(Wait);
+        ready.Workflow.CancelConversion();
+        release.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Wait));
+
+        var provider = new FailingProvider();
+        BookWorkflow reopened = ReadyWorkflow.Open(
+            ready.DataRoot, provider, encoder: new ScriptedOpusEncoder());
+        await reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
+        Assert.Equal(0, provider.Calls);
+        string outputCover = Path.Combine(ConversionTestSupport.BookFolder(ready), "cover.png");
+        Assert.True(File.Exists(outputCover), "The resumed book folder holds no cover image.");
+        Assert.Equal(
+            System.Text.Encoding.UTF8.GetBytes("finalize-cover-bytes"),
+            File.ReadAllBytes(outputCover));
+    }
+
     private static ScriptedProvider Scripted() =>
         new(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
 

@@ -420,6 +420,152 @@ public sealed class OpusPartEncoderTests
         ProbePaths(silentOnly, silentPart, "000101", "2");
     }
 
+    [Fact]
+    public void Encodes_human_title_album_artist_tracktotal_and_cover_picture()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("opus-encoder-tags");
+        string source = CreateWavChunk(caseDirectory, "chunk-000000.wav");
+        string cover = CreateCoverPng(caseDirectory);
+        string destination = Path.Combine(caseDirectory, "000100.opus.working.tmp");
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+
+        EncodedPart part = encoder.Encode(
+            new PartEncodingRequest(
+                destination,
+                [source],
+                Path.Combine(caseDirectory, "work"),
+                NominalBitrateBps: 48000,
+                CompressionLevel: 7,
+                Title: "000100",
+                TrackNumber: 5)
+            {
+                Album = "The Test Book",
+                Artist = "Jane Author",
+                ChapterTitle = "Chapter One (Part 1/2)",
+                TrackTotal = 12,
+                CoverImagePath = cover,
+                CoverMediaType = "image/png",
+            },
+            CancellationToken.None);
+
+        Assert.Equal("Chapter One (Part 1/2)", part.Tags["title"]);
+        Assert.Equal("The Test Book", part.Tags["album"]);
+        Assert.Equal("Jane Author", part.Tags["artist"]);
+        Assert.Equal("5", part.Tags["track"]);
+        Assert.Equal("12", part.Tags["tracktotal"]);
+        Assert.True(
+            part.Tags.TryGetValue("metadata_block_picture", out string? picture) && picture.Length > 0,
+            "The encoded part carries no picture.");
+        ProbeAttachedPicture(destination);
+        Assert.Empty(Directory.GetFiles(Path.Combine(caseDirectory, "work")));
+    }
+
+    [Fact]
+    public void A_large_cover_travels_in_the_metadata_file_not_the_command_line()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("opus-encoder-large-cover");
+        string source = CreateWavChunk(caseDirectory, "chunk-000000.wav");
+        string cover = CreateLargeCoverPng(caseDirectory);
+        Assert.True(
+            new FileInfo(cover).Length > 100_000,
+            "The generated cover is too small to prove the command-line path is unused.");
+        string destination = Path.Combine(caseDirectory, "000100.opus.working.tmp");
+        var request = new PartEncodingRequest(
+            destination,
+            [source],
+            Path.Combine(caseDirectory, "work"),
+            NominalBitrateBps: 48000,
+            CompressionLevel: 7,
+            Title: "000100",
+            TrackNumber: 1)
+        {
+            Album = "The Test Book",
+            Artist = "Jane Author",
+            ChapterTitle = "Chapter One",
+            TrackTotal = 3,
+            CoverImagePath = cover,
+            CoverMediaType = "image/png",
+        };
+        string graphPath = BundledOpusPartEncoder.FilterGraphPath(
+            Path.Combine(caseDirectory, "work"), destination, "token");
+        Assert.DoesNotContain(
+            BundledOpusPartEncoder.EncodeArguments(request, graphPath),
+            argument => argument.Length > 1000);
+
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+        EncodedPart part = encoder.Encode(request, CancellationToken.None);
+
+        Assert.Equal("Chapter One", part.Tags["title"]);
+        Assert.True(part.Tags.ContainsKey("metadata_block_picture"));
+        ProbeAttachedPicture(destination);
+    }
+
+    private static string CreateCoverPng(string directory)
+    {
+        string destination = Path.Combine(directory, "cover.png");
+        using var process = new ToolProcess();
+        ToolRunResult result = process.Run(
+            FfmpegFixture.Tools.FfmpegPath,
+            [
+                "-hide_banner", "-nostdin", "-v", "error", "-y",
+                "-f", "lavfi", "-i", "color=c=red:s=4x3",
+                "-frames:v", "1", destination,
+            ],
+            directory,
+            TimeSpan.FromMinutes(2),
+            CancellationToken.None);
+        Assert.True(result.ExitCode == 0, result.StandardError);
+        return destination;
+    }
+
+    private static string CreateLargeCoverPng(string directory)
+    {
+        string destination = Path.Combine(directory, "cover-large.png");
+        using var process = new ToolProcess();
+        ToolRunResult result = process.Run(
+            FfmpegFixture.Tools.FfmpegPath,
+            [
+                "-hide_banner", "-nostdin", "-v", "error", "-y",
+                "-f", "lavfi", "-i", "nullsrc=s=512x512,geq=random(1)*255:128:128",
+                "-frames:v", "1", destination,
+            ],
+            directory,
+            TimeSpan.FromMinutes(2),
+            CancellationToken.None);
+        Assert.True(result.ExitCode == 0, result.StandardError);
+        return destination;
+    }
+
+    private static void ProbeAttachedPicture(string partPath)
+    {
+        using var process = new ToolProcess();
+        ToolRunResult result = process.Run(
+            FfmpegFixture.Tools.FfprobePath,
+            [
+                "-hide_banner", "-v", "error",
+                "-show_entries", "stream=codec_name,codec_type:stream_disposition",
+                "-of", "json", partPath,
+            ],
+            Path.GetDirectoryName(partPath)!,
+            TimeSpan.FromMinutes(1),
+            CancellationToken.None);
+        Assert.True(result.ExitCode == 0, result.StandardError);
+        using JsonDocument document = JsonDocument.Parse(result.StandardOutput);
+        JsonElement[] streams = document.RootElement.GetProperty("streams").EnumerateArray().ToArray();
+        Assert.Equal(2, streams.Length);
+        Assert.Equal("opus", streams[0].GetProperty("codec_name").GetString());
+        Assert.Equal("png", streams[1].GetProperty("codec_name").GetString());
+        Assert.Equal(1, streams[1].GetProperty("disposition").GetProperty("attached_pic").GetInt32());
+
+        ToolRunResult decoded = process.Run(
+            FfmpegFixture.Tools.FfmpegPath,
+            ["-hide_banner", "-nostdin", "-v", "error", "-i", partPath, "-f", "null", "-"],
+            Path.GetDirectoryName(partPath)!,
+            TimeSpan.FromMinutes(1),
+            CancellationToken.None);
+        Assert.True(decoded.ExitCode == 0, decoded.StandardError);
+    }
+
     private static string CreatePaddedToneWav(
         string directory,
         string name,

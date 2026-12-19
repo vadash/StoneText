@@ -1,3 +1,4 @@
+using StoneText.App.Audio;
 using StoneText.App.Persistence;
 
 namespace StoneText.App.Workspace;
@@ -80,6 +81,49 @@ internal sealed class ConversionWorkTree
 
     /// <summary>The immutable conversion checkpoint: the one file that freezes the book.</summary>
     public string Snapshot => Path.Combine(Root, "snapshot.json");
+
+    /// <summary>
+    /// The plain cover file name for a cover whose bytes sniff to a known image type: the type
+    /// the bytes actually are decides the extension, so the name and the embedded picture agree
+    /// even when the package misdeclared its cover.
+    /// </summary>
+    public static string CoverFileName(byte[] imageBytes, string? declaredMediaType) =>
+        VorbisPicture.MediaTypeFor(imageBytes, declaredMediaType) switch
+        {
+            "image/png" => "cover.png",
+            "image/webp" => "cover.webp",
+            "image/gif" => "cover.gif",
+            _ => "cover.jpg",
+        };
+
+    /// <summary>
+    /// Writes the package cover into the tree root under its plain file name and returns that
+    /// name, the durable form the checkpoint stores. The tree root keeps the cover beside the
+    /// checkpoint, so a resume finds it after the source EPUB has moved.
+    /// </summary>
+    public string WriteCoverImage(byte[] imageBytes, string? declaredMediaType)
+    {
+        string fileName = CoverFileName(imageBytes, declaredMediaType);
+        AtomicFile.WriteAllBytesAtomic(Path.Combine(Root, fileName), imageBytes, overwrite: true);
+        return fileName;
+    }
+
+    /// <summary>
+    /// The absolute path of the cover a checkpoint names, or null when the name is not a plain
+    /// cover file in this tree. A checkpoint written before covers were copied into the tree
+    /// names the EPUB-internal path, which never resolves here and reads as no cover.
+    /// </summary>
+    public string? RecordedCover(string? relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath)
+            || !string.Equals(Path.GetFileName(relativePath), relativePath, StringComparison.Ordinal)
+            || !relativePath.StartsWith("cover.", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        string fullPath = Path.GetFullPath(Path.Combine(Root, relativePath));
+        return IsInside(Root, fullPath) && File.Exists(fullPath) ? fullPath : null;
+    }
 
     /// <summary>The unfinished-conversion record: the committed chunks plus the failure, if any.</summary>
     public string Recovery => Path.Combine(Root, "recovery.json");

@@ -16,7 +16,7 @@ namespace StoneText.App.Tests.Conversion;
 /// The real export workflow over the bundled FFmpeg: committed 24 kHz native MP3 chunks from the
 /// frozen snapshot become inspectable Ogg Opus parts on Windows. Every property asserted here is
 /// read back from the produced files with the bundled FFprobe/FFmpeg — container, codec, mono,
-/// numeric title and track number, no inherited source metadata, and a measured duration
+/// chapter title, album, track and tracktotal, no inherited source metadata, and a measured duration
 /// consistent with the parts' member chunks when the chain is off; a chained part carries the
 /// chain's own measured duration instead, because the frozen loudnorm stage pads it — never from
 /// the encoder's own claims.
@@ -25,7 +25,7 @@ namespace StoneText.App.Tests.Conversion;
 [Trait("Tier", "Slow")]
 public sealed class ExportRealAudioWorkflowTests
 {
-    private static readonly string[] PartTags = ["encoder", "title", "track"];
+    private static readonly string[] PartTags = ["album", "encoder", "title", "track", "tracktotal"];
 
     [Fact]
     public async Task Real_native_chunks_export_into_probe_verified_ogg_opus_parts_with_numeric_tags()
@@ -84,7 +84,9 @@ public sealed class ExportRealAudioWorkflowTests
             Assert.Equal(1, probed.Channels);
             Assert.Equal(48000, probed.SampleRate);
             Assert.True(probed.Duration > 0);
-            Assert.Equal(part.FileName[..^".opus".Length], probed.Title);
+            Assert.Equal("Ignored Heading", probed.Title);
+            Assert.Equal("Fixture Book", probed.Album);
+            Assert.Equal("2", probed.TrackTotal);
             Assert.Equal(expectedTrack.ToString(CultureInfo.InvariantCulture), probed.Track);
             Assert.All(probed.Tags.Keys, key => Assert.Contains(key, PartTags));
             Assert.DoesNotContain(probed.Tags.Keys, key => key.Contains("chapter", StringComparison.OrdinalIgnoreCase));
@@ -118,8 +120,8 @@ public sealed class ExportRealAudioWorkflowTests
     /// <summary>
     /// The export path over a book whose chunks come from two providers in two containers at once:
     /// the first chapter's part holds MP3 chunks from the Edge-shaped provider and a WAV chunk from
-    /// the PCM provider, yet the part still measures the sum of its members and carries only the
-    /// numeric title and track number. The mixed containers are proved from the committed native
+    /// the PCM provider, yet the part still measures the sum of its members and carries the frozen
+    /// player tags. The mixed containers are proved from the committed native
     /// audio and the recovery record, not from any command line.
     /// </summary>
     [Fact]
@@ -211,7 +213,9 @@ public sealed class ExportRealAudioWorkflowTests
             Assert.Equal("opus", probed.Codec);
             Assert.Equal(1, probed.Channels);
             Assert.Equal(48000, probed.SampleRate);
-            Assert.Equal(part.FileName[..^".opus".Length], probed.Title);
+            Assert.Equal("Ignored Heading", probed.Title);
+            Assert.Equal("Fixture Book", probed.Album);
+            Assert.Equal("2", probed.TrackTotal);
             Assert.Equal(expectedTrack.ToString(CultureInfo.InvariantCulture), probed.Track);
             Assert.Equal(expectedTrack, part.TrackNumber);
             Assert.All(probed.Tags.Keys, key => Assert.Contains(key, PartTags));
@@ -423,7 +427,9 @@ public sealed class ExportRealAudioWorkflowTests
             double.Parse(stream.GetProperty("duration").GetString()!, CultureInfo.InvariantCulture),
             tags.TryGetValue("title", out string? title) ? title : null,
             tags.TryGetValue("track", out string? track) ? track : null,
-            tags);
+            tags,
+            tags.TryGetValue("album", out string? album) ? album : null,
+            tags.TryGetValue("tracktotal", out string? trackTotal) ? trackTotal : null);
     }
 
     private static void AssertDecodes(string path)
@@ -446,5 +452,7 @@ public sealed class ExportRealAudioWorkflowTests
         double Duration,
         string? Title,
         string? Track,
-        IReadOnlyDictionary<string, string> Tags);
+        IReadOnlyDictionary<string, string> Tags,
+        string? Album = null,
+        string? TrackTotal = null);
 }

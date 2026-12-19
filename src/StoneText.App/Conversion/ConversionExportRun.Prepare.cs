@@ -24,11 +24,13 @@ internal sealed partial class ConversionExportRun
         if (Directory.Exists(_bookDirectory))
         {
             string metadataName = BookOutput.MetadataFileName(_bookFolderName);
+            string? coverName = ExpectedCoverFileName();
             foreach (string file in Directory.EnumerateFiles(_bookDirectory))
             {
                 string name = Path.GetFileName(file);
                 if (!_partsByName.ContainsKey(name)
                     && !string.Equals(name, metadataName, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(name, coverName, StringComparison.OrdinalIgnoreCase)
                     && !name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
                 {
                     throw new ConversionFailedException(
@@ -54,6 +56,8 @@ internal sealed partial class ConversionExportRun
                 }
             }
         }
+
+        CopyCoverImage();
 
         IReadOnlyList<RecoveryPart> recordedParts = _recovery.Parts;
         var checks = new PartCheck[recordedParts.Count];
@@ -108,6 +112,47 @@ internal sealed partial class ConversionExportRun
     private sealed record PartCheck(
         RecoveryPart Recorded, PlannedPart? Planned, string Path, bool Valid, Exception? Failure);
 
+    /// <summary>The plain cover file name this conversion's folder may hold, from the frozen
+    /// checkpoint; a checkpoint naming a package-internal path expects no cover file.</summary>
+    private string? ExpectedCoverFileName()
+    {
+        string? stored = _snapshot.Book.CoverImagePath;
+        return stored is not null
+            && string.Equals(Path.GetFileName(stored), stored, StringComparison.Ordinal)
+            && stored.StartsWith("cover.", StringComparison.OrdinalIgnoreCase)
+                ? stored
+                : null;
+    }
+
+    /// <summary>
+    /// Copies the work-tree cover beside the audio parts, where players discover it. The copy is
+    /// this conversion's own: identical bytes stay untouched on a resume, and different bytes are
+    /// replaced atomically from the frozen tree cover.
+    /// </summary>
+    private void CopyCoverImage()
+    {
+        string? source = CoverPathFor();
+        if (source is null)
+            return;
+        string destination = BookOutput.CoverPath(
+            _booksParent, _bookFolderName, Path.GetFileName(source));
+        try
+        {
+            EnsureBookDirectory();
+            byte[] bytes = File.ReadAllBytes(source);
+            if (File.Exists(destination)
+                && File.ReadAllBytes(destination).AsSpan().SequenceEqual(bytes))
+                return;
+            AtomicFile.WriteAllBytesAtomic(destination, bytes, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ConversionFailedException(
+                ConversionStage.Export,
+                $"The cover image could not be copied into the book folder: {ex.Message}");
+        }
+    }
+
     private string EnsureBookDirectory()
     {
         lock (_lock)
@@ -148,7 +193,10 @@ internal sealed partial class ConversionExportRun
         EncodedPart inspected;
         try
         {
-            inspected = _encoder.Inspect(path, planned.FileStem, planned.TrackNumber, _cancellation);
+            inspected = _encoder.Inspect(
+                path,
+                TagExpectationFor(_chaptersBySpine[planned.SpineIndex], planned),
+                _cancellation);
         }
         catch (Exception ex) when (ex is OpusEncodingException or FfmpegUnavailableException)
         {

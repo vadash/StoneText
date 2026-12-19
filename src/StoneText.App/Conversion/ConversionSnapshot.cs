@@ -2,6 +2,7 @@ using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 
 namespace StoneText.App.Conversion;
 
@@ -48,7 +49,10 @@ internal sealed record ConversionSnapshot(
     /// Freezes one conversion. The cast round is the round the workflow reached, recorded beside
     /// the assignments it planned, so a resume replays that frozen cast and never recasts. The
     /// checkpoint keeps the current schema version because the round is additive: a snapshot whose
-    /// JSON lacks it loads as round 0, which is how a pre-v4 checkpoint resumes.
+    /// JSON lacks it loads as round 0, which is how a pre-v4 checkpoint resumes. A book with no
+    /// declared title freezes under its file stem, and a cover freezes under the plain work-tree
+    /// file name its bytes sniff to, never the EPUB-internal path, so both survive the source
+    /// EPUB moving away.
     /// </summary>
     public static ConversionSnapshot Create(
         ImportResult import,
@@ -109,11 +113,13 @@ internal sealed record ConversionSnapshot(
                 import.OriginalFileName,
                 import.BookStem,
                 import.SourceSha256,
-                import.BookTitle,
+                string.IsNullOrWhiteSpace(import.BookTitle) ? import.BookStem : import.BookTitle,
                 import.Author,
                 import.Language,
                 import.Publisher,
-                import.CoverImagePath,
+                import.CoverBytes is { Length: > 0 } coverBytes
+                    ? ConversionWorkTree.CoverFileName(coverBytes, import.CoverMediaType)
+                    : null,
                 import.CoverMediaType),
             new SnapshotRevisions(
                 ExtractionRevision,

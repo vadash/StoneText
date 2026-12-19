@@ -176,6 +176,20 @@ public sealed partial class BookWorkflow
             SetConversionStage(
                 ConversionStage.Checkpoint, widths, completed: 0, total: chunks.Count);
 
+            if (import.CoverBytes is { Length: > 0 } coverBytes)
+            {
+                try
+                {
+                    import.Tree.WriteCoverImage(coverBytes, import.CoverMediaType);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new ConversionFailedException(
+                        ConversionStage.Checkpoint,
+                        $"The cover image could not be copied into the conversion work tree: {ex.Message}");
+                }
+            }
+
             ConversionSnapshot snapshot = ConversionSnapshot.Create(
                 import, analysis, chunks, readiness, cast.Roles,
                 role => cast.StateOf(role)?.Assignment,

@@ -464,8 +464,37 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal("Meta Author", book.GetProperty("author").GetString());
         Assert.Equal("de", book.GetProperty("language").GetString());
         Assert.Equal("Meta Publisher", book.GetProperty("publisher").GetString());
-        Assert.Equal("OEBPS/Images/cover.png", book.GetProperty("cover_image_path").GetString());
+        Assert.Equal("cover.png", book.GetProperty("cover_image_path").GetString());
         Assert.Equal("image/png", book.GetProperty("cover_media_type").GetString());
+        Assert.Equal(
+            System.Text.Encoding.UTF8.GetBytes("meta-cover-bytes"),
+            File.ReadAllBytes(Path.Combine(retained.CopyRoot, "cover.png")));
+    }
+
+    [Fact]
+    public async Task A_book_without_a_title_falls_back_to_the_book_stem_in_the_checkpoint()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-book-title-fallback");
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            provider,
+            bookBuilder: builder => builder
+                .WithMetadata("", "urn:uuid:no-title-snapshot", author: "Anon Author")
+                .AddChapter("Text/ch01.xhtml", ReadyBook.ChapterOne)
+                .AddChapter("Text/ch02.xhtml", ReadyBook.ChapterTwo)
+                .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml"));
+
+        using var retained = new WorkTreeCapture(
+            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
+        await ready.Workflow.StartConversionAsync(CancellationToken.None, retained.AtFinalized);
+
+        using JsonDocument document = JsonDocument.Parse(
+            File.ReadAllBytes(ConversionWorkTree.Open(retained.CopyRoot).Snapshot));
+        JsonElement book = document.RootElement.GetProperty("book");
+        Assert.Equal("ready", book.GetProperty("book_title").GetString());
+        Assert.Equal("Anon Author", book.GetProperty("author").GetString());
     }
 
     [Fact]

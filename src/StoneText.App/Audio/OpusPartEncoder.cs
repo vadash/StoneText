@@ -51,6 +51,32 @@ internal sealed record PartEncodingRequest(
 
     /// <summary>The integrated loudness target in LUFS for loudnorm.</summary>
     public double TargetLoudnessLufs { get; init; } = OutputPolicy.DefaultTargetLoudnessLufs;
+
+    /// <summary>The book title written as the player album tag; null writes no album.</summary>
+    public string? Album { get; init; }
+
+    /// <summary>The book author written as the player artist tag; null writes no artist.</summary>
+    public string? Artist { get; init; }
+
+    /// <summary>
+    /// The human-readable chapter title, already carrying its <c>(Part X/Y)</c> suffix when the
+    /// chapter split into several parts. Null keeps <see cref="Title"/>, the numeric file stem,
+    /// as the player title, so a book without chapter titles keeps its numeric titles.
+    /// </summary>
+    public string? ChapterTitle { get; init; }
+
+    /// <summary>The whole-book part count written as the player tracktotal tag; null writes none.</summary>
+    public int? TrackTotal { get; init; }
+
+    /// <summary>The cover image file embedded as the part picture; null embeds no picture.</summary>
+    public string? CoverImagePath { get; init; }
+
+    /// <summary>The cover image media type when the package declared one; the bytes are sniffed first.</summary>
+    public string? CoverMediaType { get; init; }
+
+    /// <summary>The player title this request writes: the chapter title when present, else the numeric stem.</summary>
+    internal string EffectiveTitle =>
+        string.IsNullOrWhiteSpace(ChapterTitle) ? Title : ChapterTitle.Trim();
 }
 
 /// <summary>The measured result of one encoded part: what the container declares, not what was requested.</summary>
@@ -64,6 +90,19 @@ internal sealed record EncodedPart(
     IReadOnlyDictionary<string, string> Tags);
 
 /// <summary>
+/// What a recorded part must declare to be reused: the player tags its encode wrote. A part
+/// written before a tag existed fails inspection and is re-encoded, so a resumed book gains the
+/// tags its frozen snapshot now names.
+/// </summary>
+internal sealed record PartTagExpectation(
+    string Title,
+    int TrackNumber,
+    string? Album = null,
+    string? Artist = null,
+    int? TrackTotal = null,
+    bool ExpectCover = false);
+
+/// <summary>
 /// The export encoder seam. The production binding is <see cref="BundledOpusPartEncoder"/>; the
 /// behavioral tests bind a recording encoder so the workflow seam needs no process spawn.
 /// </summary>
@@ -75,7 +114,7 @@ internal interface IOpusPartEncoder : IDisposable
     /// Inspects an existing part without re-encoding it: the declared format, the measured
     /// duration, and the player-visible tags a resumed export must find before reusing it.
     /// </summary>
-    EncodedPart Inspect(string path, string expectedTitle, int expectedTrack, CancellationToken cancellation);
+    EncodedPart Inspect(string path, PartTagExpectation expected, CancellationToken cancellation);
 }
 
 /// <summary>
@@ -92,8 +131,11 @@ internal interface IOpusPartEncoder : IDisposable
 /// parameters and then reported success while dropping samples from the rest (#61). libopus
 /// encodes that one output stream once: mono, VBR on, the frozen nominal bitrate and compression
 /// level, application audio, and no min/max rate or thread tuning. Metadata starts empty, so no
-/// inherited chapter or EPUB tag survives; only the numeric title and a consecutive track number
-/// are written. The result is probed with the bundled FFprobe before it can be committed.
+/// inherited chapter or EPUB tag survives; the requested player tags (human title, album,
+/// artist, track, tracktotal, and the cover picture as a Vorbis-comment
+/// <c>METADATA_BLOCK_PICTURE</c>) travel in an ffmetadata file beside the graph, never on the
+/// command line, so a large cover cannot reach the Windows command-line limit. The result is
+/// probed with the bundled FFprobe before it can be committed.
 /// </summary>
 internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncoder
 {
@@ -115,6 +157,12 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
             if (!File.Exists(source))
                 throw new OpusEncodingException($"A committed chunk is missing before export: {source}");
         }
+        if (!string.IsNullOrWhiteSpace(request.CoverImagePath)
+            && (!File.Exists(request.CoverImagePath) || new FileInfo(request.CoverImagePath).Length == 0))
+        {
+            throw new OpusEncodingException(
+                $"The cover image is missing or empty before export: {request.CoverImagePath}");
+        }
 
         Directory.CreateDirectory(request.WorkDirectory);
         string fileName = Path.GetFileName(request.DestinationPath);
@@ -127,12 +175,15 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         string graphToken = Guid.NewGuid().ToString("N");
         string graphPath = FilterGraphPath(request.WorkDirectory, request.DestinationPath, graphToken);
         string analysisGraphPath = AnalysisGraphPath(request.WorkDirectory, request.DestinationPath, graphToken);
+        string metadataPath = MetadataFilePath(graphPath);
         try
         {
             if (request.TwoPassLoudnorm && TryMeasure(request, analysisGraphPath, cancellation, out LoudnormMeasurement? measurement))
                 WriteLinearFilterGraph(graphPath, request, measurement!);
             else
                 WriteFilterGraph(graphPath, request);
+            if (HasExtendedMetadata(request))
+                WriteMetadataFile(request, metadataPath);
             RunEncode(request, graphPath, cancellation);
             EncodedPart measured = Probe(request.DestinationPath, cancellation);
             AssertMatchesPolicy(measured, request);
@@ -148,13 +199,14 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         {
             DeleteGraph(graphPath);
             DeleteGraph(analysisGraphPath);
+            DeleteGraph(metadataPath);
         }
     }
 
-    public EncodedPart Inspect(string path, string expectedTitle, int expectedTrack, CancellationToken cancellation)
+    public EncodedPart Inspect(string path, PartTagExpectation expected, CancellationToken cancellation)
     {
         EncodedPart measured = Probe(path, cancellation);
-        AssertDeclaredTags(measured, expectedTitle, expectedTrack);
+        AssertDeclaredTags(measured, expected);
         return measured;
     }
 
@@ -326,26 +378,108 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     /// head, every ordered source, the filter-graph script, and the output settings. The export
     /// planner measures this same vector, so a split decision mirrors what will actually spawn.
     /// </summary>
-    internal static List<string> EncodeArguments(PartEncodingRequest request, string graphPath) =>
-    [
-        "-hide_banner",
-        "-nostdin",
-        "-y",
-        .. request.SourceAudioPaths.SelectMany(source => new[] { "-i", Path.GetFullPath(source) }),
-        "-/filter_complex", Path.GetFullPath(graphPath),
-        "-map", "[out]",
-        "-map_metadata", "-1",
-        "-c:a", "libopus",
-        "-b:a", request.NominalBitrateBps.ToString(CultureInfo.InvariantCulture),
-        "-vbr", "on",
-        "-ac", "1",
-        "-compression_level", request.CompressionLevel.ToString(CultureInfo.InvariantCulture),
-        "-application", "audio",
-        "-metadata", "title=" + request.Title,
-        "-metadata", "track=" + request.TrackNumber.ToString(CultureInfo.InvariantCulture),
-        "-f", "ogg",
-        request.DestinationPath,
-    ];
+    internal static List<string> EncodeArguments(PartEncodingRequest request, string graphPath)
+    {
+        bool extended = HasExtendedMetadata(request);
+        var arguments = new List<string>
+        {
+            "-hide_banner",
+            "-nostdin",
+            "-y",
+        };
+        arguments.AddRange(request.SourceAudioPaths.SelectMany(source => new[] { "-i", Path.GetFullPath(source) }));
+        arguments.Add("-/filter_complex");
+        arguments.Add(Path.GetFullPath(graphPath));
+        if (extended)
+        {
+            arguments.Add("-f");
+            arguments.Add("ffmetadata");
+            arguments.Add("-i");
+            arguments.Add(Path.GetFullPath(MetadataFilePath(graphPath)));
+        }
+        arguments.Add("-map");
+        arguments.Add("[out]");
+        arguments.Add("-map_metadata");
+        arguments.Add(extended
+            ? request.SourceAudioPaths.Count.ToString(CultureInfo.InvariantCulture)
+            : "-1");
+        arguments.Add("-c:a");
+        arguments.Add("libopus");
+        arguments.Add("-b:a");
+        arguments.Add(request.NominalBitrateBps.ToString(CultureInfo.InvariantCulture));
+        arguments.Add("-vbr");
+        arguments.Add("on");
+        arguments.Add("-ac");
+        arguments.Add("1");
+        arguments.Add("-compression_level");
+        arguments.Add(request.CompressionLevel.ToString(CultureInfo.InvariantCulture));
+        arguments.Add("-application");
+        arguments.Add("audio");
+        if (!extended)
+        {
+            arguments.Add("-metadata");
+            arguments.Add("title=" + request.Title);
+            arguments.Add("-metadata");
+            arguments.Add("track=" + request.TrackNumber.ToString(CultureInfo.InvariantCulture));
+        }
+        arguments.Add("-f");
+        arguments.Add("ogg");
+        arguments.Add(request.DestinationPath);
+        return arguments;
+    }
+
+    /// <summary>
+    /// Whether this request carries player tags beyond the numeric title and track. Those tags
+    /// travel in the ffmetadata file, so they never lengthen the spawned command line beyond the
+    /// one fixed metadata input; a part with none keeps the plain numeric-title vector.
+    /// </summary>
+    internal static bool HasExtendedMetadata(PartEncodingRequest request) =>
+        !string.IsNullOrWhiteSpace(request.Album)
+        || !string.IsNullOrWhiteSpace(request.Artist)
+        || !string.IsNullOrWhiteSpace(request.ChapterTitle)
+        || request.TrackTotal.HasValue
+        || !string.IsNullOrWhiteSpace(request.CoverImagePath);
+
+    /// <summary>
+    /// The ffmetadata file beside one encode's filter graph: the graph stem with its extension
+    /// swapped, so the planner derives the same path the encode spawns with.
+    /// </summary>
+    internal static string MetadataFilePath(string graphPath) => Path.ChangeExtension(graphPath, "ffmeta");
+
+    /// <summary>
+    /// Writes the player tags of one part as an ffmetadata document: the effective title, the
+    /// album and artist when present, the track and tracktotal, and the cover as a base64 FLAC
+    /// picture block. Values escape the ffmetadata separators so a title carrying them cannot
+    /// break out of its line.
+    /// </summary>
+    internal static void WriteMetadataFile(PartEncodingRequest request, string path)
+    {
+        var lines = new List<string> { ";FFMETADATA1", "title=" + EscapeMetadata(request.EffectiveTitle) };
+        if (!string.IsNullOrWhiteSpace(request.Album))
+            lines.Add("album=" + EscapeMetadata(request.Album.Trim()));
+        if (!string.IsNullOrWhiteSpace(request.Artist))
+            lines.Add("artist=" + EscapeMetadata(request.Artist.Trim()));
+        lines.Add("track=" + request.TrackNumber.ToString(CultureInfo.InvariantCulture));
+        if (request.TrackTotal is { } trackTotal)
+            lines.Add("tracktotal=" + trackTotal.ToString(CultureInfo.InvariantCulture));
+        if (!string.IsNullOrWhiteSpace(request.CoverImagePath))
+        {
+            byte[] cover = File.ReadAllBytes(request.CoverImagePath);
+            lines.Add(
+                "METADATA_BLOCK_PICTURE="
+                + Convert.ToBase64String(VorbisPicture.Build(cover, request.CoverMediaType)));
+        }
+        File.WriteAllLines(path, lines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    }
+
+    private static string EscapeMetadata(string value) => value
+        .Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace("=", "\\=", StringComparison.Ordinal)
+        .Replace(";", "\\;", StringComparison.Ordinal)
+        .Replace("#", "\\#", StringComparison.Ordinal)
+        .Replace("\r\n", "\\n", StringComparison.Ordinal)
+        .Replace("\r", "\\n", StringComparison.Ordinal)
+        .Replace("\n", "\\n", StringComparison.Ordinal);
 
     private void RunEncode(PartEncodingRequest request, string graphPath, CancellationToken cancellation)
     {
@@ -366,7 +500,7 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
             [
                 "-hide_banner",
                 "-v", "error",
-                "-show_entries", "stream=codec_name,channels,sample_rate,duration:stream_tags",
+                "-show_entries", "stream=codec_name,channels,sample_rate,duration:stream_tags:stream_disposition",
                 "-show_entries", "format=format_name,duration",
                 "-of", "json",
                 path,
@@ -407,6 +541,22 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
                 {
                     if (property.Value.ValueKind == JsonValueKind.String)
                         tags[property.Name] = property.Value.GetString() ?? "";
+                }
+            }
+            if (!tags.ContainsKey("metadata_block_picture")
+                && root.TryGetProperty("streams", out JsonElement allStreams)
+                && allStreams.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement extra in allStreams.EnumerateArray().Skip(1))
+                {
+                    if (extra.TryGetProperty("disposition", out JsonElement disposition)
+                        && disposition.TryGetProperty("attached_pic", out JsonElement attachedPic)
+                        && attachedPic.ValueKind == JsonValueKind.Number
+                        && attachedPic.GetInt32() == 1)
+                    {
+                        tags["metadata_block_picture"] = ReadString(extra, "codec_name");
+                        break;
+                    }
                 }
             }
 
@@ -457,30 +607,76 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         if (measured.DurationSeconds <= 0)
             throw new OpusEncodingException("The encoded part has no positive duration.");
 
-        AssertDeclaredTags(measured, request.Title, request.TrackNumber);
+        AssertDeclaredTags(measured, ExpectationOf(request));
     }
 
-    private static void AssertDeclaredTags(EncodedPart measured, string expectedTitle, int expectedTrack)
+    internal static PartTagExpectation ExpectationOf(PartEncodingRequest request) => new(
+        request.EffectiveTitle,
+        request.TrackNumber,
+        string.IsNullOrWhiteSpace(request.Album) ? null : request.Album.Trim(),
+        string.IsNullOrWhiteSpace(request.Artist) ? null : request.Artist.Trim(),
+        request.TrackTotal,
+        !string.IsNullOrWhiteSpace(request.CoverImagePath));
+
+    private static void AssertDeclaredTags(EncodedPart measured, PartTagExpectation expected)
     {
         foreach (string key in measured.Tags.Keys)
         {
             if (!string.Equals(key, "encoder", StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(key, "title", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(key, "track", StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(key, "track", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(key, "album", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(key, "artist", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(key, "tracktotal", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(key, "metadata_block_picture", StringComparison.OrdinalIgnoreCase))
             {
                 throw new OpusEncodingException($"The encoded part carries an unexpected player tag '{key}'.");
             }
         }
-        if (!measured.Tags.TryGetValue("title", out string? title)
-            || !string.Equals(title, expectedTitle, StringComparison.Ordinal))
+        RequireTag(measured, "title", expected.Title);
+        RequireTag(
+            measured,
+            "track",
+            expected.TrackNumber.ToString(CultureInfo.InvariantCulture));
+        RequireOptionalTag(measured, "album", expected.Album);
+        RequireOptionalTag(measured, "artist", expected.Artist);
+        RequireOptionalTag(
+            measured,
+            "tracktotal",
+            expected.TrackTotal?.ToString(CultureInfo.InvariantCulture));
+        bool hasPicture = measured.Tags.TryGetValue("metadata_block_picture", out string? picture)
+            && !string.IsNullOrEmpty(picture);
+        if (expected.ExpectCover && !hasPicture)
         {
-            throw new OpusEncodingException($"The encoded part title is '{title ?? "<missing>"}'; expected '{expectedTitle}'.");
+            throw new OpusEncodingException("The encoded part carries no cover picture; expected the book cover.");
         }
-        if (!measured.Tags.TryGetValue("track", out string? track)
-            || track != expectedTrack.ToString(CultureInfo.InvariantCulture))
+        if (!expected.ExpectCover && hasPicture)
+        {
+            throw new OpusEncodingException("The encoded part carries a cover picture; expected none.");
+        }
+    }
+
+    private static void RequireTag(EncodedPart measured, string key, string expectedValue)
+    {
+        if (!measured.Tags.TryGetValue(key, out string? actual)
+            || !string.Equals(actual, expectedValue, StringComparison.Ordinal))
         {
             throw new OpusEncodingException(
-                $"The encoded part track is '{track ?? "<missing>"}'; expected {expectedTrack}.");
+                $"The encoded part {key} is '{actual ?? "<missing>"}'; expected '{expectedValue}'.");
         }
+    }
+
+    private static void RequireOptionalTag(EncodedPart measured, string key, string? expectedValue)
+    {
+        if (expectedValue is null)
+        {
+            if (measured.Tags.TryGetValue(key, out string? unexpected))
+            {
+                throw new OpusEncodingException(
+                    $"The encoded part {key} is '{unexpected}'; expected no {key} tag.");
+            }
+            return;
+        }
+        RequireTag(measured, key, expectedValue);
     }
 }
