@@ -424,7 +424,7 @@ internal static partial class SynthesisChunkPlanner
 
             int fittingEnd = LargestFittingEnd(text, start, limitEnd, limit, measure);
             int split = SplitBoundary(text, start, fittingEnd);
-            if (split <= start)
+            if (split <= start || !measure.Fits(text, start, split, limit))
                 split = fittingEnd > start ? fittingEnd : AdvanceOneScalar(text, start, end);
             yield return (start, split);
             start = split;

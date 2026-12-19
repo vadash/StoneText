@@ -91,6 +91,11 @@ internal sealed class PreviewStore(
         try
         {
             PronunciationLexicon active = ActiveLexicon();
+            if (!string.Equals(active.ContentSha256, voice.Key.LexiconSha256, StringComparison.Ordinal))
+            {
+                throw new BootstrapFailedException(
+                    "The pronunciation lexicon changed while the preview was being recorded; try again.");
+            }
             provider.Synthesize(
                 new TtsSynthesisRequest(
                     voice.Voice,
