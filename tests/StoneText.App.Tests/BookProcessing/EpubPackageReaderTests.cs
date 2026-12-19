@@ -185,6 +185,60 @@ public sealed class EpubPackageReaderTests
     }
 
     [Fact]
+    public void Read_moves_emphasis_whitespace_outside_the_stars()
+    {
+        string text = ExtractText("epub-package-emphasis-whitespace",
+            "<p>He saw <em> text </em> here.</p><p><em>I've unlocked a skill! </em>rejoiced Han.</p>");
+
+        Assert.Equal("Chapter 1\n\nHe saw *text* here.\n\n*I've unlocked a skill!* rejoiced Han.", text);
+    }
+
+    [Fact]
+    public void Read_does_not_double_or_wrap_whitespace_only_emphasis()
+    {
+        string text = ExtractText("epub-package-emphasis-nested",
+            "<p><em>outer <i>inner</i></em></p><p>foo<em> </em>bar and <em>word</em>!</p>");
+
+        Assert.Equal("Chapter 1\n\n*outer inner*\n\nfoo bar and *word*!", text);
+    }
+
+    [Fact]
+    public void Read_moves_emphasis_whitespace_outside_the_stars_inside_pre()
+    {
+        string text = ExtractText("epub-package-pre-emphasis-whitespace",
+            "<pre>first <em> quiet </em> line</pre><pre>a <em>outer <i>inner</i> </em> b</pre>");
+
+        Assert.Equal("Chapter 1\n\nfirst *quiet* line\n\na *outer inner* b", text);
+    }
+
+    [Fact]
+    public void Read_strips_invisible_format_private_use_and_control_characters()
+    {
+        string text = ExtractText("epub-package-invisible",
+            "<p>***&#x200B;</p><p>Is&#x2019;Bheuv&#x014D;&#x200C;Kvel foo&#x100000;bar a&#xFEFF;b c&#x2060;d e&#x7F;f</p><p>Real words follow here.</p>");
+
+        Assert.Equal(
+            "Chapter 1\n\n***\n\nIs\u2019Bheuv\u014DKvel foobar ab cd ef\n\nReal words follow here.",
+            text);
+    }
+
+    [Fact]
+    public void Read_skips_raw_url_anchor_text_but_keeps_prose_anchor_text()
+    {
+        string text = ExtractText("epub-package-raw-url-anchor",
+            "<p>Kiymetl<a href=\"https://i.ibb.co/HP35QZv/Kiymetl.png\">https://i.ibb.co/HP35QZv/Kiymetl.png</a> next</p>"
+            + "<p>Kiymetl<a href=\"https://example.com/plate.png\">https://example.com/plate.png</a>next</p>"
+            + "<p>See <a href=\"https://example.com\">https://example.com</a>.</p>"
+            + "<p>See <a href=\"https://example.com\">the guild charter</a>.</p>"
+            + "<p>Visit <a href=\"https://example.com\">www.example.com</a> or <a href=\"mailto:author@example.com\">mailto:author@example.com</a> today</p>"
+            + "<pre>Kiymetl<a href=\"https://example.com/plate.png\">https://example.com/plate.png</a>next</pre>");
+
+        Assert.Equal(
+            "Chapter 1\n\nKiymetl next\n\nKiymetl next\n\nSee.\n\nSee the guild charter.\n\nVisit or today\n\nKiymetl next",
+            text);
+    }
+
+    [Fact]
     public void Read_skips_an_illustration_only_chapter()
     {
         string root = WorkPaths.NewCaseDirectory("epub-package-illustration");
@@ -218,6 +272,23 @@ public sealed class EpubPackageReaderTests
         Assert.Null(package.Title);
         Assert.Empty(package.Chapters);
         Assert.Empty(package.TocEntries);
+    }
+
+    private static string ExtractText(string caseName, string body)
+    {
+        string root = WorkPaths.NewCaseDirectory(caseName);
+        string epubPath = EpubBuilder.Book()
+            .AddRawDocument("Text/ch01.xhtml",
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+                + "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Ignored</title></head><body><h1>Chapter 1</h1>"
+                + body
+                + "</body></html>")
+            .SetSpineOrder("Text/ch01.xhtml")
+            .Build(root, "book.epub");
+
+        EpubPackage package = EpubPackageReader.Read(epubPath);
+
+        return Assert.Single(package.Chapters).Text;
     }
 
     private static void SetTocTitles(string epubPath, IReadOnlyList<string> titles)

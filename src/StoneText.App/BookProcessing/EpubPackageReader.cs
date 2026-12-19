@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Globalization;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -383,6 +384,8 @@ internal static class EpubPackageReader
             return null;
         var blocks = new List<string>();
         var current = new StringBuilder();
+        bool pendingSpace = false;
+        int italicDepth = 0;
         string? headingTitle = null;
         int headingBlockIndex = -1;
         Walk(body);
@@ -409,7 +412,17 @@ internal static class EpubPackageReader
         void Walk(XElement element)
         {
             if (IsSkipped(element))
+            {
+                if (IsRawUrlAnchor(element))
+                {
+                    while (current.Length > 0 && current[^1] == ' ')
+                        current.Length--;
+                    pendingSpace = true;
+                }
+
                 return;
+            }
+
             string local = element.Name.LocalName;
             if (local == "hr")
             {
@@ -426,11 +439,17 @@ internal static class EpubPackageReader
 
             if (local is "em" or "i")
             {
-                if (string.IsNullOrWhiteSpace(element.Value))
-                    return;
-                current.Append('*');
-                WalkChildren(element);
-                current.Append('*');
+                if (italicDepth == 0)
+                {
+                    int italicStart = current.Length;
+                    italicDepth++;
+                    WalkChildren(element);
+                    italicDepth--;
+                    WrapItalic(current, italicStart);
+                }
+                else
+                    WalkChildren(element);
+
                 return;
             }
 
@@ -491,31 +510,40 @@ internal static class EpubPackageReader
             }
         }
 
-        void AppendPre(XElement element, StringBuilder builder)
+        void AppendPre(XElement element, StringBuilder builder, int italicDepth = 0)
         {
             foreach (XNode node in element.Nodes())
             {
                 switch (node)
                 {
                     case XText text:
-                        builder.Append(text.Value);
+                        foreach (Rune rune in text.Value.EnumerateRunes())
+                            if (!IsInvisible(rune))
+                                builder.Append(rune);
+
                         break;
                     case XElement child when IsSkipped(child):
+                        if (IsRawUrlAnchor(child) && builder.Length > 0
+                            && !char.IsWhiteSpace(builder[^1]))
+                            builder.Append(' ');
+
                         break;
                     case XElement child when child.Name.LocalName == "br":
                         builder.Append('\n');
                         break;
                     case XElement child when child.Name.LocalName is "em" or "i":
-                        if (!string.IsNullOrWhiteSpace(child.Value))
+                        if (italicDepth == 0)
                         {
-                            builder.Append('*');
-                            AppendPre(child, builder);
-                            builder.Append('*');
+                            int italicStart = builder.Length;
+                            AppendPre(child, builder, italicDepth + 1);
+                            WrapItalic(builder, italicStart);
                         }
+                        else
+                            AppendPre(child, builder, italicDepth);
 
                         break;
                     case XElement child:
-                        AppendPre(child, builder);
+                        AppendPre(child, builder, italicDepth);
                         break;
                 }
             }
@@ -531,16 +559,23 @@ internal static class EpubPackageReader
 
         void AppendInline(string text)
         {
-            foreach (char character in text)
+            foreach (Rune rune in text.EnumerateRunes())
             {
-                if (char.IsWhiteSpace(character))
+                if (IsInvisible(rune))
+                    continue;
+                bool separate = pendingSpace && !Rune.IsWhiteSpace(rune);
+                pendingSpace = false;
+                if (separate && current.Length > 0 && current[^1] is not (' ' or '\n')
+                    && !(rune.Value <= char.MaxValue && char.IsPunctuation((char)rune.Value)))
+                    current.Append(' ');
+                if (Rune.IsWhiteSpace(rune))
                 {
                     if (current.Length > 0 && current[^1] is not (' ' or '\n'))
                         current.Append(' ');
                 }
                 else
                 {
-                    current.Append(character);
+                    current.Append(rune);
                 }
             }
         }
@@ -552,25 +587,26 @@ internal static class EpubPackageReader
         }
     }
 
-    private static bool HasReadableBody(List<string> blocks, int headingBlockIndex)
-    {
-        for (int index = 0; index < blocks.Count; index++)
-        {
-            if (index == headingBlockIndex)
-                continue;
-            foreach (char character in blocks[index])
-            {
-                if (char.IsLetterOrDigit(character))
-                    return true;
-            }
-        }
+    private static bool HasReadableBody(List<string> blocks, int headingBlockIndex) =>
+        blocks.Where((_, index) => index != headingBlockIndex)
+            .Any(block => block.Any(char.IsLetterOrDigit));
 
-        return false;
+    private static readonly string[] RawUrlPrefixes = ["http://", "https://", "www.", "mailto:"];
+
+    private static bool IsRawUrlAnchor(XElement element)
+    {
+        if (element.Name.LocalName != "a" || element.Attribute("href") is null)
+            return false;
+        string text = Collapse(element.Value);
+        return !text.Contains(' ')
+            && RawUrlPrefixes.Any(prefix => text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool IsSkipped(XElement element)
     {
         string local = element.Name.LocalName;
+        if (IsRawUrlAnchor(element))
+            return true;
         if (local is "script" or "style" or "nav" or "img" or "image" or "svg" or "video"
             or "audio" or "source" or "track" or "map" or "object" or "embed" or "iframe")
             return true;
@@ -591,6 +627,22 @@ internal static class EpubPackageReader
 
         return false;
     }
+
+    private static void WrapItalic(StringBuilder builder, int start)
+    {
+        int innerStart = start;
+        while (innerStart < builder.Length && char.IsWhiteSpace(builder[innerStart]))
+            innerStart++;
+        int innerEnd = builder.Length;
+        while (innerEnd > innerStart && char.IsWhiteSpace(builder[innerEnd - 1]))
+            innerEnd--;
+        if (innerStart < innerEnd)
+            builder.Insert(innerEnd, '*').Insert(innerStart, '*');
+    }
+
+    private static bool IsInvisible(Rune rune) =>
+        Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format or UnicodeCategory.PrivateUse
+        || (Rune.GetUnicodeCategory(rune) == UnicodeCategory.Control && !Rune.IsWhiteSpace(rune));
 
     private static bool IsBlock(string localName) =>
         localName is "p" or "div" or "section" or "article" or "blockquote" or "ul" or "ol" or "dl"
@@ -627,23 +679,23 @@ internal static class EpubPackageReader
         Tokens(element.Attributes()
             .FirstOrDefault(attribute => attribute.Name.LocalName == "type")?.Value);
 
-    private static string[] Tokens(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return [];
-        return value.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(token => token.Trim().ToLowerInvariant())
-            .Where(token => token.Length > 0)
-            .ToArray();
-    }
+    private static string[] Tokens(string? value) =>
+        string.IsNullOrWhiteSpace(value)
+            ? []
+            : value.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(token => token.Trim().ToLowerInvariant())
+                .Where(token => token.Length > 0)
+                .ToArray();
 
     private static string Collapse(string text)
     {
         var collapsed = new StringBuilder(text.Length);
         bool pendingSpace = false;
-        foreach (char character in text)
+        foreach (Rune rune in text.EnumerateRunes())
         {
-            if (char.IsWhiteSpace(character))
+            if (IsInvisible(rune))
+                continue;
+            if (Rune.IsWhiteSpace(rune))
             {
                 pendingSpace = collapsed.Length > 0;
             }
@@ -652,7 +704,7 @@ internal static class EpubPackageReader
                 if (pendingSpace)
                     collapsed.Append(' ');
                 pendingSpace = false;
-                collapsed.Append(character);
+                collapsed.Append(rune);
             }
         }
 
@@ -666,34 +718,24 @@ internal static class EpubPackageReader
         foreach (string line in lines)
             normalized.Add(Collapse(line));
         int start = 0;
-        while (start < normalized.Count && normalized[start].Length == 0)
-            start++;
+        while (start < normalized.Count && normalized[start].Length == 0) start++;
         int end = normalized.Count;
-        while (end > start && normalized[end - 1].Length == 0)
-            end--;
+        while (end > start && normalized[end - 1].Length == 0) end--;
         return string.Join("\n", normalized.GetRange(start, end - start));
     }
 
-    private static string MediaTypeFor(string href)
-    {
-        if (href.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
-            return "image/png";
-        if (href.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
-            || href.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase))
-            return "image/jpeg";
-        if (href.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
-            return "image/gif";
-        if (href.EndsWith(".webp", StringComparison.OrdinalIgnoreCase))
-            return "image/webp";
-        if (href.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
-            return "image/svg+xml";
-        if (href.EndsWith(".xhtml", StringComparison.OrdinalIgnoreCase))
-            return "application/xhtml+xml";
-        if (href.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
-            || href.EndsWith(".htm", StringComparison.OrdinalIgnoreCase))
-            return "text/html";
-        return "application/octet-stream";
-    }
+    private static string MediaTypeFor(string href) =>
+        Path.GetExtension(href).ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            ".svg" => "image/svg+xml",
+            ".xhtml" => "application/xhtml+xml",
+            ".html" or ".htm" => "text/html",
+            _ => "application/octet-stream",
+        };
 
     private static XDocument Load(ZipArchiveEntry entry)
     {

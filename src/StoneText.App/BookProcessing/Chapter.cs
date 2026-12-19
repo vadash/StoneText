@@ -41,6 +41,15 @@ public sealed class Chapter
         "acknowledgements",
         "glossary",
         "index",
+        "information",
+        "synopsis",
+        "author's note",
+        "author note",
+        "authors' note",
+        "translator's note",
+        "translator note",
+        "cover",
+        "cover page",
     ];
 
     private static readonly HashSet<string> ExcludedLandmarks = new(StringComparer.Ordinal)
@@ -71,9 +80,23 @@ public sealed class Chapter
                 || (normalized.StartsWith(phrase, StringComparison.Ordinal)
                     && !char.IsLetter(normalized[phrase.Length]))))
             return false;
+        // WebToEpub puts its source URL at the top of the information page, so a later mention is story text.
+        if (HasWebToEpubSignature(text))
+            return false;
         if (string.IsNullOrWhiteSpace(title))
             return CountWords(text) >= 10;
         return true;
+    }
+
+    private static bool HasWebToEpubSignature(string text)
+    {
+        const string marker = "Table of Contents URL:";
+        int index = text.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (index < 0 || index > 500)
+            return false;
+        string after = text[(index + marker.Length)..].TrimStart();
+        return after.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || after.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string NormalizeTitle(string? title)
@@ -81,7 +104,7 @@ public sealed class Chapter
         if (string.IsNullOrWhiteSpace(title))
             return "";
         string collapsed = string.Join(" ", title.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return collapsed.Trim().TrimEnd('.', ':').ToLowerInvariant();
+        return collapsed.Trim().TrimEnd('.', ':').Replace('\u2019', '\'').ToLowerInvariant();
     }
 
     private static int CountWords(string text)
