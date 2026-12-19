@@ -94,19 +94,20 @@ internal static class StageOneProjection
                 }
 
                 if (response is null
-                    || !response.Assignments.TryGetValue(sentence.Key, out string? code))
+                    || !response.Assignments.TryGetValue(sentence.Key, out string? rawCode))
                 {
                     unknownSpans.AddRange(SpeakableSpans(sentence));
                     continue;
                 }
 
+                string code = rawCode.Trim();
                 if (IsNarratorCode(code))
                 {
                     narratorSentences++;
                     continue;
                 }
 
-                if (string.Equals(code, "U", StringComparison.Ordinal)
+                if (string.Equals(code, "U", StringComparison.OrdinalIgnoreCase)
                     || !declared.TryGetValue(code, out StageOneSpeaker? speaker))
                 {
                     unknownSpans.AddRange(SpeakableSpans(sentence));

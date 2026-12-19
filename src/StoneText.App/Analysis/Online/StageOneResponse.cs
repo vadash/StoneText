@@ -23,8 +23,9 @@ internal sealed record StageOneResult(
     /// Parses one Stage 1 reply. Missing aliases, gender, age, viewpoint, and proper default to
     /// empty, unknown, unknown, false, and undecided; an unusable gender or age value stays
     /// unknown and an unusable proper value stays undecided. A speaker row with the reserved
-    /// id "U" or "N" is dropped. A malformed
-    /// reply or a reply without the speakers array and assignments object fails the named block.
+    /// id "U" or "N" is dropped. Assignments may be a flat object or a grounded array of
+    /// key/type/cue/speaker rows; outer markdown fences are stripped. A malformed reply or a
+    /// reply without the speakers array and assignments fails the named block.
     /// </summary>
     public static StageOneResult Parse(string json, string blockName)
     {
@@ -32,15 +33,15 @@ internal sealed record StageOneResult(
         ArgumentNullException.ThrowIfNull(blockName);
         try
         {
-            using JsonDocument document = JsonDocument.Parse(json);
+            using JsonDocument document = JsonDocument.Parse(StripMarkdownFences(json));
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("speakers", out JsonElement rawSpeakers)
                 || rawSpeakers.ValueKind != JsonValueKind.Array
                 || !root.TryGetProperty("assignments", out JsonElement rawAssignments)
-                || rawAssignments.ValueKind != JsonValueKind.Object)
+                || rawAssignments.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
             {
-                throw Malformed(blockName, "missing the speakers array or assignments object");
+                throw Malformed(blockName, "missing the speakers array or assignments object or array");
             }
 
             List<StageOneSpeaker> speakers = [];
@@ -118,11 +119,29 @@ internal sealed record StageOneResult(
             }
 
             Dictionary<string, string> assignments = new(StringComparer.Ordinal);
-            foreach (JsonProperty property in rawAssignments.EnumerateObject())
+            if (rawAssignments.ValueKind == JsonValueKind.Object)
             {
-                if (property.Value.ValueKind == JsonValueKind.String)
+                foreach (JsonProperty property in rawAssignments.EnumerateObject())
                 {
-                    assignments[property.Name] = property.Value.GetString()!;
+                    AddAssignment(
+                        assignments,
+                        property.Name,
+                        property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null);
+                }
+            }
+            else
+            {
+                foreach (JsonElement row in rawAssignments.EnumerateArray())
+                {
+                    if (row.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    AddAssignment(
+                        assignments,
+                        StringProperty(row, "k") ?? StringProperty(row, "key"),
+                        StringProperty(row, "s") ?? StringProperty(row, "speaker"));
                 }
             }
 
@@ -132,6 +151,66 @@ internal sealed record StageOneResult(
         {
             throw Malformed(blockName, exception.Message);
         }
+    }
+
+    private static string? StringProperty(JsonElement row, string name) =>
+        row.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static void AddAssignment(
+        Dictionary<string, string> assignments,
+        string? rawKey,
+        string? rawValue)
+    {
+        string key = (rawKey ?? string.Empty).Trim();
+        if (key.Length >= 2 && key[0] == '[' && key[^1] == ']')
+        {
+            key = key[1..^1].Trim();
+        }
+
+        string value = (rawValue ?? string.Empty).Trim();
+        if (key.Length == 0 || value.Length == 0)
+        {
+            return;
+        }
+
+        if (string.Equals(value, "n", StringComparison.OrdinalIgnoreCase))
+        {
+            value = "N";
+        }
+        else if (string.Equals(value, "u", StringComparison.OrdinalIgnoreCase))
+        {
+            value = "U";
+        }
+
+        assignments[key] = value;
+    }
+
+    private static string StripMarkdownFences(string json)
+    {
+        string text = json.Trim();
+        if (!text.StartsWith("```", StringComparison.Ordinal))
+        {
+            return text;
+        }
+
+        string rest = text[3..];
+        int newline = rest.IndexOf('\n');
+        if (newline >= 0)
+        {
+            string firstLine = rest[..newline].Trim();
+            bool tagOnly = firstLine.Length == 0 || firstLine.All(char.IsLetter);
+            if (tagOnly)
+            {
+                rest = rest[(newline + 1)..];
+            }
+        }
+
+        rest = rest.Trim();
+        return rest.EndsWith("```", StringComparison.Ordinal)
+            ? rest[..^3].Trim()
+            : rest;
     }
 
     private static AnalysisFailedException Malformed(string blockName, string detail) =>

@@ -8,53 +8,45 @@ namespace StoneText.App.Analysis.Online;
 public static class StageOnePrompt
 {
     public const string Role = """
-stage 1: find only the characters who actually **speak**, **think**, or emit **system text** in <lines>, then assign each keyed line.
+stage 1: identify only the speakers who actually **speak**, **think directly**, or emit a **standalone system notice** in <lines>, then assign each keyed "[key]" line.
 
-method:
-* read <lines> in order; a "[key]" line is a candidate (a character utterance "S#"/"U", or narrator text "N"); unkeyed lines and <prev> are context only.
-* use local ids "S1", "S2", ... in first-appearance order; "U" is an unidentifiable voice with no name or role; "N" is narrator-coded non-utterance text; neither "U" nor "N" appears in "speakers".
-* **scare quotes** (single or double, e.g. "‘home’"), quoted fragments **embedded** in a narration sentence, titles, signs, labels, screen or search text, written text, epigraphs and remembered sayings, author notes, non-system brackets, bracketed terms inside narration (stat or skill names like "[Stamina]"), and narrative emphasis -> **"N"**, even when the line names a character or "I"; a standalone bracketed system notice, real speech, or direct inner thought -> their speaker or "System".
-* exclude mentioned-only names, vocatives, possessives, and names quoted inside another's speech; never merge distinct scene speakers.
-* mark "proper" true for personal proper names (even for the "I" narrator); roles, bare ranks or titles, descriptions, crowds, "Protagonist", and system labels are false.
+core rules:
+* **utterance ("S#" or "U")**: direct spoken dialogue, direct inner monologue (quoted or standalone italicized thought), or a standalone system/interface/status notice.
+* **narrator ("N")**: narration containing scare quotes (single or double), a short quoted term/title/label embedded inside a narration sentence, an inline bracketed game/stat term inside narration, a sign or written label, an epigraph or generic proverb, or a few emphasized italic words inside narration. Even in first-person ("I") or close third-person narration, these are **"N"**, never a character.
+* **ids**: block-local "S1", "S2", ... in first-appearance order; "U" = unidentifiable voice with no name or role; "N" = narrator non-utterance. Never put "U" or "N" in "speakers".
 """;
 
     public const string Rules = """
-## What counts as a speaker
-* character who speaks, thinks, or emits system text in <lines> -> declare as a local speaker "S#".
-* mentioned-only name, vocative ("Ajax, hold the gate."), possessive ("Grant's sword"), or name inside another speaker's quote -> context only, outside speakers and aliases.
-* distinct speakers in a scene -> keep each as its own "S#" entry; never merge an addressee or role into the narrator or another speaker.
-* unnamed role, profession, or crowd -> declare its own "S#" speaker with "proper" false (never send a named role to "U"): capitalize a **standalone** role noun ("Manager", "Guard", "Captain"), and keep source casing on descriptive or possessive phrases ("the tall guard", "Grant's father").
-* unidentifiable voice with no name or role in the text (e.g., "someone barked" or untagged speech) -> assign **"U"**.
-* system, interface, quest, status, or alert notice -> declare its emitting label (or "System"); telepathy and ordinary inner thoughts -> thinker speaker, never "System".
+## Speakers
+* Declare only characters who actually speak, think directly, or emit system text in <lines>. Never declare mentioned-only names, vocatives ("Rex, lock the door"), possessives ("Kael's coat"), or names merely mentioned inside another character's speech.
+* Keep distinct speakers separate; never merge two speakers in the same scene.
+* **Name resolution**: if a speaker first appears as a role ("the guard", "the clerk") and is given a personal name later in <lines>, use that personal name as "name" ("proper": true) and list the role/titled form in "aliases".
+* **Family monikers**: established capitalized family names used directly as a character's name ("Mom", "Dad", "Grandpa", "Grandma") keep that moniker as "name" with "proper": true rather than rewriting it as a possessive phrase.
+* Unnamed role, profession, or crowd with no personal name in <lines> -> declare as "S#" with "proper": false (never send a named role to "U"): strip leading articles or first-person possessives from standalone role nouns and capitalize them ("the guard" -> "Guard", "my lawyer" -> "Lawyer", "my father-in-law" -> "Father-in-law"), while keeping source casing on descriptive or named-character possessive phrases ("the tall guard", "Tessa's uncle").
+* Truly unidentifiable voice with no name or role ("someone shouted", untagged crowd) -> assign "U".
+* **System notices**: declare any standalone system, interface, quest, status, alert, or skill/trait box as ONE speaker: "name": "System", "gender": "unknown", "age": "unknown", "proper": false. Telepathy and character thoughts belong to the thinker, never "System".
 
-## Local ids and assignments
-* **every** keyed line ("[key] text") -> map to one code ("S#", "U", or "N"); never omit a keyed line.
-* unkeyed lines and <prev> -> context only, outside assignments and speakers.
-* **scare quote**, quoted term, title, sign, written text, author note, non-system bracket, or italicized narrative emphasis (even naming a character or "I", or using indirect verbs like "thought/felt/knew/realized") -> **"N"**.
-* a quoted fragment **embedded** in a narration sentence (the sentence runs on outside the marks, the quote is its object, name, label, or search term, or the quote is one word or a short phrase rather than a full utterance) -> **"N"**, even when the same sentence carries "I", "my", or a character name; single quotes scare the same way ("‘home’").
-* a bracketed term inside narration ("her [Stamina]", "his [System]") -> **"N"**; a bracketed notice standing alone as its own line ("[Alert: ...]") -> the system speaker.
-* a whole-line quote with no scene addressee, speech tag, or answering line in the block (epigraph, proverb, remembered generic saying, or words someone merely seemed to say) -> **"N"**; real dialogue is addressed to someone in the scene or tagged in the block.
-* **direct spoken dialogue**, **direct inner monologue** (quoted or standalone italicized thought), or **system notice** -> assign to the speaking, thinking, or system speaker (or "U" if unidentifiable).
-* a standalone italicized full sentence or paragraph -> its thinker; a few emphasized words inside a narration sentence -> **"N"**.
-* adjacent speech tag or action beat -> use it to identify the keyed line's speaker.
-
-## Cast hints
-* <known_cast>, <recent_cast>, and <scene_cast> -> naming hints only; never assign narration or another named speaker to a cast name without evidence in <lines> or <prev>.
-* first-person "I" -> when <lines>, <prev>, or the block's cast context identifies the narrator's personal name, use that name for the "I" speaker; emit "Protagonist" only when the narrator stays unnamed.
+## Assignments
+* Map **every** keyed "[key]" line in <lines> to "S#", "U", or "N". Never omit a keyed line. Never assign unkeyed lines or <prev> lines.
+* **Narrator "N" vs utterance**:
+  - Embedded scare quote, short quoted phrase, label, title, or screen button inside a narration sentence -> "N" (even when "I", "my", or a character name is in the sentence).
+  - Inline bracketed term inside a narration sentence -> "N" (neither the POV character nor "System").
+  - Sign, address/plate text, epigraph, proverb, or a few italicized emphasis words inside narration -> "N".
+  - Direct spoken dialogue (including recalled dialogue in quotes), direct standalone italic thought, or standalone system box -> its speaker ("S#" or "U").
+* **Turn tracking**: check every line for explicit speech tags ("he says", "Tessa replied"), pronoun gender, vocatives/addressees (speaking TO someone means that addressee is NOT the speaker), and adjacent action beats. Do not blindly alternate S1/S2 when a speaker continues or an action beat changes the turn.
+* **Cast hints** (<known_cast>, <recent_cast>, <scene_cast>): naming hints only. Entries tagged "viewpoint" mark the first-person "I" narrator; use that personal name for the "I" speaker when evidenced in <lines>, <prev>, or cast context, and use "Protagonist" only when unnamed.
 
 ## Speaker fields
-* "name": the speaker's **primary personal name** most used in speech tags and narration, keeping exact source script and spelling (preserve an established multi-word full name rather than dropping its first or last part; leave a rare one-off surname in "aliases").
-* rank, honorific, or title prefix (e.g., "Captain", "Princess") -> omit prefix from "name" and list the titled form in "aliases".
+* "name": primary personal name most used in tags and narration, exact source script and spelling. Omit rank/title prefix ("Captain", "Doctor", "Princess") from "name" and list the titled form in "aliases". Keep an established multi-word full name when used consistently.
 * "aliases": other personal names, rarer surnames, or titled forms for the same speaker, excluding "name".
 * "gender": strictly "male", "female", or "unknown".
-* "age": strictly "child", "young", "adult", "elderly", or "unknown" (the apparent age bucket the text evidences; "unknown" when it evidences none).
-* "viewpoint": true only for the first-person "I" narrator of the block, otherwise false.
-* "proper": true for a personal proper name or an established capitalized family moniker used as a character's name (e.g., "Keith", "Grant", "Mom"), even for the "I" narrator; false for an unnamed role, profession, bare rank or title ("Manager", "Captain", "Guard", "Onlookers"), "Protagonist", and system labels.
+* "age": strictly "child", "young", "adult", "elderly", or "unknown" (required on every speaker).
+* "viewpoint": true only for the first-person "I" narrator of the block, else false.
+* "proper": true for personal proper names and established capitalized family monikers; false for unnamed roles, professions, bare titles, "Protagonist", and "System".
 """;
 
     public const string SchemaText = """
 {
-  "reasoning": null,
   "speakers": [
     {
       "id": "S1",
@@ -76,111 +68,52 @@ method:
 * ids "S1", "S2", ... are block-local; "U" and "N" never appear in "speakers".
 """;
 
-    public static IReadOnlyList<OnlinePromptExample> GetExamples() =>
-    [
-        new(
-            """
-[k7] "Almost," Grant replied, checking the green indicator.
-Grant folded his hands in his lap.
-[3q] "Tell Ajax to hold the outer gate."
-[v9] "On it, Majesty!" someone near the hatch barked.
-[m2] [Alert: Docking Bay 4 Pressurized]
-[p2] The sign above the hatch read “CLOSED.”
-""".Trim(),
-            """
+    public const string GroundedSchemaText = """
 {
-  "reasoning": null,
   "speakers": [
     {
       "id": "S1",
-      "name": "Grant",
-      "aliases": [],
+      "name": "Best Name",
+      "aliases": ["Other Name", "Titled Name"],
       "gender": "male",
       "age": "adult",
       "viewpoint": false,
       "proper": true
-    },
-    {
-      "id": "S2",
-      "name": "Alert",
-      "aliases": [],
-      "gender": "female",
-      "viewpoint": false,
-      "proper": false
     }
   ],
-  "assignments": {
-    "k7": "S1",
-    "3q": "S1",
-    "v9": "U",
-    "m2": "S2",
-    "p2": "N"
-  }
+  "assignments": [
+    {"k": "k7", "t": "speech", "c": "Kael replied", "s": "S1"},
+    {"k": "v9", "t": "speech", "c": "someone yelled", "s": "U"},
+    {"k": "p2", "t": "narration", "c": "sign text", "s": "N"}
+  ]
 }
-""".Trim(),
+
+* Output one array element per keyed "[key]" line in <lines> in reading order.
+* "k": exact line key from <lines>.
+* "t": strictly "speech", "thought", "system", or "narration".
+* "c": short 2-5 word textual cue from that line or adjacent beat (speech tag, addressee, action beat, or narrator cue like "scare quote" / "inline bracket" / "sign text").
+* "s": speaker id "S#", "U", or "N" ("narration" always maps to "N").
+""";
+
+    public static IReadOnlyList<OnlinePromptExample> GetExamples(bool grounded = false) =>
+    [
+        new(
+            Example1Input.Trim(),
+            ExampleOutput(
+                Example1Speakers,
+                grounded ? Example1GroundedAssignments : Example1FlatAssignments),
             "(EN/StageOne)"),
         new(
-            """
-[k1] Mara stared at the “manuals” on the desk.
-[k2] I wasn’t a “hero,” just someone who kept moving.
-[k3] I wiped *my* hands on the rag and left.
-[k4] Grant realized *nobody* was coming back.
-[k5] “Wait,” Lana said.
-""".Trim(),
-            """
-{
-  "reasoning": null,
-  "speakers": [
-    {
-      "id": "S1",
-      "name": "Lana",
-      "aliases": [],
-      "gender": "female",
-      "viewpoint": false,
-      "proper": true
-    }
-  ],
-  "assignments": {
-    "k1": "N",
-    "k2": "N",
-    "k3": "N",
-    "k4": "N",
-    "k5": "S1"
-  }
-}
-""".Trim(),
+            Example2Input.Trim(),
+            ExampleOutput(
+                Example2Speakers,
+                grounded ? Example2GroundedAssignments : Example2FlatAssignments),
             "(EN/StageOne)"),
         new(
-            """
-Mara set her shoulder to the gate.
-[k1] He still thought of the junkyard as ‘home’, though the word rang false.
-[k2] Her [Stamina] was still high, so she reached for the latch.
-[k3] *Not past this gate. Not tonight.*
-[k4] “Hold the gate,” Mara said.
-[k5] The tag under the latch read “151 West 101.”
-""".Trim(),
-            """
-{
-  "reasoning": null,
-  "speakers": [
-    {
-      "id": "S1",
-      "name": "Mara",
-      "aliases": [],
-      "gender": "female",
-      "viewpoint": false,
-      "proper": true
-    }
-  ],
-  "assignments": {
-    "k1": "N",
-    "k2": "N",
-    "k3": "S1",
-    "k4": "S1",
-    "k5": "N"
-  }
-}
-""".Trim(),
+            Example3Input.Trim(),
+            ExampleOutput(
+                Example3Speakers,
+                grounded ? Example3GroundedAssignments : Example3FlatAssignments),
             "(EN/StageOne)"),
     ];
 
@@ -198,12 +131,13 @@ Mara set her shoulder to the gate.
     public static IReadOnlyList<OnlinePromptMessage> BuildMessages(
         ChapterBlock block,
         StageOneCastContext? castContext = null,
-        bool repeatPrompt = false)
+        bool repeatPrompt = false,
+        bool grounded = false)
     {
         ArgumentNullException.ThrowIfNull(block);
         string systemBody = PromptTopology.AssembleSystemPrompt(
             Role,
-            PromptTopology.FormatExamples(GetExamples()));
+            PromptTopology.FormatExamples(GetExamples(grounded)));
         List<string> sections = [];
         string knownCast = FormatCast("known_cast", castContext?.KnownCast);
         if (knownCast.Length > 0)
@@ -234,7 +168,7 @@ Mara set her shoulder to the gate.
             + "\n\n"
             + PromptTopology.AssembleUserConstraints(
                 Rules,
-                SchemaText,
+                grounded ? GroundedSchemaText : SchemaText,
                 executionTrigger: PromptTopology.ExecutionTriggerNoReasoning);
         return PromptTopology.BuildMessages(systemBody, user, repeatPrompt);
     }
@@ -252,10 +186,154 @@ Mara set her shoulder to the gate.
                 speakers.Select(speaker =>
                 {
                     string line = "* " + speaker.Name + ", " + speaker.Gender;
+                    if (speaker.Viewpoint)
+                    {
+                        line += ", viewpoint";
+                    }
+
                     return speaker.Aliases.Count > 0
                         ? line + " (aliases: " + string.Join(", ", speaker.Aliases) + ")"
                         : line;
                 }))
             + "\n</" + tag + ">";
     }
+
+    private static string ExampleOutput(string speakers, string assignments) =>
+        "{\n  \"speakers\": [\n" + speakers + "\n  ],\n  \"assignments\": " + assignments + "\n}";
+
+    private const string Example1Input = """
+[k7] "Almost ready," Kael replied, checking the brass gauge.
+Kael folded his arms and looked at the doorway.
+[3q] "Tell Rex to seal the lower hatch."
+[v9] "Right away, Captain!" someone in the corridor yelled.
+[m2] [Notice: Airlock Pressure Stable]
+[p2] A faded stencil on the bulkhead read “DECK 4.”
+""";
+
+    private const string Example1Speakers = """
+    {
+      "id": "S1",
+      "name": "Kael",
+      "aliases": [
+        "Captain Kael"
+      ],
+      "gender": "male",
+      "age": "adult",
+      "viewpoint": false,
+      "proper": true
+    },
+    {
+      "id": "S2",
+      "name": "System",
+      "aliases": [],
+      "gender": "unknown",
+      "age": "unknown",
+      "viewpoint": false,
+      "proper": false
+    }
+""";
+
+    private const string Example1FlatAssignments = """
+{
+    "k7": "S1",
+    "3q": "S1",
+    "v9": "U",
+    "m2": "S2",
+    "p2": "N"
+  }
+""";
+
+    private const string Example1GroundedAssignments = """
+[
+    {"k": "k7", "t": "speech", "c": "Kael replied", "s": "S1"},
+    {"k": "3q", "t": "speech", "c": "Kael continues", "s": "S1"},
+    {"k": "v9", "t": "speech", "c": "someone yelled", "s": "U"},
+    {"k": "m2", "t": "system", "c": "standalone notice", "s": "S2"},
+    {"k": "p2", "t": "narration", "c": "bulkhead stencil", "s": "N"}
+  ]
+""";
+
+    private const string Example2Input = """
+[k1] I clicked “Inventory” and scrolled past the dusty gear.
+[k2] Calling it a “shortcut” was generous, since the bridge was half gone.
+[k3] I dusted *my* boots off and stepped inside.
+[k4] Tessa knew *no one* would check the cellar.
+[k5] “Careful,” Tessa whispered.
+[k6] “Keep your head down, Kael.”
+""";
+
+    private const string Example2Speakers = """
+    {
+      "id": "S1",
+      "name": "Tessa",
+      "aliases": [],
+      "gender": "female",
+      "age": "adult",
+      "viewpoint": false,
+      "proper": true
+    }
+""";
+
+    private const string Example2FlatAssignments = """
+{
+    "k1": "N",
+    "k2": "N",
+    "k3": "N",
+    "k4": "N",
+    "k5": "S1",
+    "k6": "S1"
+  }
+""";
+
+    private const string Example2GroundedAssignments = """
+[
+    {"k": "k1", "t": "narration", "c": "UI button label", "s": "N"},
+    {"k": "k2", "t": "narration", "c": "scare quote", "s": "N"},
+    {"k": "k3", "t": "narration", "c": "italic emphasis", "s": "N"},
+    {"k": "k4", "t": "narration", "c": "italic emphasis", "s": "N"},
+    {"k": "k5", "t": "speech", "c": "Tessa whispered", "s": "S1"},
+    {"k": "k6", "t": "speech", "c": "Tessa to Kael", "s": "S1"}
+  ]
+""";
+
+    private const string Example3Input = """
+Orin leaned against the stone arch.
+[k1] She still called the old tower ‘safe’, though the roof leaked in every storm.
+[k2] With her [Focus] nearly spent, the [Barrier] could fail at any moment.
+[k3] *Just hold on until dawn. Only an hour left.*
+[k4] “Open the shutters,” Orin said.
+[k5] The brass plaque beside the door read “Ward 12.”
+""";
+
+    private const string Example3Speakers = """
+    {
+      "id": "S1",
+      "name": "Orin",
+      "aliases": [],
+      "gender": "female",
+      "age": "young",
+      "viewpoint": false,
+      "proper": true
+    }
+""";
+
+    private const string Example3FlatAssignments = """
+{
+    "k1": "N",
+    "k2": "N",
+    "k3": "S1",
+    "k4": "S1",
+    "k5": "N"
+  }
+""";
+
+    private const string Example3GroundedAssignments = """
+[
+    {"k": "k1", "t": "narration", "c": "scare quote", "s": "N"},
+    {"k": "k2", "t": "narration", "c": "inline brackets", "s": "N"},
+    {"k": "k3", "t": "thought", "c": "Orin standalone italic", "s": "S1"},
+    {"k": "k4", "t": "speech", "c": "Orin said", "s": "S1"},
+    {"k": "k5", "t": "narration", "c": "plaque text", "s": "N"}
+  ]
+""";
 }

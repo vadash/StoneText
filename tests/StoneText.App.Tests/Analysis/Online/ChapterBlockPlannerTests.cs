@@ -554,7 +554,9 @@ public sealed class ChapterBlockPlannerTests
         Assert.Equal(second.Sentences.Count, second.Sentences.Count(sentence => sentence.Key is not null));
         Assert.Equal(assignableKeys.Count, second.Sentences.Count(sentence => sentence.Key is not null));
         Assert.All(overlapKeys, key => Assert.DoesNotContain(key, assignableKeys));
-        Assert.NotEmpty(PromptTopology.FormatOverlapContext(second.OverlapSentences));
+        Assert.Equal(
+            "<prev>\n" + string.Join("\n", second.OverlapSentences) + "\n</prev>",
+            PromptTopology.FormatOverlapContext(second.OverlapSentences));
     }
 
     [Fact]

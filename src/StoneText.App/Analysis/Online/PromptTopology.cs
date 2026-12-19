@@ -20,8 +20,9 @@ format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSO
     public const string MirrorLanguageRules = """
 <lang>
 * **keys**: english schema keys only.
-* **names**: keep the exact original script and spelling in "name" and "aliases".
-* **gender**: english literals "male", "female", "unknown".
+* **names**: keep exact original script and spelling in "name" and "aliases".
+* **gender**: "male", "female", or "unknown".
+* **age**: "child", "young", "adult", "elderly", or "unknown".
 * **ids**: "S1", "S2", ... and "U", "N" stay latin.
 </lang>
 """;
@@ -230,9 +231,6 @@ format: 非JSON文本、评论与名称翻译 -> 省略，仅输出纯文本 JSO
             return string.Empty;
         }
 
-        IReadOnlyList<string> keys = BuildOverlapKeys(overlapSentences);
-        IEnumerable<string> lines = overlapSentences.Select(
-            (text, index) => "[" + keys[index] + "] " + text);
-        return "<prev>\n" + string.Join("\n", lines) + "\n</prev>";
+        return "<prev>\n" + string.Join("\n", overlapSentences) + "\n</prev>";
     }
 }

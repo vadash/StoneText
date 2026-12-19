@@ -439,7 +439,7 @@ public sealed partial class OnlineAnalysisRunnerTests
         Assert.Contains("first-person \"I\" narrator", user, StringComparison.Ordinal);
         Assert.Contains("\"speakers\"", user, StringComparison.Ordinal);
         Assert.Contains("\"assignments\"", user, StringComparison.Ordinal);
-        Assert.Contains("never omit a keyed line", user, StringComparison.Ordinal);
+        Assert.Contains("Never omit a keyed line", user, StringComparison.Ordinal);
         Assert.Contains("<lines>", user, StringComparison.Ordinal);
         Assert.Contains("narrator", system, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("\"N\"", user, StringComparison.Ordinal);
@@ -2049,9 +2049,46 @@ public sealed partial class OnlineAnalysisRunnerTests
         HashSet<string> assignableKeys = [.. StageOneWire.PromptLines(prompts[1])
             .Where(line => line.Key is not null)
             .Select(line => line.Key!)];
-        Assert.NotEmpty(overlapKeys);
+        Assert.Empty(overlapKeys);
         Assert.NotEmpty(assignableKeys);
         Assert.Empty(overlapKeys.Intersect(assignableKeys, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Non_thinking_wire_sends_the_grounded_stage_one_prompt_and_parses_its_reply()
+    {
+        const string line = "\"Hello,\" said Alice.";
+        var wire = new StageOneWire(GroundedReply);
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, line)], Options(wire.AppDirectory));
+
+        string prompt = Assert.Single(wire.UserPrompts);
+        Assert.Contains("\"assignments\": [", prompt, StringComparison.Ordinal);
+        Assert.Contains("\"t\": \"speech\"", prompt, StringComparison.Ordinal);
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal("Alice", alice.DisplayName);
+    }
+
+    [Fact]
+    public async Task Thinking_wire_sends_the_flat_stage_one_prompt()
+    {
+        const string line = "\"Hello,\" said Alice.";
+        var wire = new StageOneWire(lines => Reply(
+            [new ScriptedSpeaker("S1", "Alice", "female")],
+            new Dictionary<string, string> { [OnlyKey(lines)] = "S1" }))
+        {
+            ReasoningEffort = "high",
+        };
+
+        AnalysisResult result = await new OnlineAnalysisRunner(wire.ClientFactory)
+            .AnalyzeAsync([new Chapter(0, line)], Options(wire.AppDirectory));
+
+        string prompt = Assert.Single(wire.UserPrompts);
+        Assert.Contains("\"assignments\": {", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"t\": \"speech\"", prompt, StringComparison.Ordinal);
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal("Alice", alice.DisplayName);
     }
 
     private static Chapter FixtureChapter(string name)
@@ -2103,6 +2140,28 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         return Reply(speakers, assignments);
     }
+
+    private static string GroundedReply(IReadOnlyList<PromptLine> lines) =>
+        JsonSerializer.Serialize(new
+        {
+            speakers = new[]
+            {
+                new
+                {
+                    id = "S1",
+                    name = "Alice",
+                    aliases = Array.Empty<string>(),
+                    gender = "female",
+                    age = "adult",
+                    viewpoint = false,
+                    proper = true,
+                },
+            },
+            assignments = lines
+                .Where(line => line.Key is not null)
+                .Select(line => new { k = line.Key, t = "speech", c = "Alice said", s = "S1" })
+                .ToArray(),
+        });
 
     private static string AllUnknownReply(IReadOnlyList<PromptLine> lines) =>
         Reply(
@@ -2289,6 +2348,8 @@ public sealed partial class OnlineAnalysisRunnerTests
 
         internal int MaxInputTokens { get; set; } = 16000;
 
+        internal string? ReasoningEffort { get; set; }
+
         internal OnlineWireClient ClientFactory(int cap, string directory)
         {
             var http = new HttpClient(new ChatHandler(SendAsync));
@@ -2303,7 +2364,8 @@ public sealed partial class OnlineAnalysisRunnerTests
                         MaxInputTokens,
                         8000,
                         null,
-                        null),
+                        null,
+                        ReasoningEffort),
                 ],
                 cap,
                 directory,

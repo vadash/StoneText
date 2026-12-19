@@ -126,7 +126,8 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                     string blockName = "stage1/block-" + block.BlockIndex;
                     IReadOnlyList<OnlinePromptMessage> messages = StageOnePrompt.BuildMessages(
                         block,
-                        blockCast);
+                        blockCast,
+                        grounded: !wire.ThinkingEnabled);
                     StageOneResult? accepted = null;
                     bool wireFailed = false;
                     for (int attempt = 0; attempt < 2 && accepted is null; attempt++)

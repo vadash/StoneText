@@ -4,7 +4,8 @@ namespace StoneText.App.Analysis.Online;
 public sealed record StageOneCastSpeaker(
     string Name,
     string Gender,
-    IReadOnlyList<string> Aliases);
+    IReadOnlyList<string> Aliases,
+    bool Viewpoint = false);
 
 /// <summary>The known, recent, and scene cast blocks sent with one Stage 1 request.</summary>
 public sealed record StageOneCastContext(
@@ -22,7 +23,8 @@ internal sealed record StageOneCastActor(
     int PassageCount,
     int FirstSentenceIndex,
     int LastSentenceIndex,
-    bool Proper = true);
+    bool Proper = true,
+    bool Viewpoint = false);
 
 /// <summary>One chapter's planned blocks and wave outcome, used to build the next recent cast.</summary>
 internal sealed record StageOneChapterCast(
@@ -104,7 +106,8 @@ internal static class StageOneCast
                 span.Count,
                 span.First,
                 span.Last,
-                speaker.Proper ?? true));
+                speaker.Proper ?? true,
+                speaker.Viewpoint));
         }
 
         actors.Sort((left, right) =>
@@ -154,6 +157,10 @@ internal static class StageOneCast
 
             group.Blocks.Add(actor.BlockIndex);
             group.PassageCount += actor.PassageCount;
+            if (actor.Viewpoint)
+            {
+                group.ViewpointPassages += actor.PassageCount;
+            }
             GenderStat gender = group.GenderFor(actor.Gender);
             gender.Passages += actor.PassageCount;
             if (actor.SpineIndex < gender.FirstSpine
@@ -200,7 +207,8 @@ internal static class StageOneCast
                     .ThenBy(alias => alias.FirstSeen)
                     .ThenBy(alias => alias.Text, StringComparer.Ordinal)
                     .Take(MaxKnownAliases)
-                    .Select(alias => alias.Text)]))];
+                    .Select(alias => alias.Text)],
+                group.ViewpointPassages > 0 && group.ViewpointPassages * 2 >= group.PassageCount))];
     }
 
     /// <summary>
@@ -237,7 +245,7 @@ internal static class StageOneCast
                         && !StageOneProjection.IsProtagonist(actor.Name)
                         && StageOneProjection.IsProperName(actor.Name))
                     .Take(MaxRecentCast)
-                    .Select(actor => new StageOneCastSpeaker(actor.Name.Trim(), actor.Gender, []))];
+                    .Select(actor => new StageOneCastSpeaker(actor.Name.Trim(), actor.Gender, [], actor.Viewpoint))];
                 if (speakers.Count > 0)
                 {
                     return speakers;
@@ -269,7 +277,7 @@ internal static class StageOneCast
         return [.. ActiveSpeakers(previousBlock, reply)
             .Where(actor => !StageOneProjection.IsSystemLabel(actor.Name))
             .Take(MaxSceneCast)
-            .Select(actor => new StageOneCastSpeaker(actor.Name.Trim(), actor.Gender, []))];
+            .Select(actor => new StageOneCastSpeaker(actor.Name.Trim(), actor.Gender, [], actor.Viewpoint))];
     }
 
     private sealed class KnownCastGroup(string name)
@@ -279,6 +287,8 @@ internal static class StageOneCast
         public HashSet<int> Blocks { get; } = [];
 
         public int PassageCount { get; set; }
+
+        public int ViewpointPassages { get; set; }
 
         public Dictionary<string, GenderStat> Genders { get; } = new(StringComparer.Ordinal);
 
