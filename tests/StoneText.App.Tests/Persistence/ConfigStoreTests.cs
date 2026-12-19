@@ -64,6 +64,39 @@ public sealed partial class ConfigStoreTests
     }
 
     [Fact]
+    public void Export_bitrate_below_twelve_thousand_is_rejected_and_twelve_thousand_loads()
+    {
+        string rejected = WriteConfig(
+            DefaultPhonon,
+            export: """{ "concurrency": 4, "bitrate_bps": 11999, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 }""");
+        string accepted = WriteConfig(
+            DefaultPhonon,
+            export: """{ "concurrency": 4, "bitrate_bps": 12000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 }""");
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(rejected));
+        Assert.Contains(
+            "export.bitrate_bps must be an integer between 12000 and 256000",
+            error.Message,
+            StringComparison.Ordinal);
+        Assert.Equal(12_000, ConfigStore.Load(accepted).ExportBitrateBps);
+    }
+
+    [Fact]
+    public void Import_rejects_a_bitrate_below_twelve_thousand_and_keeps_the_current_value()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-import-bitrate");
+        AppConfig current = ValidConfig(directory);
+
+        ConfigImport rejected = ConfigStore.Import("""{ "export": { "bitrate_bps": 11999 } }""", current);
+        ConfigImport accepted = ConfigStore.Import("""{ "export": { "bitrate_bps": 12000 } }""", current);
+
+        Assert.Equal(current.ExportBitrateBps, rejected.Config.ExportBitrateBps);
+        Assert.Equal(0, rejected.Applied);
+        Assert.Equal(12_000, accepted.Config.ExportBitrateBps);
+        Assert.Equal(1, accepted.Applied);
+    }
+
+    [Fact]
     public void Shipped_sample_loads_with_the_documented_values()
     {
         string directory = WorkPaths.NewCaseDirectory("config-store-sample");
@@ -327,6 +360,7 @@ public sealed partial class ConfigStoreTests
         { "export.concurrency", config => config with { ExportConcurrency = 0 } },
         { "export.concurrency", config => config with { ExportConcurrency = 17 } },
         { "export.bitrate_bps", config => config with { ExportBitrateBps = 499 } },
+        { "export.bitrate_bps", config => config with { ExportBitrateBps = 11_999 } },
         { "export.bitrate_bps", config => config with { ExportBitrateBps = 256_001 } },
         { "export.compression_level", config => config with { ExportCompressionLevel = -1 } },
         { "export.compression_level", config => config with { ExportCompressionLevel = 11 } },

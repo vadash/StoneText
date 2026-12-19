@@ -162,7 +162,8 @@ internal sealed partial class ConversionExportRun
         string folder = EnsureBookDirectory();
         string destination = Path.Combine(folder, part.FileName);
         string temporary = AtomicFile.TemporarySibling(destination);
-        string chain = AudioChainFilter.Build(_snapshot.OutputPolicy);
+        string chain = AudioChainFilter.Build(policy);
+        bool twoPass = policy.NormalizeEnabled;
         IReadOnlyList<double> gains = [];
         if (policy.PerChunkLevelingEnabled)
         {
@@ -189,6 +190,10 @@ internal sealed partial class ConversionExportRun
             GapAfterSourceMs = gaps,
             InputGainDb = gains,
             ChainFilter = chain,
+            TwoPassLoudnorm = twoPass,
+            LoudnormPreChainFilter = twoPass ? AudioChainFilter.BuildBeforeNormalize(policy) : "",
+            LoudnormPostChainFilter = twoPass ? AudioChainFilter.BuildAfterNormalize(policy) : "",
+            TargetLoudnessLufs = policy.TargetLoudnessLufs,
             TrimChunkEdges = policy.SilenceRemovalEnabled,
         };
         try

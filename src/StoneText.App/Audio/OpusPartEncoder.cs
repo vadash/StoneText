@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Serilog;
+using StoneText.App.Conversion;
 
 namespace StoneText.App.Audio;
 
@@ -34,9 +35,22 @@ internal sealed record PartEncodingRequest(
 
     /// <summary>
     /// The fixed-order audio chain to run on the concatenated stream inside the one encode, as a
-    /// comma-joined FFmpeg filter chain. Empty means the graph ends at the concat.
+    /// comma-joined FFmpeg filter chain. Empty means the graph ends at the concat. When
+    /// <see cref="TwoPassLoudnorm"/> is true this is the single-pass fallback chain.
     /// </summary>
     public string ChainFilter { get; init; } = "";
+
+    /// <summary>Whether the chain runs a measured two-pass linear loudnorm instead of its single-pass fallback.</summary>
+    public bool TwoPassLoudnorm { get; init; }
+
+    /// <summary>The chain stages before loudnorm, as a comma-joined FFmpeg filter chain.</summary>
+    public string LoudnormPreChainFilter { get; init; } = "";
+
+    /// <summary>The chain stages after loudnorm, as a comma-joined FFmpeg filter chain.</summary>
+    public string LoudnormPostChainFilter { get; init; } = "";
+
+    /// <summary>The integrated loudness target in LUFS for loudnorm.</summary>
+    public double TargetLoudnessLufs { get; init; } = OutputPolicy.DefaultTargetLoudnessLufs;
 }
 
 /// <summary>The measured result of one encoded part: what the container declares, not what was requested.</summary>
@@ -71,8 +85,9 @@ internal interface IOpusPartEncoder : IDisposable
 /// one stream, so no byte-level joining and no intermediate audio file is needed. A requested
 /// gap pads its source's normalized stream with silence of that exact length inside the graph
 /// before the concat, so no extra FFmpeg input is needed. A requested audio chain then runs on
-/// that concatenated stream at 24 kHz, so the whole part is one encode and the chain costs no
-/// second pass. The graph
+/// that concatenated stream at 24 kHz inside one encode; two-pass loudnorm adds an analysis pass
+/// to the null muxer before that encode, so the part still has one lossy encode and no
+/// intermediate audio file. The graph
 /// travels in a script file because the concat demuxer adopted the first file's stream
 /// parameters and then reported success while dropping samples from the rest (#61). libopus
 /// encodes that one output stream once: mono, VBR on, the frozen nominal bitrate and compression
@@ -109,10 +124,15 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
             request.SourceAudioPaths.Count,
             fileName);
         Stopwatch elapsed = Stopwatch.StartNew();
-        string graphPath = FilterGraphPath(request.WorkDirectory, request.DestinationPath, Guid.NewGuid().ToString("N"));
+        string graphToken = Guid.NewGuid().ToString("N");
+        string graphPath = FilterGraphPath(request.WorkDirectory, request.DestinationPath, graphToken);
+        string analysisGraphPath = AnalysisGraphPath(request.WorkDirectory, request.DestinationPath, graphToken);
         try
         {
-            WriteFilterGraph(graphPath, request);
+            if (request.TwoPassLoudnorm && TryMeasure(request, analysisGraphPath, cancellation, out LoudnormMeasurement? measurement))
+                WriteLinearFilterGraph(graphPath, request, measurement!);
+            else
+                WriteFilterGraph(graphPath, request);
             RunEncode(request, graphPath, cancellation);
             EncodedPart measured = Probe(request.DestinationPath, cancellation);
             AssertMatchesPolicy(measured, request);
@@ -126,8 +146,8 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         }
         finally
         {
-            if (File.Exists(graphPath))
-                File.Delete(graphPath);
+            DeleteGraph(graphPath);
+            DeleteGraph(analysisGraphPath);
         }
     }
 
@@ -141,13 +161,50 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     public void Dispose() => _process.Dispose();
 
     /// <summary>
-    /// Writes the one filter graph of a part. Per-source edge trimming runs on the native signal
-    /// before leveling, so the -42 dBFS threshold sees the level the loudness measurement saw.
+    /// Writes the single-pass filter graph of a part, used when two-pass loudnorm is off or its
+    /// measurement is unusable. Per-source edge trimming runs on the native signal before
+    /// leveling, so the -42 dBFS threshold sees the level the loudness measurement saw.
     /// Per-source leveling runs before the seam gap so the padded silence is never amplified, and
     /// a non-empty chain filters the concatenated stream at 24 kHz before libopus encodes it, so
     /// the encode stays one pass with one file.
     /// </summary>
     internal static void WriteFilterGraph(string graphPath, PartEncodingRequest request)
+    {
+        (List<string> lines, string concat) = BuildSourceGraph(request);
+        // loudnorm creates a timestamp gap at its first 3 s window boundary; the Ogg muxer turns
+        // that gap into a longer declared part duration. Rebuild timestamps from the sample count
+        // after the chain so the container duration matches the audio that was actually encoded.
+        lines.Add(request.ChainFilter.Length == 0
+            ? concat + "[out]"
+            : concat + "[cat];[cat]" + request.ChainFilter + ",asetpts=N/SR/TB[out]");
+        WriteGraph(graphPath, lines);
+    }
+
+    internal static void WriteAnalysisFilterGraph(string graphPath, PartEncodingRequest request)
+    {
+        (List<string> lines, string concat) = BuildSourceGraph(request);
+        string loudnorm = request.LoudnormPreChainFilter.Length == 0
+            ? AudioChainFilter.LoudnormAnalysisFilter(request.TargetLoudnessLufs)
+            : request.LoudnormPreChainFilter + "," + AudioChainFilter.LoudnormAnalysisFilter(request.TargetLoudnessLufs);
+        lines.Add(concat + "[cat];[cat]" + loudnorm + "[out]");
+        WriteGraph(graphPath, lines);
+    }
+
+    internal static void WriteLinearFilterGraph(
+        string graphPath, PartEncodingRequest request, LoudnormMeasurement measurement)
+    {
+        (List<string> lines, string concat) = BuildSourceGraph(request);
+        var filters = new List<string>(3);
+        if (request.LoudnormPreChainFilter.Length > 0)
+            filters.Add(request.LoudnormPreChainFilter);
+        filters.Add(AudioChainFilter.LoudnormLinearFilter(request.TargetLoudnessLufs, measurement));
+        if (request.LoudnormPostChainFilter.Length > 0)
+            filters.Add(request.LoudnormPostChainFilter);
+        lines.Add(concat + "[cat];[cat]" + string.Join(",", filters) + ",asetpts=N/SR/TB[out]");
+        WriteGraph(graphPath, lines);
+    }
+
+    private static (List<string> Lines, string Concat) BuildSourceGraph(PartEncodingRequest request)
     {
         const string normalize = "aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono";
         const string trimEdges =
@@ -178,14 +235,11 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
             labels.Add($"[in{index}]");
         }
         string concat = $"{string.Join("", labels)}concat=n={sourceCount}:v=0:a=1";
-        // loudnorm creates a timestamp gap at its first 3 s window boundary; the Ogg muxer turns
-        // that gap into a longer declared part duration. Rebuild timestamps from the sample count
-        // after the chain so the container duration matches the audio that was actually encoded.
-        lines.Add(request.ChainFilter.Length == 0
-            ? concat + "[out]"
-            : concat + "[cat];[cat]" + request.ChainFilter + ",asetpts=N/SR/TB[out]");
-        File.WriteAllLines(graphPath, lines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        return (lines, concat);
     }
+
+    private static void WriteGraph(string graphPath, List<string> lines) =>
+        File.WriteAllLines(graphPath, lines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 
     private static bool HasGap(PartEncodingRequest request, int index) =>
         index < request.GapAfterSourceMs.Count && request.GapAfterSourceMs[index] > 0;
@@ -206,6 +260,66 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     /// </summary>
     internal static string FilterGraphPath(string workDirectory, string destinationPath, string graphToken) =>
         Path.Combine(workDirectory, $"part-{Path.GetFileNameWithoutExtension(destinationPath)}-{graphToken}.filtergraph");
+
+    internal static string AnalysisGraphPath(string workDirectory, string destinationPath, string graphToken) =>
+        Path.Combine(
+            workDirectory,
+            $"part-{Path.GetFileNameWithoutExtension(destinationPath)}-{graphToken}-analysis.filtergraph");
+
+    private bool TryMeasure(
+        PartEncodingRequest request,
+        string analysisGraphPath,
+        CancellationToken cancellation,
+        out LoudnormMeasurement? measurement)
+    {
+        measurement = null;
+        WriteAnalysisFilterGraph(analysisGraphPath, request);
+        ToolRunResult result = _process.Run(
+            tools.FfmpegPath,
+            AnalysisArguments(request, analysisGraphPath),
+            request.WorkDirectory,
+            EncodeDeadline,
+            cancellation);
+        if (result.ExitCode != 0)
+        {
+            throw new OpusEncodingException(
+                ToolErrorText.Append(
+                    $"FFmpeg could not measure {request.Title}: exit {result.ExitCode}",
+                    result.StandardError));
+        }
+        measurement = LoudnormMeasurement.TryParse(result.StandardError);
+        if (measurement is null)
+        {
+            Log.Debug(
+                "Two-pass loudnorm measurement for {PartTitle} was non-finite or unreadable; using single-pass loudnorm.",
+                request.Title);
+            return false;
+        }
+        return true;
+    }
+
+    private static void DeleteGraph(string path)
+    {
+        if (File.Exists(path))
+            File.Delete(path);
+    }
+
+    /// <summary>
+    /// The exact FFmpeg argument vector for loudnorm's first pass: the fixed head, every ordered
+    /// source, the analysis filter graph, and the null muxer so no audio file is written. Its
+    /// JSON summary arrives on stderr.
+    /// </summary>
+    internal static List<string> AnalysisArguments(PartEncodingRequest request, string graphPath) =>
+    [
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        .. request.SourceAudioPaths.SelectMany(source => new[] { "-i", Path.GetFullPath(source) }),
+        "-/filter_complex", Path.GetFullPath(graphPath),
+        "-map", "[out]",
+        "-f", "null",
+        "-",
+    ];
 
     /// <summary>
     /// The exact FFmpeg argument vector one part encode hands the process, in order: the fixed

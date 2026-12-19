@@ -783,4 +783,55 @@ public sealed class BundledOpusPartEncoderGraphTests
         Assert.DoesNotContain("areverse", graph, StringComparison.Ordinal);
         Assert.DoesNotContain("afade", graph, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Two_pass_graphs_measure_with_json_and_encode_with_linear_loudnorm()
+    {
+        string directory = WorkPaths.NewCaseDirectory("opus-graph-two-pass");
+        string analysisPath = Path.Combine(directory, "analysis.filtergraph");
+        string graphPath = Path.Combine(directory, "part.filtergraph");
+        var request = new PartEncodingRequest(
+            Path.Combine(directory, "000100.opus"),
+            Sources,
+            directory,
+            48000,
+            7,
+            "000100",
+            1)
+        {
+            TwoPassLoudnorm = true,
+            TargetLoudnessLufs = -17,
+            LoudnormPreChainFilter = "highpass=f=80,deesser=i=0.25:m=0.4:f=0.5:s=0.4",
+            LoudnormPostChainFilter = "afade=t=in:ss=0:d=0.015",
+            ChainFilter = "highpass=f=80,loudnorm=I=-17:LRA=7:TP=-1.0",
+        };
+        var measurement = new LoudnormMeasurement(-20.5, -2.0, 8.0, -34.2, 0.5);
+
+        BundledOpusPartEncoder.WriteAnalysisFilterGraph(analysisPath, request);
+        BundledOpusPartEncoder.WriteLinearFilterGraph(graphPath, request, measurement);
+
+        string analysis = File.ReadAllText(analysisPath).TrimEnd();
+        string linear = File.ReadAllText(graphPath).TrimEnd();
+        Assert.EndsWith(
+            "highpass=f=80,deesser=i=0.25:m=0.4:f=0.5:s=0.4,loudnorm=I=-17:LRA=7:TP=-1.0:print_format=json[out]",
+            analysis,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("afade", analysis, StringComparison.Ordinal);
+        Assert.EndsWith(
+            "highpass=f=80,deesser=i=0.25:m=0.4:f=0.5:s=0.4,"
+                + "loudnorm=I=-17:LRA=7:TP=-1.0:measured_I=-20.5:measured_TP=-2:measured_LRA=8:"
+                + "measured_thresh=-34.2:offset=0.5:linear=true,afade=t=in:ss=0:d=0.015,asetpts=N/SR/TB[out]",
+            linear,
+            StringComparison.Ordinal);
+
+        List<string> analysisArguments = BundledOpusPartEncoder.AnalysisArguments(request, analysisPath);
+        Assert.Equal(["-f", "null", "-"], analysisArguments[^3..]);
+        Assert.DoesNotContain("libopus", analysisArguments);
+        Assert.DoesNotContain("-c:a", analysisArguments);
+        List<string> encodeArguments = BundledOpusPartEncoder.EncodeArguments(request, graphPath);
+        Assert.True(
+            string.Join(' ', encodeArguments.Select(ToolProcess.QuoteArgument)).Length
+                > string.Join(' ', analysisArguments.Select(ToolProcess.QuoteArgument)).Length,
+            "The pass-2 encode command line must stay longer than the pass-1 analysis command line.");
+    }
 }

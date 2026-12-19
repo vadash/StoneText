@@ -258,10 +258,10 @@ public sealed class ChapterPartPlannerTests
         OutputPolicy valid = DefaultPolicy();
         OpusExportPolicy.RequireValid(valid);
         Assert.Equal(
-            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-1500-heading-1200-scene-2000-role-180/numeric-6-100/chain-111111/level-chunk",
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-1500-heading-1200-scene-2000-role-180/numeric-6-100/chain-111111/level-chunk/lufs--17",
             OpusExportPolicy.Identity(valid));
 
-        AssertPolicyRejected(valid with { NominalBitrateBps = 499 }, "nominal bitrate");
+        AssertPolicyRejected(valid with { NominalBitrateBps = 11_999 }, "nominal bitrate");
         AssertPolicyRejected(valid with { NominalBitrateBps = 256_001 }, "nominal bitrate");
         AssertPolicyRejected(valid with { CompressionLevel = -1 }, "compression level");
         AssertPolicyRejected(valid with { CompressionLevel = 11 }, "compression level");
@@ -278,8 +278,8 @@ public sealed class ChapterPartPlannerTests
         AssertPolicyRejected(valid with { NamingWidth = 5 }, "naming width");
         AssertPolicyRejected(valid with { ChapterStep = 50 }, "chapter step");
 
-        // Boundary values stay valid: the mono wrapper accepts 500 and 256,000 bit/s and 0-10.
-        OpusExportPolicy.RequireValid(valid with { NominalBitrateBps = 500, CompressionLevel = 0 });
+        // Boundary values stay valid: the mono wrapper accepts 12,000 and 256,000 bit/s and 0-10.
+        OpusExportPolicy.RequireValid(valid with { NominalBitrateBps = 12_000, CompressionLevel = 0 });
         OpusExportPolicy.RequireValid(valid with { NominalBitrateBps = 256_000, CompressionLevel = 10 });
         OpusExportPolicy.RequireValid(
             valid with { HeadingGapMs = 0, SceneBreakGapMs = 10000, RoleSwitchGapMs = 0 });

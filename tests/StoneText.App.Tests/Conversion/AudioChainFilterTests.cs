@@ -59,6 +59,87 @@ public sealed class AudioChainFilterTests
 
     private static OutputPolicy SilenceOnly() => AllOff() with { SilenceRemovalEnabled = true };
 
+    [Fact]
+    public void Eq_compressor_and_fade_in_use_the_tuned_stage_settings()
+    {
+        string chain = AudioChainFilter.Build(AllOn());
+
+        Assert.DoesNotContain("lowpass", chain, StringComparison.Ordinal);
+        Assert.Contains("highpass=f=80", chain, StringComparison.Ordinal);
+        Assert.Contains("equalizer=f=6000:t=q:w=2.5:g=-1.5", chain, StringComparison.Ordinal);
+        Assert.Contains("deesser=i=0.25:m=0.4:f=0.5:s=0.4", chain, StringComparison.Ordinal);
+        Assert.Contains(
+            "acompressor=threshold=-18dB:ratio=2.2:attack=10:release=180:makeup=2dB",
+            chain,
+            StringComparison.Ordinal);
+        Assert.Contains("afade=t=in:ss=0:d=0.015", chain, StringComparison.Ordinal);
+        Assert.DoesNotContain("afade=t=in:ss=0:d=0.1", chain, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Default_policy_builds_single_pass_loudnorm_at_minus_17_lufs()
+    {
+        string chain = AudioChainFilter.Build(OutputPolicy.Create(48000, 7, 200, 600));
+
+        Assert.Contains("loudnorm=I=-17:LRA=7:TP=-1.0", chain, StringComparison.Ordinal);
+        Assert.DoesNotContain("linear=true", chain, StringComparison.Ordinal);
+        Assert.DoesNotContain("print_format=json", chain, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Two_pass_build_inserts_the_linear_measurement_into_loudnorm()
+    {
+        var measurement = new LoudnormMeasurement(
+            InputIntegrated: -20.5,
+            InputTruePeak: -2.0,
+            InputRange: 8.0,
+            InputThreshold: -34.2,
+            TargetOffset: 0.5);
+
+        string chain = AudioChainFilter.Build(OutputPolicy.Create(48000, 7, 200, 600), measurement);
+
+        Assert.Contains(
+            "loudnorm=I=-17:LRA=7:TP=-1.0:measured_I=-20.5:measured_TP=-2:measured_LRA=8:measured_thresh=-34.2:offset=0.5:linear=true",
+            chain,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Loudnorm_measurement_parses_ffmpeg_json_output()
+    {
+        const string stderr =
+            """
+            [Parsed_loudnorm_0 @ 00000201535111c0]
+            {
+              "input_i" : "-20.50",
+              "input_tp" : "-2.00",
+              "input_lra" : "8.00",
+              "input_thresh" : "-34.20",
+              "target_offset" : "0.50"
+            }
+            """;
+
+        LoudnormMeasurement? measurement = LoudnormMeasurement.TryParse(stderr);
+
+        Assert.NotNull(measurement);
+        Assert.Equal(-20.5, measurement.InputIntegrated);
+        Assert.Equal(-2.0, measurement.InputTruePeak);
+        Assert.Equal(8.0, measurement.InputRange);
+        Assert.Equal(-34.2, measurement.InputThreshold);
+        Assert.Equal(0.5, measurement.TargetOffset);
+    }
+
+    [Theory]
+    [InlineData("\"input_i\" : \"-inf\", \"input_tp\" : \"-inf\", \"input_lra\" : \"0.00\", \"input_thresh\" : \"-inf\", \"target_offset\" : \"0.00\"")]
+    [InlineData("\"input_i\" : \"-20.50\", \"input_tp\" : \"-2.00\", \"input_lra\" : \"8.00\"")]
+    [InlineData("FFmpeg printed no loudnorm summary")]
+    public void Loudnorm_measurement_returns_null_for_non_finite_or_missing_json(string body)
+    {
+        string stderr = body.Contains('"') ? "{\n" + body + "\n}" : body;
+
+        Assert.Null(LoudnormMeasurement.TryParse(stderr));
+    }
+
     private static bool OrderInChain(string chain)
     {
         int equalizer = chain.IndexOf("highpass", StringComparison.Ordinal);

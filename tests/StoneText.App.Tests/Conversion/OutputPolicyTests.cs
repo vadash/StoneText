@@ -8,6 +8,7 @@ public sealed class OutputPolicyTests
 {
     [Theory]
     [InlineData(499, 7, "nominalBitrateBps")]
+    [InlineData(11999, 7, "nominalBitrateBps")]
     [InlineData(256001, 7, "nominalBitrateBps")]
     [InlineData(48000, -1, "compressionLevel")]
     [InlineData(48000, 11, "compressionLevel")]
@@ -18,6 +19,55 @@ public sealed class OutputPolicyTests
             () => OutputPolicy.Create(bitrate, compression, 200, 600));
 
         Assert.Equal(field, failure.ParamName);
+    }
+
+    [Fact]
+    public void Minimum_bitrate_boundary_is_twelve_thousand()
+    {
+        OutputPolicy policy = OutputPolicy.Create(12_000, 7, 200, 600);
+
+        Assert.Equal(12_000, OutputPolicy.MinimumBitrateBps);
+        Assert.Equal(12_000, policy.NominalBitrateBps);
+    }
+
+    [Fact]
+    public void Create_defaults_target_loudness_to_minus_17_lufs()
+    {
+        OutputPolicy policy = OutputPolicy.Create(48000, 7, 200, 600);
+
+        Assert.Equal(-17.0, policy.TargetLoudnessLufs);
+        Assert.Equal(-17.0, OutputPolicy.DefaultTargetLoudnessLufs);
+        Assert.Equal(-20.0, OutputPolicy.LegacyTargetLoudnessLufs);
+    }
+
+    [Theory]
+    [InlineData(-24.1)]
+    [InlineData(-11.9)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Out_of_range_target_loudness_is_rejected_by_field_name(double target)
+    {
+        ArgumentOutOfRangeException failure = Assert.Throws<ArgumentOutOfRangeException>(
+            () => OutputPolicy.Create(48000, 7, 200, 600, targetLoudnessLufs: target));
+
+        Assert.Equal("targetLoudnessLufs", failure.ParamName);
+    }
+
+    [Theory]
+    [InlineData(-24.1)]
+    [InlineData(-11.9)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void Policy_gate_rejects_out_of_range_target_loudness(double target)
+    {
+        OutputPolicy valid = OutputPolicy.Create(48000, 7, 200, 600);
+
+        InvalidOutputPolicyException failure = Assert.Throws<InvalidOutputPolicyException>(
+            () => OpusExportPolicy.RequireValid(valid with { TargetLoudnessLufs = target }));
+
+        Assert.Contains("target loudness", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not re-encoded", failure.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -126,6 +176,7 @@ public sealed class OutputPolicyTests
         Assert.Equal(6, policy.NamingWidth);
         Assert.Equal(100, policy.ChapterStep);
         Assert.True(policy.PerChunkLevelingEnabled);
+        Assert.Equal(-17.0, policy.TargetLoudnessLufs);
     }
 
     [Fact]
@@ -225,7 +276,7 @@ public sealed class OutputPolicyTests
             48000, 7, 200, 600, false, false, false, false, false, false,
             headingGapMs: 0, sceneBreakGapMs: 0, perChunkLevelingEnabled: false);
         Assert.Equal(
-            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-1500-role-180/numeric-6-100",
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-1500-role-180/numeric-6-100/lufs--17",
             OpusExportPolicy.Identity(policy));
     }
 
@@ -236,11 +287,41 @@ public sealed class OutputPolicyTests
 
         Assert.True(policy.PerChunkLevelingEnabled);
         Assert.Equal(
-            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-1500-heading-1200-scene-2000-role-180/numeric-6-100/chain-111111/level-chunk",
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-1500-heading-1200-scene-2000-role-180/numeric-6-100/chain-111111/level-chunk/lufs--17",
             OpusExportPolicy.Identity(policy));
         Assert.NotEqual(
             OpusExportPolicy.Identity(policy),
             OpusExportPolicy.Identity(policy with { PerChunkLevelingEnabled = false }));
+    }
+
+    [Fact]
+    public void Target_loudness_appends_identity_suffix_only_when_not_legacy()
+    {
+        OutputPolicy policy = OutputPolicy.Create(48000, 7, 200, 600);
+
+        Assert.EndsWith("/lufs--17", OpusExportPolicy.Identity(policy), StringComparison.Ordinal);
+        OutputPolicy legacy = policy with { TargetLoudnessLufs = OutputPolicy.LegacyTargetLoudnessLufs };
+        Assert.DoesNotContain("/lufs-", OpusExportPolicy.Identity(legacy), StringComparison.Ordinal);
+        Assert.NotEqual(OpusExportPolicy.Identity(policy), OpusExportPolicy.Identity(legacy));
+        Assert.NotEqual(
+            OpusExportPolicy.Identity(policy),
+            OpusExportPolicy.Identity(policy with { TargetLoudnessLufs = -16.0 }));
+    }
+
+    [Fact]
+    public void Policy_frozen_before_target_loudness_loads_legacy_minus_20_and_keeps_historical_identity()
+    {
+        const string beforeTarget =
+            """{"container":"ogg_opus","rate_control":"vbr","channels":"mono","nominal_bitrate_bps":48000,"compression_level":7,"sentence_gap_ms":200,"paragraph_gap_ms":600,"naming_scheme":"numeric","naming_width":6,"chapter_step":100,"equalizer_enabled":true,"de_esser_enabled":true,"compressor_enabled":true,"silence_removal_enabled":true,"normalize_enabled":true,"fade_in_enabled":true,"chapter_gap_ms":5000,"heading_gap_ms":1200,"scene_break_gap_ms":2000}""";
+
+        OutputPolicy? frozen = System.Text.Json.JsonSerializer.Deserialize<OutputPolicy>(
+            beforeTarget, ConversionJson.Options);
+        Assert.NotNull(frozen);
+
+        Assert.Equal(-20.0, frozen.TargetLoudnessLufs);
+        Assert.Equal(
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000-heading-1200-scene-2000/numeric-6-100/chain-111111",
+            OpusExportPolicy.Identity(frozen));
     }
 
     [Fact]

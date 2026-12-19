@@ -141,7 +141,7 @@ public static partial class ConfigStore
             ref applied,
             ref kept);
         int bitrate = Read(
-            () => RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000),
+            () => RequireInteger(root, path, "export", "bitrate_bps", 12_000, 256_000),
             current.ExportBitrateBps,
             ref applied,
             ref kept);
@@ -395,7 +395,7 @@ public static partial class ConfigStore
             RequirePhononDevice(root, path),
             RequireInteger(root, path, "omnivoice", "gpu_requests", 1, 4),
             RequireInteger(root, path, "export", "concurrency", 1, 16),
-            RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000),
+            RequireInteger(root, path, "export", "bitrate_bps", 12_000, 256_000),
             RequireInteger(root, path, "export", "compression_level", 0, 10),
             RequireInteger(root, path, "export", "sentence_gap_ms", 0, 1000),
             RequireInteger(root, path, "export", "paragraph_gap_ms", 0, 1000),

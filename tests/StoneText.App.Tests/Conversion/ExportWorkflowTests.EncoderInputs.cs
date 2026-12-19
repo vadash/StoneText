@@ -135,6 +135,38 @@ public sealed partial class ExportWorkflowTests
         Assert.Equal(ChapterOneChunkGaps, request.GapAfterSourceMs);
         Assert.True(request.TrimChunkEdges);
         Assert.DoesNotContain("silenceremove", request.ChainFilter, StringComparison.Ordinal);
+        Assert.True(request.TwoPassLoudnorm);
+        Assert.Equal(-17.0, request.TargetLoudnessLufs);
+        Assert.Equal(
+            "highpass=f=80,equalizer=f=6000:t=q:w=2.5:g=-1.5,deesser=i=0.25:m=0.4:f=0.5:s=0.4,"
+                + "acompressor=threshold=-18dB:ratio=2.2:attack=10:release=180:makeup=2dB",
+            request.LoudnormPreChainFilter);
+        Assert.Equal("afade=t=in:ss=0:d=0.015", request.LoudnormPostChainFilter);
+        Assert.Contains("loudnorm=I=-17:LRA=7:TP=-1.0", request.ChainFilter, StringComparison.Ordinal);
+        Assert.DoesNotContain("linear=true", request.ChainFilter, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_part_with_normalization_disabled_requests_the_single_pass_chain()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-two-pass-off");
+        var encoder = new ScriptedOpusEncoder();
+        OutputPolicy policy = ChapterPartPlannerTests.DefaultPolicy() with { NormalizeEnabled = false };
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            Scripted(),
+            outputPolicy: policy,
+            encoder: encoder);
+        foreach (ChapterInclusion chapter in ready.Workflow.ReadSnapshot().Chapters)
+            ready.Workflow.SetChapterIncluded(chapter, chapter.SpinePosition == 1);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        PartEncodingRequest request = Assert.Single(encoder.Requests);
+        Assert.False(request.TwoPassLoudnorm);
+        Assert.Equal("", request.LoudnormPreChainFilter);
+        Assert.Equal("", request.LoudnormPostChainFilter);
+        Assert.DoesNotContain("loudnorm", request.ChainFilter, StringComparison.Ordinal);
     }
 
     [Fact]

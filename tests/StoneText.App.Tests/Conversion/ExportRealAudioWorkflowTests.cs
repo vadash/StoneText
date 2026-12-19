@@ -101,7 +101,7 @@ public sealed class ExportRealAudioWorkflowTests
             Assert.Equal(part.DurationSeconds, probed.Duration, 2);
             Assert.Equal(expectedTrack, part.TrackNumber);
             Assert.Equal(
-                "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-1500-heading-1200-scene-2000-role-180/numeric-6-100/chain-111111/level-chunk", part.OutputPolicyIdentity);
+                "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-1500-heading-1200-scene-2000-role-180/numeric-6-100/chain-111111/level-chunk/lufs--17", part.OutputPolicyIdentity);
             Assert.Equal("opus", part.Format.Codec);
             Assert.Equal(1, part.Format.Channels);
             Assert.Equal(48000, part.Format.NominalBitrateBps);

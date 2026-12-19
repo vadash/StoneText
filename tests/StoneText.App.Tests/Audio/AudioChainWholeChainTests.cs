@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using StoneText.App.Audio;
+using StoneText.App.Conversion;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
@@ -85,6 +86,73 @@ public sealed class AudioChainWholeChainTests
         Assert.InRange(chained.DurationSeconds, 6.5, 7.5);
     }
 
+    [Fact]
+    public void Two_pass_linear_loudnorm_targets_minus_17_lufs_and_bounds_true_peak()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("audio-chain-two-pass");
+        string input = BuildSpeechLikeSource(caseDirectory);
+        OutputPolicy policy = OutputPolicy.Create(48000, 7, 200, 600);
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+        var request = new PartEncodingRequest(
+            Path.Combine(caseDirectory, "part.opus"),
+            [input],
+            Path.Combine(caseDirectory, "work"),
+            48000,
+            7,
+            "000100",
+            1)
+        {
+            ChainFilter = AudioChainFilter.Build(policy),
+            TwoPassLoudnorm = true,
+            LoudnormPreChainFilter = AudioChainFilter.BuildBeforeNormalize(policy),
+            LoudnormPostChainFilter = AudioChainFilter.BuildAfterNormalize(policy),
+            TargetLoudnessLufs = policy.TargetLoudnessLufs,
+            TrimChunkEdges = policy.SilenceRemovalEnabled,
+        };
+        EncodedPart encoded = encoder.Encode(request, CancellationToken.None);
+
+        Assert.True(encoded.DurationSeconds > 5.0);
+        AssertDecodes(request.DestinationPath);
+        LoudnessProbe measured = MeasureLoudnorm(request.DestinationPath);
+        _output.WriteLine(
+            $"two-pass linear loudness={measured.IntegratedLufs:0.00} LUFS truePeak={measured.TruePeakDbtp:0.00} dBTP");
+        Assert.InRange(measured.IntegratedLufs, -18.0, -16.0);
+        Assert.True(
+            measured.TruePeakDbtp <= -1.0,
+            $"true peak {measured.TruePeakDbtp:0.00} dBTP exceeds the -1.0 dBTP target.");
+    }
+
+    [Fact]
+    public void Two_pass_loudnorm_on_pure_silence_falls_back_and_encodes_cleanly()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("audio-chain-two-pass-silence");
+        string silence = BuildSilenceSource(caseDirectory);
+        OutputPolicy policy = OutputPolicy.Create(48000, 7, 200, 600);
+        string workDirectory = Path.Combine(caseDirectory, "work");
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+        var request = new PartEncodingRequest(
+            Path.Combine(caseDirectory, "part.opus"),
+            [silence],
+            workDirectory,
+            48000,
+            7,
+            "000100",
+            1)
+        {
+            ChainFilter = AudioChainFilter.Build(policy),
+            TwoPassLoudnorm = true,
+            LoudnormPreChainFilter = AudioChainFilter.BuildBeforeNormalize(policy),
+            LoudnormPostChainFilter = AudioChainFilter.BuildAfterNormalize(policy),
+            TargetLoudnessLufs = policy.TargetLoudnessLufs,
+            TrimChunkEdges = false,
+        };
+        EncodedPart encoded = encoder.Encode(request, CancellationToken.None);
+
+        Assert.True(encoded.DurationSeconds > 0.5);
+        AssertDecodes(request.DestinationPath);
+        Assert.Empty(Directory.GetFiles(workDirectory));
+    }
+
     private static StoneText.App.Conversion.OutputPolicy ChainOnPolicy() =>
         new(
             StoneText.App.Conversion.OutputPolicy.OpusContainer,
@@ -103,6 +171,35 @@ public sealed class AudioChainWholeChainTests
             true,
             true,
             true);
+
+    private static string BuildSpeechLikeSource(string directory)
+    {
+        string speech = Path.Combine(directory, "speech-like.wav");
+        RunFfmpeg(
+            directory,
+            [
+                "-hide_banner", "-nostdin", "-v", "error", "-y",
+                "-f", "lavfi",
+                "-i", "aevalsrc=(0.45+0.35*sin(2*PI*2*t))*(0.18*sin(2*PI*160*t)+0.09*sin(2*PI*320*t)+0.04*sin(2*PI*640*t)):d=6:s=24000",
+                "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le",
+                speech,
+            ]);
+        return speech;
+    }
+
+    private static string BuildSilenceSource(string directory)
+    {
+        string silence = Path.Combine(directory, "silence.wav");
+        RunFfmpeg(
+            directory,
+            [
+                "-hide_banner", "-nostdin", "-v", "error", "-y",
+                "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono",
+                "-t", "1", "-ac", "1", "-ar", "24000", "-c:a", "pcm_s16le",
+                silence,
+            ]);
+        return silence;
+    }
 
     private static string BuildSpeechWithSilenceEnds(string directory)
     {
@@ -147,6 +244,31 @@ public sealed class AudioChainWholeChainTests
             CancellationToken.None);
         Assert.True(result.ExitCode == 0, result.StandardError);
         return double.Parse(result.StandardOutput.Trim(), CultureInfo.InvariantCulture);
+    }
+
+    private static LoudnessProbe MeasureLoudnorm(string path)
+    {
+        using var process = new ToolProcess();
+        ToolRunResult result = process.Run(
+            FfmpegFixture.Tools.FfmpegPath,
+            [
+                "-hide_banner", "-nostdin", "-nostats", "-v", "info",
+                "-i", path,
+                "-af", "loudnorm=I=-17:LRA=7:TP=-1.0:print_format=json",
+                "-f", "null", "-",
+            ],
+            Path.GetDirectoryName(path)!,
+            TimeSpan.FromMinutes(2),
+            CancellationToken.None);
+        Assert.True(result.ExitCode == 0, result.StandardError);
+        int key = result.StandardError.IndexOf("\"input_i\"", StringComparison.Ordinal);
+        Assert.True(key >= 0, "The loudnorm scan printed no JSON: " + result.StandardError);
+        int open = result.StandardError.LastIndexOf('{', key);
+        int close = result.StandardError.IndexOf('}', key);
+        using JsonDocument document = JsonDocument.Parse(result.StandardError[open..(close + 1)]);
+        return new LoudnessProbe(
+            double.Parse(document.RootElement.GetProperty("input_i").GetString()!, CultureInfo.InvariantCulture),
+            double.Parse(document.RootElement.GetProperty("input_tp").GetString()!, CultureInfo.InvariantCulture));
     }
 
     private static double MeasureIntegratedLoudness(string path)
@@ -245,6 +367,8 @@ public sealed class AudioChainWholeChainTests
         Assert.True(result.ExitCode == 0, result.StandardError);
         return result.StandardOutput.Trim();
     }
+
+    private sealed record LoudnessProbe(double IntegratedLufs, double TruePeakDbtp);
 
     private sealed record ProbedPart(string Container, string Codec, int SampleRate, int Channels);
 }

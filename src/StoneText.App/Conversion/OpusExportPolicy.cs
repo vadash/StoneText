@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace StoneText.App.Conversion;
 
 /// <summary>A frozen output policy that cannot be honored; the conversion fails visibly instead of re-encoding.</summary>
@@ -55,11 +57,16 @@ internal static class OpusExportPolicy
             && policy.SceneBreakGapMs <= OutputPolicy.MaximumSceneBreakGapMs,
             $"scene break gap {policy.SceneBreakGapMs} ms",
             $"{OutputPolicy.MinimumGapMs}-{OutputPolicy.MaximumSceneBreakGapMs} ms");
-        Require(
-            policy.RoleSwitchGapMs >= OutputPolicy.MinimumGapMs
+        Require(policy.RoleSwitchGapMs >= OutputPolicy.MinimumGapMs
             && policy.RoleSwitchGapMs <= OutputPolicy.MaximumGapMs,
             $"role switch gap {policy.RoleSwitchGapMs} ms",
             $"{OutputPolicy.MinimumGapMs}-{OutputPolicy.MaximumGapMs} ms");
+        Require(
+            double.IsFinite(policy.TargetLoudnessLufs)
+            && policy.TargetLoudnessLufs >= OutputPolicy.MinimumTargetLoudnessLufs
+            && policy.TargetLoudnessLufs <= OutputPolicy.MaximumTargetLoudnessLufs,
+            $"target loudness {policy.TargetLoudnessLufs} LUFS",
+            $"{OutputPolicy.MinimumTargetLoudnessLufs}-{OutputPolicy.MaximumTargetLoudnessLufs} LUFS");
         Require(policy.NamingScheme == OutputPolicy.NumericNamingScheme,
             $"naming scheme '{policy.NamingScheme}'", OutputPolicy.NumericNamingScheme);
         Require(policy.NamingWidth >= OutputPolicy.NumericNamingWidth,
@@ -77,7 +84,9 @@ internal static class OpusExportPolicy
 /// keeps the identity from before that gap existed, so recorded parts from an older checkpoint
 /// still match; any nonzero gap is part of the identity and forces a re-encode. Per-chunk
 /// leveling appends its own suffix when on, so leveled parts never mix with un-leveled ones while
-/// old checkpoints without the toggle keep their exact historical identity.
+/// old checkpoints without the toggle keep their exact historical identity. A target loudness
+/// other than the legacy -20 LUFS appends its own suffix, while old checkpoints without the
+/// target keep -20 LUFS and their exact historical identity.
 /// </summary>
     public static string Identity(OutputPolicy policy) =>
         $"{policy.Container}/{policy.RateControl}/{policy.Channels}/{policy.NominalBitrateBps}bps"
@@ -85,7 +94,7 @@ internal static class OpusExportPolicy
         + $"{ChapterGapSuffix(policy)}{HeadingGapSuffix(policy)}{SceneBreakGapSuffix(policy)}"
         + $"{RoleSwitchGapSuffix(policy)}"
         + $"/{policy.NamingScheme}-{policy.NamingWidth}-{policy.ChapterStep}{ChainSuffix(policy)}"
-        + $"{LevelingSuffix(policy)}";
+        + $"{LevelingSuffix(policy)}{TargetLoudnessSuffix(policy)}";
 
     private static string ChapterGapSuffix(OutputPolicy policy) =>
         policy.ChapterGapMs == 0 ? "" : $"-{policy.ChapterGapMs}";
@@ -101,6 +110,11 @@ internal static class OpusExportPolicy
 
     private static string LevelingSuffix(OutputPolicy policy) =>
         policy.PerChunkLevelingEnabled ? "/level-chunk" : "";
+
+    private static string TargetLoudnessSuffix(OutputPolicy policy) =>
+        policy.TargetLoudnessLufs == OutputPolicy.LegacyTargetLoudnessLufs
+            ? ""
+            : $"/lufs-{policy.TargetLoudnessLufs.ToString("0.#", CultureInfo.InvariantCulture)}";
 
     private static string ChainSuffix(OutputPolicy policy)
     {
