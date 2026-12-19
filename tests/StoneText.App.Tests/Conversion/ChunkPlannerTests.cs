@@ -15,7 +15,7 @@ namespace StoneText.App.Tests.Conversion;
 /// boundaries that never merge, chapter-final chunks carrying the chapter seam, and the refusal
 /// of spans that do not fit their chapter.
 /// </summary>
-public sealed class ChunkPlannerTests
+public sealed partial class ChunkPlannerTests
 {
     private const int Limit = 2000;
 

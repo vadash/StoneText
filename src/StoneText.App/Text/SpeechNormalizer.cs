@@ -5,8 +5,10 @@ namespace StoneText.App.Text;
 
 /// <summary>
 /// Deterministic English text normalization applied before a provider receives a chunk. The rules
-/// are pure: context-aware Roman numerals become numbers, common titles and abbreviations expand,
-/// URL hosts replace full addresses, stat shorthands become spoken words, a spaced ampersand
+/// are pure: censored profanity is restored before any asterisk is stripped, redaction blocks
+/// read as "redacted", URLs and email addresses are removed, semantic symbols become spoken
+/// words (item counts, ranges, arrows, levels, degrees, equations, signed bonuses), context-aware
+/// Roman numerals become numbers, common titles and abbreviations expand, a spaced ampersand
 /// reads as "and", and shouting all-caps words become sentence case while known acronyms and
 /// consonant-only abbreviations stay intact.
 /// </summary>
@@ -48,15 +50,34 @@ internal static partial class SpeechNormalizer
         if (text.Length == 0)
             return text;
 
-        string result = RomanContext().Replace(text, RomanMatch);
-        result = Url().Replace(result, UrlMatch);
+        string result = ProfanityUncensor.Uncensor(text);
+        result = BlockRedaction().Replace(result, "redacted");
+        result = ColonRedaction().Replace(result, ": redacted");
+        result = RedactionAtStart().Replace(result, "redacted");
+        result = RedactionAfterSpace().Replace(result, "redacted");
+        result = FullUrl().Replace(result, RemoveUrlMatch);
+        result = WwwUrl().Replace(result, RemoveUrlMatch);
+        result = Email().Replace(result, "");
+        result = BareDomainPath().Replace(result, RemoveUrlMatch);
+        result = KnownDomain().Replace(result, RemoveUrlMatch);
+        result = BrokenScheme().Replace(result, "");
+        result = result.Replace("\u203D", "?!", StringComparison.Ordinal);
+        result = ItemMultiplier().Replace(result, " times ");
+        result = TildeRange().Replace(result, " to ");
+        result = ExpandArrows(result);
+        result = RomanContext().Replace(result, RomanMatch);
+        result = Level().Replace(result, "Level $1");
+        result = Degrees().Replace(result, "$1 degrees");
+        result = SpacedEquals().Replace(result, " equals ");
         result = Percent().Replace(result, PercentMatch);
+        result = SignedPlus().Replace(result, "plus $1");
         result = Ratio().Replace(result, RatioMatch);
         result = Ampersand().Replace(result, "and");
+        result = HashNumber().Replace(result, "number $1");
         foreach ((Regex pattern, string replacement) in Abbreviations)
             result = pattern.Replace(result, replacement);
         result = AllCaps().Replace(result, match => NormalizeShouting(result, match));
-        return result;
+        return CleanSpacing(result);
     }
 
     private static Regex WordStartRegex(string pattern) =>
@@ -124,21 +145,76 @@ internal static partial class SpeechNormalizer
         return builder.ToString();
     }
 
-    private static string UrlMatch(Match match)
+    private static string RemoveUrlMatch(Match match)
     {
         string candidate = match.Value;
         int end = candidate.Length;
-        while (end > 0 && candidate[end - 1] is '.' or ',' or ';' or ':' or '!' or '?' or ')' or ']' or '}')
+        while (end > 0 && candidate[end - 1] is '.' or ',' or ';' or ':' or '!' or '?')
             end--;
-        string address = candidate[..end];
-        string trailing = candidate[end..];
-        if (Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) && uri.Host.Length > 0)
-            return uri.Host + trailing;
-        int scheme = address.IndexOf("//", StringComparison.Ordinal);
-        string rest = scheme >= 0 ? address[(scheme + 2)..] : address;
-        int stop = rest.IndexOfAny(['/', '?', '#']);
-        string host = stop >= 0 ? rest[..stop] : rest;
-        return host + trailing;
+        return candidate[end..];
+    }
+
+    private static string ExpandArrows(string text)
+    {
+        if (!ArrowToken().IsMatch(text))
+            return text;
+        var builder = new System.Text.StringBuilder();
+        int start = 0;
+        for (int index = 0; index <= text.Length; index++)
+        {
+            if (index < text.Length && text[index] is not ('.' or '!' or '?' or '\n'))
+                continue;
+            builder.Append(ExpandArrowsInSegment(text[start..index]));
+            if (index < text.Length)
+                builder.Append(text[index]);
+            start = index + 1;
+        }
+        return builder.ToString();
+    }
+
+    private static string ExpandArrowsInSegment(string segment)
+    {
+        int count = Arrow().Count(segment);
+        if (count == 0)
+            return segment;
+        return Arrow().Replace(segment, match =>
+        {
+            bool atStart = match.Index == 0;
+            bool atEnd = match.Index + match.Length == segment.Length;
+            if (count >= 2)
+                return atStart || atEnd ? "" : ", ";
+            bool termBefore = HasTermBefore(segment, match.Index);
+            bool termAfter = HasTermAfter(segment, match.Index + match.Length);
+            if (termBefore && termAfter)
+                return " to ";
+            return atStart || atEnd ? "" : " ";
+        });
+    }
+
+    private static bool HasTermBefore(string segment, int index)
+    {
+        int cursor = index - 1;
+        while (cursor >= 0 && char.IsWhiteSpace(segment[cursor]))
+            cursor--;
+        return cursor >= 0 && IsTermChar(segment[cursor]);
+    }
+
+    private static bool HasTermAfter(string segment, int index)
+    {
+        int cursor = index;
+        while (cursor < segment.Length && char.IsWhiteSpace(segment[cursor]))
+            cursor++;
+        return cursor < segment.Length && IsTermChar(segment[cursor]);
+    }
+
+    private static bool IsTermChar(char value) =>
+        char.IsLetterOrDigit(value) || value is ')' or ']' or '}';
+
+    private static string CleanSpacing(string text)
+    {
+        string result = EmptyBrackets().Replace(text, "");
+        result = SpaceBeforePunctuation().Replace(result, "$1");
+        return DoubleSpace().Replace(result, " ");
     }
 
     private static string PercentMatch(Match match)
@@ -191,8 +267,75 @@ internal static partial class SpeechNormalizer
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RomanContext();
 
-    [GeneratedRegex(@"https?://[^\s]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Url();
+    [GeneratedRegex(@"https?://[^\s<>)\]""']+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FullUrl();
+
+    [GeneratedRegex(@"www\.[^\s<>)\]""']+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex WwwUrl();
+
+    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.CultureInvariant)]
+    private static partial Regex Email();
+
+    [GeneratedRegex(
+        @"(?:[A-Za-z0-9-]+\.)+(?:com|org|net|gg|io|me|co|ee|ly|be|tv|info|sk)/[^\s<>)\]""']*",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BareDomainPath();
+
+    [GeneratedRegex(
+        @"\b(?:discord\.gg|dsc\.gg|patreon\.com|royalroad\.com|scribblehub\.com|ko-fi\.com)(?:/[^\s<>)\]""']*)?",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex KnownDomain();
+
+    [GeneratedRegex(@"https?://", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BrokenScheme();
+
+    [GeneratedRegex(@"[\u2588\u2593\u2592]{2,}", RegexOptions.CultureInvariant)]
+    private static partial Regex BlockRedaction();
+
+    [GeneratedRegex(@":\s*\*{3,}(?=[\s.,!?;:\]\)]|$)", RegexOptions.CultureInvariant)]
+    private static partial Regex ColonRedaction();
+
+    [GeneratedRegex(@"^\*{4,}(?=[\s.,!?;:\]\)]|$)", RegexOptions.CultureInvariant)]
+    private static partial Regex RedactionAtStart();
+
+    [GeneratedRegex(@"(?<=\s)\*{4,}(?=[\s.,!?;:\]\)]|$)", RegexOptions.CultureInvariant)]
+    private static partial Regex RedactionAfterSpace();
+
+    [GeneratedRegex(@"(?<=[\]\)\p{L}\p{N}])\s*\*\s*(?=\d+(?:\.\d+)?\b)", RegexOptions.CultureInvariant)]
+    private static partial Regex ItemMultiplier();
+
+    [GeneratedRegex(@"(?<=\d)\s*~\s*(?=\d)", RegexOptions.CultureInvariant)]
+    private static partial Regex TildeRange();
+
+    [GeneratedRegex(@"\s*(?:\u2192|\u2190|\u21D2|->|<-|=>|\u25BA|\u25B6|\u25B8)\s*", RegexOptions.CultureInvariant)]
+    private static partial Regex Arrow();
+
+    [GeneratedRegex(@"(?:\u2192|\u2190|\u21D2|->|<-|=>|\u25BA|\u25B6|\u25B8)", RegexOptions.CultureInvariant)]
+    private static partial Regex ArrowToken();
+
+    [GeneratedRegex(@"\bLv\.?\s*(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Level();
+
+    [GeneratedRegex(@"(\d+(?:\.\d+)?)\s*\u00B0(?![CFK]\b)", RegexOptions.CultureInvariant)]
+    private static partial Regex Degrees();
+
+    [GeneratedRegex(@"(?<=\S)\s+=\s+(?=\S)", RegexOptions.CultureInvariant)]
+    private static partial Regex SpacedEquals();
+
+    [GeneratedRegex(@"(?<![\p{L}\p{N}_])\+\s*(\d+(?:\.\d+)?)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex SignedPlus();
+
+    [GeneratedRegex(@"(?<![\p{L}\p{N}_])#(\d+)", RegexOptions.CultureInvariant)]
+    private static partial Regex HashNumber();
+
+    [GeneratedRegex(@"\(\s*\)|\[\s*\]|\{\s*\}", RegexOptions.CultureInvariant)]
+    private static partial Regex EmptyBrackets();
+
+    [GeneratedRegex(@"\s+([,.!?;:])", RegexOptions.CultureInvariant)]
+    private static partial Regex SpaceBeforePunctuation();
+
+    [GeneratedRegex(@"[ \t]{2,}", RegexOptions.CultureInvariant)]
+    private static partial Regex DoubleSpace();
 
     [GeneratedRegex(@"(?<![\p{L}\p{N}_])(?<sign>[+\-\u2212])?(?<number>\d+(?:\.\d+)?)\s*%", RegexOptions.CultureInvariant)]
     private static partial Regex Percent();

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using StoneText.App.Persistence;
@@ -5,14 +6,17 @@ using StoneText.App.Persistence;
 namespace StoneText.App.Text;
 
 /// <summary>
-/// The speech form of a planned chunk: invisible artifacts are removed, typographic runs are
-/// normalized, enclosing delimiters are stripped symmetrically, the deterministic English
-/// normalizer and the active pronunciation lexicon run, interior line breaks are joined because
-/// OmniVoice deletes newlines with no separator, and only dangling trailing commas, colons,
-/// dashes, and ellipses are trimmed. Terminal periods, question marks, and exclamation marks stay
-/// because providers use them for cadence, and the quantity signs <c>%</c> and <c>‰</c> stay
-/// because their spoken word is part of the number's meaning. Only the text a provider synthesizes
-/// is shaped; the frozen chunk keeps its exact source text and hash.
+/// The speech form of a planned chunk: invisible artifacts are removed, stacked combining marks
+/// are flattened, leaked markup is stripped, standalone non-speech and dangling link-label lines
+/// are dropped, typographic runs are normalized, interior line breaks are joined because
+/// OmniVoice deletes newlines with no separator, the deterministic English normalizer (which
+/// restores censored profanity, reads redactions, removes links, and expands semantic symbols)
+/// and the active pronunciation lexicon run, inline markup and remaining non-spoken symbols are
+/// stripped, and only dangling trailing commas, colons, dashes, and ellipses are trimmed.
+/// Terminal periods, question marks, and exclamation marks stay because providers use them for
+/// cadence, and the quantity signs <c>%</c> and <c>‰</c> stay because their spoken word is part
+/// of the number's meaning. Only the text a provider synthesizes is shaped; the frozen chunk
+/// keeps its exact source text and hash.
 /// </summary>
 internal static partial class SpeechText
 {
@@ -23,20 +27,228 @@ internal static partial class SpeechText
     {
         ArgumentNullException.ThrowIfNull(text);
         string cleaned = RemoveInvisible(text);
+        cleaned = DeZalgo(cleaned);
+        cleaned = StripLeakedHtml(cleaned);
+        cleaned = DropNonSpeechLines(cleaned);
         cleaned = NormalizeTypography(cleaned);
+        cleaned = BacktickApostrophe().Replace(cleaned, "'");
         cleaned = JoinLineBreaks(cleaned);
-        cleaned = TrimEdgesAndEnclosingPairs(cleaned);
         cleaned = SpeechNormalizer.Normalize(cleaned);
+        cleaned = StripInlineSymbols(cleaned);
+        cleaned = TidyPunctuation(cleaned);
+        cleaned = TrimEdgesAndEnclosingPairs(cleaned);
         cleaned = (lexicon ?? PronunciationLexicon.Empty).Apply(cleaned, providerId);
         return cleaned.Trim();
     }
 
-    private static string RemoveInvisible(string text) =>
-        text.Contains('\u00AD') || text.Contains('\u200B') || text.Contains('\uFEFF')
-            ? text.Replace("\u00AD", "", StringComparison.Ordinal)
-                .Replace("\u200B", "", StringComparison.Ordinal)
-                .Replace("\uFEFF", "", StringComparison.Ordinal)
-            : text;
+    private static string RemoveInvisible(string text)
+    {
+        bool needsCleanup = false;
+        foreach (Rune rune in text.EnumerateRunes())
+        {
+            if (NeedsInvisibleCleanup(rune))
+            {
+                needsCleanup = true;
+                break;
+            }
+        }
+        if (!needsCleanup)
+            return text;
+        var builder = new StringBuilder(text.Length);
+        foreach (Rune rune in text.EnumerateRunes())
+        {
+            if (rune.Value == 0x2011)
+                builder.Append('-');
+            else if (IsNonBreakingSpace(rune.Value))
+                builder.Append(' ');
+            else if (!NeedsInvisibleCleanup(rune))
+                builder.Append(rune);
+        }
+        return builder.ToString();
+    }
+
+    private static bool NeedsInvisibleCleanup(Rune rune)
+    {
+        if (rune.Value == 0x2011 || IsNonBreakingSpace(rune.Value))
+            return true;
+        UnicodeCategory category = Rune.GetUnicodeCategory(rune);
+        return category is UnicodeCategory.Format or UnicodeCategory.PrivateUse
+            || category == UnicodeCategory.Control && !Rune.IsWhiteSpace(rune);
+    }
+
+    private static bool IsNonBreakingSpace(int value) =>
+        value == 0x00A0 || value is >= 0x2000 and <= 0x200A
+            || value is 0x202F or 0x205F or 0x3000;
+
+    private static string DeZalgo(string text)
+    {
+        bool hasMarks = false;
+        foreach (Rune rune in text.EnumerateRunes())
+        {
+            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark)
+            {
+                hasMarks = true;
+                break;
+            }
+        }
+        if (!hasMarks)
+            return text;
+        string decomposed = text.Normalize(NormalizationForm.FormD);
+        var builder = new StringBuilder(decomposed.Length);
+        Rune? baseRune = null;
+        var marks = new List<Rune>();
+        foreach (Rune rune in decomposed.EnumerateRunes())
+        {
+            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark)
+            {
+                marks.Add(rune);
+                continue;
+            }
+            FlushZalgoGroup(builder, baseRune, marks);
+            marks.Clear();
+            baseRune = rune;
+        }
+        FlushZalgoGroup(builder, baseRune, marks);
+        return builder.ToString().Normalize(NormalizationForm.FormC);
+    }
+
+    private static void FlushZalgoGroup(StringBuilder builder, Rune? baseRune, List<Rune> marks)
+    {
+        bool stripMarks = marks.Count > 1;
+        if (!stripMarks)
+        {
+            foreach (Rune mark in marks)
+            {
+                if (mark.Value is >= 0x0334 and <= 0x0338 || mark.Value == 0x0489)
+                {
+                    stripMarks = true;
+                    break;
+                }
+            }
+        }
+        if (baseRune is { } value)
+            builder.Append(value);
+        if (!stripMarks)
+        {
+            foreach (Rune mark in marks)
+                builder.Append(mark);
+        }
+    }
+
+    private static string StripLeakedHtml(string text)
+    {
+        string result = NumericSuperscript().Replace(text, "");
+        result = LeakedTag().Replace(result, "");
+        return HtmlEntity().Replace(result, EntityMatch);
+    }
+
+    private static string EntityMatch(Match match) => match.Groups[1].Value.ToLowerInvariant() switch
+    {
+        "nbsp" => " ",
+        "amp" => "&",
+        "lt" => "<",
+        "gt" => ">",
+        "quot" => "\"",
+        "apos" => "'",
+        "mdash" => "\u2014",
+        "ndash" => "\u2013",
+        "hellip" => "\u2026",
+        _ => match.Value,
+    };
+
+    private static string DropNonSpeechLines(string text)
+    {
+        if (!text.Contains('\n'))
+        {
+            if (DividerClassifier.Classify(text.AsSpan()) != LineKind.Speech)
+                return "";
+            return IsDanglingLinkLabel(text) ? "" : text;
+        }
+        var kept = new List<string>();
+        foreach (string rawLine in text.Split('\n'))
+        {
+            string line = rawLine.EndsWith('\r') ? rawLine[..^1] : rawLine;
+            if (line.AsSpan().IsWhiteSpace() || line.Length == 0)
+            {
+                kept.Add(line);
+                continue;
+            }
+            if (DividerClassifier.Classify(line.AsSpan()) != LineKind.Speech)
+                continue;
+            if (IsDanglingLinkLabel(line))
+                continue;
+            kept.Add(line);
+        }
+        return string.Join("\n", kept);
+    }
+
+    private static bool IsDanglingLinkLabel(string line)
+    {
+        if (!LinkishToken().IsMatch(line))
+            return false;
+        string stripped = SpeechNormalizer.Normalize(line).Trim();
+        return stripped.Length == 0 || LinkLabel().IsMatch(stripped);
+    }
+
+    private static string StripInlineSymbols(string text)
+    {
+        string result = text.Replace("*", "", StringComparison.Ordinal);
+        result = SymbolSmash().Replace(result, "");
+        result = LeadingBarPair().Replace(result, "");
+        result = TrailingBarPair().Replace(result, "");
+        result = BarPair().Replace(result, ", ");
+        result = EdgeUnderscore().Replace(result, "");
+        result = DoubleUnderscore().Replace(result, "");
+        result = result.Replace('_', ' ');
+        result = LeadingAt().Replace(result, "$1");
+        foreach (char wrapper in "\u300C\u300D\u300E\u300F\u3008\u3009\u300A\u300B\u3010\u3011[]{}")
+            result = result.Replace(wrapper.ToString(), "", StringComparison.Ordinal);
+        return StripSymbolRunes(result);
+    }
+
+    private static string StripSymbolRunes(string text)
+    {
+        bool needsStrip = false;
+        foreach (Rune rune in text.EnumerateRunes())
+        {
+            if (ShouldStripSymbolRune(rune))
+            {
+                needsStrip = true;
+                break;
+            }
+        }
+        if (!needsStrip)
+            return text;
+        var builder = new StringBuilder(text.Length);
+        foreach (Rune rune in text.EnumerateRunes())
+        {
+            if (!ShouldStripSymbolRune(rune))
+                builder.Append(rune);
+        }
+        return builder.ToString();
+    }
+
+    private static bool ShouldStripSymbolRune(Rune rune)
+    {
+        if (Rune.GetUnicodeCategory(rune)
+            is UnicodeCategory.OtherSymbol or UnicodeCategory.ModifierSymbol or UnicodeCategory.MathSymbol)
+        {
+            return true;
+        }
+        return rune.Value is '~' or '^' or '`' or '|' or '<' or '>' or '#'
+            or 0x2020 or 0x2021 or 0x00A7 or 0x00B6;
+    }
+
+    private static string TidyPunctuation(string text)
+    {
+        string result = EmptyParens().Replace(text, "");
+        result = SpaceBeforePunctuation().Replace(result, "$1");
+        result = RepeatedComma().Replace(result, ", ");
+        result = OpeningParenSpace().Replace(result, "(");
+        result = ClosingParenSpace().Replace(result, ")");
+        result = result.Replace('\t', ' ');
+        return MultiSpace().Replace(result, " ");
+    }
 
     private static string NormalizeTypography(string text)
     {
@@ -98,8 +310,12 @@ internal static partial class SpeechText
     {
         int start = 0;
         int end = text.Length;
-        while (start < end && char.IsWhiteSpace(text[start]))
+        while (start < end
+            && (char.IsWhiteSpace(text[start])
+                || text[start] is ',' or ';' or ':' or '\u2014' or '\u2013' or '\u2026'))
+        {
             start++;
+        }
         while (end > start)
         {
             char last = text[end - 1];
@@ -253,4 +469,65 @@ internal static partial class SpeechText
 
     [GeneratedRegex(@"\.{3,}", RegexOptions.CultureInvariant)]
     private static partial Regex DotRun();
+
+    [GeneratedRegex(@"<sup\b[^>]*>\s*\d{1,3}\s*</sup>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NumericSuperscript();
+
+    [GeneratedRegex(
+        @"</?(?:sup|sub|br|p|div|span|i|em|b|strong|a|hr|table|tr|td|th|h[1-6]|blockquote|img|font|center)\b[^>]*>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LeakedTag();
+
+    [GeneratedRegex(@"&(nbsp|amp|lt|gt|quot|apos|mdash|ndash|hellip);", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HtmlEntity();
+
+    [GeneratedRegex(
+        @"(?:https?://|www\.|@|(?:[A-Za-z0-9-]+\.)+(?:com|org|net|gg|io|me|co|ee|ly|be|tv|info|sk)/|\b(?:discord\.gg|dsc\.gg|patreon\.com|royalroad\.com|scribblehub\.com|ko-fi\.com)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LinkishToken();
+
+    [GeneratedRegex(@"^\p{L}[\p{L} \-']{0,60}:$", RegexOptions.CultureInvariant)]
+    private static partial Regex LinkLabel();
+
+    [GeneratedRegex(@"(?<=\p{L})`(?=\p{L})", RegexOptions.CultureInvariant)]
+    private static partial Regex BacktickApostrophe();
+
+    [GeneratedRegex(@"[!@#$%^&*+=~`|\\<>]{3,}", RegexOptions.CultureInvariant)]
+    private static partial Regex SymbolSmash();
+
+    [GeneratedRegex(@"^\s*\|\|\s*", RegexOptions.CultureInvariant)]
+    private static partial Regex LeadingBarPair();
+
+    [GeneratedRegex(@"\s*\|\|\s*$", RegexOptions.CultureInvariant)]
+    private static partial Regex TrailingBarPair();
+
+    [GeneratedRegex(@"\|\|", RegexOptions.CultureInvariant)]
+    private static partial Regex BarPair();
+
+    [GeneratedRegex(@"(?<!\w)_+|_+(?!\w)", RegexOptions.CultureInvariant)]
+    private static partial Regex EdgeUnderscore();
+
+    [GeneratedRegex(@"_{2,}", RegexOptions.CultureInvariant)]
+    private static partial Regex DoubleUnderscore();
+
+    [GeneratedRegex(@"(^|\s)@(?=[\p{L}\p{N}])", RegexOptions.CultureInvariant)]
+    private static partial Regex LeadingAt();
+
+    [GeneratedRegex(@"\(\s*\)", RegexOptions.CultureInvariant)]
+    private static partial Regex EmptyParens();
+
+    [GeneratedRegex(@"\s+([,.!?;:%])", RegexOptions.CultureInvariant)]
+    private static partial Regex SpaceBeforePunctuation();
+
+    [GeneratedRegex(@"(?:,\s*){2,}", RegexOptions.CultureInvariant)]
+    private static partial Regex RepeatedComma();
+
+    [GeneratedRegex(@"\(\s+", RegexOptions.CultureInvariant)]
+    private static partial Regex OpeningParenSpace();
+
+    [GeneratedRegex(@"\s+\)", RegexOptions.CultureInvariant)]
+    private static partial Regex ClosingParenSpace();
+
+    [GeneratedRegex(@"[ ]{2,}", RegexOptions.CultureInvariant)]
+    private static partial Regex MultiSpace();
 }

@@ -49,8 +49,9 @@ internal sealed record SynthesisChunk(
 /// lines omitted without one, in narration and dialogue alike, and oversized segments split
 /// at a paragraph, sentence, clause, or word boundary. Narrator runs also split at paragraph breaks once they
 /// exceed a soft paragraph budget so providers receive consistent paragraph pauses. A segment
-/// with no speakable character emits no chunk, because every provider normalizes such text to
-/// nothing: BookNLP quote records that span only quotation marks never reach synthesis.
+/// with no speakable character, or whose provider speech form is empty, emits no chunk, because
+/// every provider normalizes such text to nothing: BookNLP quote records that span only
+/// quotation marks and standalone link-only paragraphs never reach synthesis.
 /// </summary>
 internal static class SynthesisChunkPlanner
 {
@@ -162,18 +163,21 @@ internal static class SynthesisChunkPlanner
             headingStart++;
 
         int bodyStart = SkipWhitespace(text, headingEnd, text.Length);
-        int firstPiece = planned.Count;
-        AddSegment(
-            text,
-            headingStart,
-            bodyStart,
-            NarratorRole,
-            limit,
-            splitParagraphsByBudget: false,
-            planned,
-            measure);
-        if (planned.Count > firstPiece)
-            planned[^1] = planned[^1] with { ForcedSeam = SeamClass.Heading };
+        if (measure.IsSpeakable(text, headingStart, bodyStart))
+        {
+            int firstPiece = planned.Count;
+            AddSegment(
+                text,
+                headingStart,
+                bodyStart,
+                NarratorRole,
+                limit,
+                splitParagraphsByBudget: false,
+                planned,
+                measure);
+            if (planned.Count > firstPiece)
+                planned[^1] = planned[^1] with { ForcedSeam = SeamClass.Heading };
+        }
         return bodyStart;
     }
 
@@ -262,7 +266,7 @@ internal static class SynthesisChunkPlanner
         foreach ((int pieceStart, int pieceEnd) in
             Split(text, start, end, limit, splitParagraphsByBudget, measure))
         {
-            if (IsSpeakable(text[pieceStart..pieceEnd]))
+            if (measure.IsSpeakable(text, pieceStart, pieceEnd))
                 planned.Add(new PlannedPiece(role, pieceStart, pieceEnd));
         }
     }
@@ -664,6 +668,29 @@ internal static class SynthesisChunkPlanner
     {
         public bool Fits(string text, int start, int end, int limit) =>
             EffectiveScalarCount(text, start, end) <= limit;
+
+        // Raw source letters are not enough: a link-only slice carries letters yet its speech
+        // form is empty, and an empty speech form crashes compliant providers.
+        public bool IsSpeakable(string text, int start, int end)
+        {
+            string slice = text[start..end];
+            if (!SynthesisChunkPlanner.IsSpeakable(slice))
+                return false;
+            if (!SynthesisChunkPlanner.IsSpeakable(SpeechText.ForProvider(slice, null, lexicon)))
+                return false;
+            if (providerIds is not null)
+            {
+                foreach (string providerId in providerIds)
+                {
+                    if (!SynthesisChunkPlanner.IsSpeakable(
+                            SpeechText.ForProvider(slice, providerId, lexicon)))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
 
         private int EffectiveScalarCount(string text, int start, int end)
         {
