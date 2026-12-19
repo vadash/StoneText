@@ -58,7 +58,7 @@ internal sealed partial class ConversionRun
             SynthesisAttempt retry;
             try
             {
-                retry = await SynthesizeWithFallbackAsync(chunk, baseAttempt: 1).ConfigureAwait(false);
+                retry = await SynthesizeWithFallbackAsync(chunk, baseAttempt: first.AttemptIndex + 1).ConfigureAwait(false);
             }
             catch (Exception retryFailure) when (RegenerationFailureKeepsFirst(retryFailure))
             {

@@ -148,6 +148,45 @@ public sealed class NativePopRunTests
     }
 
     [Fact]
+    public async Task A_pop_after_a_transient_retry_regenerates_at_the_next_attempt_index()
+    {
+        byte[] popping = PopWav();
+        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        ScriptedProvider provider = PopProvider(
+            (_, call) => call switch
+            {
+                1 => throw new TtsFailedException(
+                    "The voice service was unavailable.",
+                    TtsFailureKind.WorkerReported,
+                    TtsFailureCategory.ProviderUnavailable),
+                2 => popping,
+                _ => clean,
+            },
+            retryable: true);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("pop-after-retry"),
+            provider,
+            requestedConcurrency: 1,
+            voiceProvider: ScriptedProviderDescriptions.WavProviderId,
+            sampleDecoder: new WavPcmSampleDecoder());
+        var capture = new RunCapture(ready);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None, capture.Progress);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(12, provider.Requests.Count);
+        string regenerated = provider.Requests[0].Text;
+        TtsSynthesisRequest[] firstThree = [.. provider.Requests.Take(3)];
+        Assert.All(firstThree, request => Assert.Equal(regenerated, request.Text));
+        Assert.Equal([0, 1, 2], firstThree.Select(request => request.AttemptIndex).ToArray());
+        Assert.All(firstThree, request => Assert.Equal(firstThree[0].TextHash, request.TextHash));
+        string chunkId = capture.ChunkIdsByText[regenerated];
+        Assert.Equal(ConversionTestSupport.Sha256Of(clean), capture.HashesByChunkId[chunkId]);
+        Assert.Empty(status.PopKeptChunks);
+    }
+
+    [Fact]
     public async Task A_fallback_voice_after_a_failed_retry_starts_at_attempt_zero()
     {
         Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> writeMp3 =

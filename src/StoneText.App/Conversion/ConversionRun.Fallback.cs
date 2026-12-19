@@ -21,7 +21,8 @@ internal sealed partial class ConversionRun
         VoiceReference Voice,
         SynthesisProviderIdentity Section,
         string Destination,
-        TtsSynthesisResult Result);
+        TtsSynthesisResult Result,
+        int AttemptIndex);
 
     /// <summary>
     /// Synthesizes one chunk, retrying once when the provider declares its failures may be
@@ -42,7 +43,7 @@ internal sealed partial class ConversionRun
             TtsSynthesisResult result = await SynthesizeAsync(voice, chunk, destination, baseAttempt)
                 .ConfigureAwait(false);
             LogFallbackUse(chunk, voice);
-            return new SynthesisAttempt(voice, section, destination, result);
+            return new SynthesisAttempt(voice, section, destination, result, baseAttempt);
         }
         catch (Exception failure)
         {
@@ -59,7 +60,7 @@ internal sealed partial class ConversionRun
             TtsSynthesisResult result = await SynthesizeAsync(voice, chunk, retryDestination, baseAttempt + 1)
                 .ConfigureAwait(false);
             LogFallbackUse(chunk, voice);
-            return new SynthesisAttempt(voice, section, retryDestination, result);
+            return new SynthesisAttempt(voice, section, retryDestination, result, baseAttempt + 1);
         }
         catch (Exception retryFailure)
         {
@@ -86,7 +87,7 @@ internal sealed partial class ConversionRun
         {
             TtsSynthesisResult result = await SynthesizeAsync(fallback, chunk, destination).ConfigureAwait(false);
             LogFallbackUse(chunk, fallback);
-            return new SynthesisAttempt(fallback, section, destination, result);
+            return new SynthesisAttempt(fallback, section, destination, result, 0);
         }
         catch (Exception fallbackFailure) when (fallbackFailure is not OperationCanceledException)
         {
