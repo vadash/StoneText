@@ -7,8 +7,11 @@ namespace StoneText.App.Phonon;
 /// The ptts command line for one chunk. Every value ptts would otherwise guess is passed
 /// explicitly, so a chunk's audio depends on the pinned bundle alone and never on a Hugging Face
 /// default. The text is positional: ptts has no text flag, and quoting is Windows command-line
-/// quoting, not shell quoting. <c>-m</c> is a checkpoint path, and <c>--weights</c> resolves
-/// relative to that root, so the weights value is the bare file name; ptts rejects an absolute one.
+/// quoting, not shell quoting. Every option comes first, then <c>--</c>, then the text, because
+/// speech shaping can leave a leading hyphen (a bracketed line such as <c>[-4,398 ...]</c> loses
+/// its brackets) that ptts would otherwise parse as an option. <c>-m</c> is a checkpoint path, and
+/// <c>--weights</c> resolves relative to that root, so the weights value is the bare file name;
+/// ptts rejects an absolute one.
 /// </summary>
 internal static class PhononCommandLine
 {
@@ -36,7 +39,6 @@ internal static class PhononCommandLine
         int threads = slot.ThreadCount > 0 ? slot.ThreadCount : 1;
         var arguments = new List<string>
         {
-            ToolProcess.QuoteArgument(text),
             "-m", ToolProcess.QuoteArgument(options.Variant.ModelPath),
             "--voice-catalog", ToolProcess.QuoteArgument(voiceCatalog ?? options.VoiceCatalogArgument),
             "--lang", options.Language,
@@ -54,6 +56,8 @@ internal static class PhononCommandLine
         arguments.Add(threads.ToString(System.Globalization.CultureInfo.InvariantCulture));
         arguments.Add("-o");
         arguments.Add(ToolProcess.QuoteArgument(destinationPath));
+        arguments.Add("--");
+        arguments.Add(ToolProcess.QuoteArgument(text));
         return string.Join(' ', arguments);
     }
 }

@@ -14,23 +14,37 @@ namespace StoneText.App.Tests.Phonon;
 public sealed class PhononCommandLineTests
 {
     [Fact]
-    public void The_text_is_positional_first_and_the_destination_is_last()
+    public void Every_option_precedes_the_separator_and_the_text_is_last()
     {
         PhononProviderOptions options = Options(@"C:\app folder\runtime\phonon");
 
         string line = PhononCommandLine.Arguments(
             options, new ChildLaunchSlot(0xCL, 2), "abc123", @"C:\tmp\chunk.wav", "Hello.");
 
-        // The launcher supplies the executable itself, so the line starts at the text.
+        // The launcher supplies the executable itself, so the line starts at the first option and
+        // ends with the text after the separator that stops ptts parsing it as an option.
         Assert.Equal(
-            "Hello."
-            + " -m \"C:\\app folder\\runtime\\phonon\\model\""
+            "-m \"C:\\app folder\\runtime\\phonon\\model\""
             + " --voice-catalog \"C:\\app folder\\runtime\\phonon\""
             + " --lang en --device cpu -v abc123 --quant q8_0 --weights model.q8.gguf"
-            + " --threads 2 -o C:\\tmp\\chunk.wav",
+            + " --threads 2 -o C:\\tmp\\chunk.wav"
+            + " -- Hello.",
             line);
         // The text is an argument, not an option: ptts reads a positional TEXT and has no flag.
         Assert.DoesNotContain("--text", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_text_with_a_leading_hyphen_still_arrives_as_the_positional_text()
+    {
+        // Speech shaping strips the brackets from a bracketed line, so the text ptts receives can
+        // begin with a hyphen; without the separator ptts reads '-4' as an option and exits 2.
+        PhononProviderOptions options = Options(@"C:\runtime\phonon");
+
+        string line = PhononCommandLine.Arguments(
+            options, new ChildLaunchSlot(0xCL, 2), "abc123", @"C:\tmp\chunk.wav", "-4,398 Karmic Causality");
+
+        Assert.EndsWith(" -o C:\\tmp\\chunk.wav -- \"-4,398 Karmic Causality\"", line, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -57,7 +71,7 @@ public sealed class PhononCommandLineTests
         string line = PhononCommandLine.Arguments(
             options, new ChildLaunchSlot(0xCL, 2), "abc123", @"C:\tmp\chunk.wav", "He said \"hi\" to me.");
 
-        Assert.Contains("\"He said \\\"hi\\\" to me.\"", line, StringComparison.Ordinal);
+        Assert.EndsWith(" -- \"He said \\\"hi\\\" to me.\"", line, StringComparison.Ordinal);
     }
 
     [Fact]
