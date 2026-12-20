@@ -210,7 +210,8 @@ public sealed class BundledOpusPartEncoderGraphTests
         Assert.EndsWith(
             "highpass=f=80,deesser=i=0.25:m=0.4:f=0.5:s=0.4,"
                 + "loudnorm=I=-17:LRA=7:TP=-1.0:measured_I=-20.5:measured_TP=-2:measured_LRA=8:"
-                + "measured_thresh=-34.2:offset=0.5:linear=true,afade=t=in:ss=0:d=0.015,asetpts=N/SR/TB[out]",
+                + "measured_thresh=-34.2:offset=0.5:linear=true,afade=t=in:ss=0:d=0.015,"
+                + "aresample=24000,asetpts=N/SR/TB[out]",
             linear,
             StringComparison.Ordinal);
 
@@ -223,6 +224,32 @@ public sealed class BundledOpusPartEncoderGraphTests
             string.Join(' ', encodeArguments.Select(ToolProcess.QuoteArgument)).Length
                 > string.Join(' ', analysisArguments.Select(ToolProcess.QuoteArgument)).Length,
             "The pass-2 encode command line must stay longer than the pass-1 analysis command line.");
+    }
+
+    [Fact]
+    public void A_chain_graph_resamples_back_to_24_khz_before_timestamps()
+    {
+        string directory = WorkPaths.NewCaseDirectory("opus-graph-resample");
+        string graphPath = Path.Combine(directory, "part.filtergraph");
+        var request = new PartEncodingRequest(
+            Path.Combine(directory, "000100.m4a"),
+            Sources,
+            directory,
+            48000,
+            7,
+            "000100",
+            1)
+        {
+            ChainFilter = "highpass=f=80,loudnorm=I=-17:LRA=7:TP=-1.0",
+            Container = OutputPolicy.M4bContainer,
+        };
+
+        BundledOpusPartEncoder.WriteFilterGraph(graphPath, request);
+
+        Assert.EndsWith(
+            "[cat];[cat]highpass=f=80,loudnorm=I=-17:LRA=7:TP=-1.0,aresample=24000,asetpts=N/SR/TB[out]",
+            File.ReadAllText(graphPath).TrimEnd(),
+            StringComparison.Ordinal);
     }
 
     [Fact]

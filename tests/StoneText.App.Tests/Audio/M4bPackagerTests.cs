@@ -487,6 +487,37 @@ public sealed class M4bPackagerSlowTests
         Assert.Equal("Slow Book", tags.GetProperty("album").GetString());
     }
 
+    [Fact]
+    public void An_aac_part_with_the_audio_chain_encodes_at_24_khz()
+    {
+        // loudnorm resamples its output to 96 kHz; the part graph promises 24 kHz and AAC keeps
+        // whatever rate the graph hands it, so the chain must end back at 24 kHz.
+        string caseDirectory = WorkPaths.NewCaseDirectory("m4b-aac-chain");
+        string workDirectory = Path.Combine(caseDirectory, "work");
+        Directory.CreateDirectory(workDirectory);
+        string chunk = CreateChunk(caseDirectory, "chunk-000000.wav", 2.0);
+        OutputPolicy policy = OutputPolicy.Create(48000, 7, container: OutputPolicy.M4bContainer);
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+
+        EncodedPart part = encoder.Encode(
+            new PartEncodingRequest(
+                Path.Combine(workDirectory, "000200.m4a"), [chunk], workDirectory, 48000, 7, "000200", 2)
+            {
+                Container = OutputPolicy.M4bContainer,
+                ChainFilter = AudioChainFilter.Build(policy),
+                TwoPassLoudnorm = true,
+                LoudnormPreChainFilter = AudioChainFilter.BuildBeforeNormalize(policy),
+                LoudnormPostChainFilter = AudioChainFilter.BuildAfterNormalize(policy),
+                TargetLoudnessLufs = policy.TargetLoudnessLufs,
+                TrimChunkEdges = policy.SilenceRemovalEnabled,
+            },
+            CancellationToken.None);
+
+        Assert.Equal("aac", part.Codec);
+        Assert.Equal(24000, part.SampleRateHz);
+        Assert.Equal(1, part.Channels);
+    }
+
     private static string CreateChunk(string directory, string name, double seconds)
     {
         string destination = Path.Combine(directory, name);

@@ -227,8 +227,9 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     /// measurement is unusable. Per-source edge trimming runs on the native signal before
     /// leveling, so the -42 dBFS threshold sees the level the loudness measurement saw.
     /// Per-source leveling runs before the seam gap so the padded silence is never amplified, and
-    /// a non-empty chain filters the concatenated stream at 24 kHz before libopus encodes it, so
-    /// the encode stays one pass with one file.
+    /// a non-empty chain filters the concatenated stream at 24 kHz before the encoder reads it, so
+    /// the encode stays one pass with one file. loudnorm resamples its output to 96 kHz, so the chain
+    /// ends with an explicit resample back to 24 kHz.
     /// </summary>
     internal static void WriteFilterGraph(string graphPath, PartEncodingRequest request)
     {
@@ -238,7 +239,7 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         // after the chain so the container duration matches the audio that was actually encoded.
         lines.Add(request.ChainFilter.Length == 0
             ? concat + "[out]"
-            : concat + "[cat];[cat]" + request.ChainFilter + ",asetpts=N/SR/TB[out]");
+            : concat + "[cat];[cat]" + request.ChainFilter + ",aresample=24000,asetpts=N/SR/TB[out]");
         WriteGraph(graphPath, lines);
     }
 
@@ -262,7 +263,8 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         filters.Add(AudioChainFilter.LoudnormLinearFilter(request.TargetLoudnessLufs, measurement));
         if (request.LoudnormPostChainFilter.Length > 0)
             filters.Add(request.LoudnormPostChainFilter);
-        lines.Add(concat + "[cat];[cat]" + string.Join(",", filters) + ",asetpts=N/SR/TB[out]");
+        lines.Add(
+            concat + "[cat];[cat]" + string.Join(",", filters) + ",aresample=24000,asetpts=N/SR/TB[out]");
         WriteGraph(graphPath, lines);
     }
 
